@@ -184,7 +184,7 @@ jobs:
             --tests '*AddonComposerUiTest' --tests '*QuestionnaireMotionTest' \
             --tests '*PromptPlaceholdersTest' --tests '*PromptHistoryBoundaryTest' \
             --tests '*AssistantInitialMessagesTest' --tests '*ChatGenerationTransformersTest' \
-            --tests '*WeatherDashboardInteractionTest' --tests '*HomeDaylightTest' --tests '*FarmerHomeActionAuditTest' --tests '*AddonPagerLayoutTest' --tests '*OneUITopAppBarTest' \
+            --tests '*WeatherDashboardInteractionTest' --tests '*HomeDaylightTest' --tests '*FarmerHomeActionAuditTest' --tests '*HostFarmBottomNavigation*Test' --tests '*AddonPagerLayoutTest' --tests '*OneUITopAppBarTest' \
             --tests '*SkillEditPersistenceTest' --tests '*PromptEditorBehaviorTest' \
             --tests '*LocalSpeechModelSettingsSyncTest' \
             --tests '*WidgetReliabilityTest' --tests '*WidgetAvatarRendererTest' \

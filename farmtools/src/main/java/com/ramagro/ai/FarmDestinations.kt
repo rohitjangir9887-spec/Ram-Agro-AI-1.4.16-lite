@@ -13,6 +13,10 @@ internal object FarmDestinations {
     fun restore(saved: List<String>): List<String> =
         listOf("home") + saved.map(::canonical).filter { it in pages && it != "home" }.takeLast(63)
 
+    /** Embedded top-level tabs replace their farm stack; Home returns to the existing host activity. */
+    fun embeddedTabStack(route: String): List<String>? =
+        if (route in setOf("reports", "scanner", "services", "profile")) listOf("home", route) else null
+
     /** Direct host launches exit the Farm activity when its initial native page is popped. */
     fun backAction(stack: List<String>, directHostEntry: Boolean): FarmBackAction = when {
         stack.size <= 1 -> FarmBackAction.Home
@@ -28,7 +32,7 @@ enum class FarmEntry(val route: String) {
     Home("home"), CropObservation("scanner"), FieldMap("map"), MyFarms("farms"),
     CropCalendar("calendar"), RainIrrigation("weather"), Fertilizer("calculator"),
     SeedWater("graincalc"), FarmDiary("diary"), GovtSchemes("schemes"),
-    CropAdvice("agrigpt"), SavedRecords("reports"), Profile("profile");
+    CropAdvice("agrigpt"), SavedRecords("reports"), Tools("services"), Profile("profile");
     companion object {
         const val EXTRA = "com.ramagro.ai.FARM_ENTRY"
         fun parse(value: String?): FarmEntry = when (value) { "PestObservation" -> SavedRecords; "MyCrops" -> MyFarms; else -> entries.firstOrNull { it.name == value } ?: Home }

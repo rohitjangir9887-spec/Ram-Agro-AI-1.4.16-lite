@@ -31,6 +31,15 @@ class WeatherPresentationTest {
         assertEquals("0 mm",measure(0.0," mm",Locale.US));assertEquals("1,5 mm",measure(1.5," mm",Locale.GERMANY))
         assertEquals("—",timeLabel(null,Locale.US,true));assertEquals("06:00",timeLabel(rise,Locale.US,true))
     }
+    @Test fun surfaceSoilMoistureUsesVolumePercentAndRejectsMissingOrInvalidData() {
+        assertEquals("0%",surfaceSoilMoistureLabel(0.0,Locale.US))
+        assertEquals("24.5%",surfaceSoilMoistureLabel(0.245,Locale.US))
+        assertEquals("100%",surfaceSoilMoistureLabel(1.0,Locale.US))
+        assertEquals("24,5%",surfaceSoilMoistureLabel(0.245,Locale.GERMANY))
+        for (invalid in listOf(null,-0.01,1.01,Double.NaN,Double.POSITIVE_INFINITY)) {
+            assertEquals("—",surfaceSoilMoistureLabel(invalid,Locale.US))
+        }
+    }
     @Test fun currentUvCannotBeReplacedByTomorrowOrDailyMaximum() {
         val now=WeatherNow(rise.plusMinutes(45),20.0,null,50,null,null,null,true,WeatherKind.Clear)
         fun h(t:LocalDateTime,uv:Double?)=WeatherHour(t,20.0,WeatherKind.Clear,true,50,null,null,null,uv)

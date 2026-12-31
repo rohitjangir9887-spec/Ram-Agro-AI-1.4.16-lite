@@ -36,7 +36,17 @@ private const val cropSource = "https://www.icar.gov.in/sites/default/files/Circ
         verticalArrangement=Arrangement.spacedBy(10.dp)){
         when(detail) {
             WeatherDetail.Soil -> {
-                DetailCard(stringResource(R.string.wx_not_connected),stringResource(R.string.wx_soil_body))
+                state.place?.let { Heading(displayWeatherPlace(it, locale.language)) }
+                WeatherStatus(state,choose)
+                val moisture=data?.now?.surfaceSoilMoisture
+                val value=surfaceSoilMoistureLabel(moisture,locale)
+                DetailCard(stringResource(R.string.wx_soil),
+                    if(value=="—") stringResource(R.string.wx_soil_unavailable)
+                    else stringResource(R.string.wx_soil_estimate_value,value) +
+                        "\n" + stringResource(R.string.wx_data_time,timeLabel(data?.now?.time,locale,use24)) +
+                        " · " + data?.zone?.id.orEmpty())
+                Hint(stringResource(R.string.wx_soil_body))
+                SourceButton("Open-Meteo",WeatherEndpoints.SOURCE)
                 return@Column
             }
             WeatherDetail.Sources -> {

@@ -67,10 +67,10 @@ internal object FarmPublicReference {
             }
         })
     }
-    internal data class PublicPhoto(val thumbnail: String, val source: String, val author: String, val license: String)
-    private fun commonsEndpoint(name: String): String? = name.takeIf { it in names }?.let {
+    internal data class PublicPhoto(val thumbnail: String, val source: String, val author: String, val license: String, val credit: String? = null)
+    internal fun commonsEndpoint(name: String): String? = name.takeIf { it in names }?.let {
         "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=4&gsrsearch=" +
-            encoded("$it filetype:bitmap") + "&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiurlwidth=640&format=json"
+            encoded("$it filetype:bitmap") + "&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiextmetadatafilter=LicenseShortName%7CArtist%7CCredit&iiurlwidth=640&format=json"
     }
     private fun safePhotoUrl(raw: String, source: Boolean): String? {
         val url = raw.toHttpUrlOrNull() ?: return null
@@ -82,6 +82,15 @@ internal object FarmPublicReference {
                 !url.encodedPath.startsWith("/wikipedia/commons/")) return null
         }
         return url.newBuilder().query(null).fragment(null).build().toString()
+    }
+    private fun markdownPlain(text: String): String = text.map { ch ->
+        if (ch in listOf('\\', '[', ']', '(', ')', '*', '_', '<', '>', '`')) "\\$ch" else ch.toString()
+    }.joinToString("")
+    internal fun licenseUrl(license: String): String? {
+        if (license.equals("CC0 1.0", true)) return "https://creativecommons.org/publicdomain/zero/1.0/"
+        if (license.equals("PDM 1.0", true)) return "https://creativecommons.org/publicdomain/mark/1.0/"
+        val cc = Regex("""CC (BY(?:-SA)?) ([1-4]\.0)""", RegexOption.IGNORE_CASE).matchEntire(license) ?: return null
+        return "https://creativecommons.org/licenses/${cc.groupValues[1].lowercase(java.util.Locale.ROOT)}/${cc.groupValues[2]}/"
     }
     internal fun exactCommonsPhoto(name: String, raw: String): PublicPhoto? = runCatching {
         if (name !in names) return null
@@ -101,10 +110,14 @@ internal object FarmPublicReference {
                 } ?: error("Unknown license")
                 val author = Jsoup.parse(field("Artist")).text().trim().take(200)
                     .takeIf { it.isNotBlank() && !it.equals("unknown", true) && it.none { ch -> ch.isISOControl() } && !it.contains("://") } ?: error("No author")
+                val rawCredit = meta["Credit"]?.jsonObject?.get("value")?.jsonPrimitive?.contentOrNull
+                val credit = rawCredit?.let { Jsoup.parse(it).text().trim() }?.takeIf { it.isNotBlank() && it != author }
+                // Do not truncate custom required attribution to fit. If unsafe, omit this candidate.
+                require(credit == null || (credit.length <= 300 && credit.none { it.isISOControl() } && !credit.contains("://")))
                 PublicPhoto(
                     safePhotoUrl(image.getValue("thumburl").jsonPrimitive.content, false) ?: error("Invalid thumbnail"),
                     safePhotoUrl(image.getValue("descriptionurl").jsonPrimitive.content, true) ?: error("Invalid source"),
-                    author.map { ch -> if (ch in listOf('\\', '[', ']', '(', ')', '*', '_', '<', '>', '`')) "\\$ch" else ch.toString() }.joinToString(""), license,
+                    markdownPlain(author), license, credit?.let(::markdownPlain),
                 )
             }.getOrNull()
         }
@@ -145,8 +158,14 @@ internal object FarmPublicReference {
         }
         val preview = if (source != null && photo != null) {
             val label = if (hindi) "सार्वजनिक संदर्भ फोटो (पहचान की पुष्टि नहीं)" else "Public reference photo (not confirmation)"
-            "\n\n![$name](${photo.thumbnail})\n$label · [Wikimedia Commons](${photo.source}) · ${photo.author} · ${photo.license}"
+            val license = licenseUrl(photo.license)?.let { "[${photo.license}]($it)" } ?: photo.license
+            val credit = photo.credit?.let { " · $it" }.orEmpty()
+            "\n\n![$name](${photo.thumbnail})\n$label · [Wikimedia Commons](${photo.source}) · ${photo.author}$credit · $license"
         } else ""
-        return "\n\n**$name** — $status\n[Google](https://www.google.com/search?q=$query) · [Google Images](https://www.google.com/search?q=$query&tbm=isch)$preview"
+        val searchLabel = if (hindi) "Google खोज (ब्राउज़र)" else "Google Search (browser)"
+        val imageLabel = if (hindi) "Google Images (ब्राउज़र)" else "Google Images (browser)"
+        val browserNote = if (hindi) "ये केवल ब्राउज़र लिंक हैं; Google से परिणाम ऐप में नहीं लाए गए।" else
+            "Browser links only; Google results were not retrieved in the app."
+        return "\n\n**$name** — $status\n[$searchLabel](https://www.google.com/search?q=$query) · [$imageLabel](https://www.google.com/search?q=$query&tbm=isch)\n$browserNote$preview"
     }
 }

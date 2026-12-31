@@ -146,6 +146,23 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
         navigateFarmRoute(route)
     }
 
+    fun navigateBottomTab(route: String) {
+        if (!embeddedLaunch) {
+            navigate(route)
+            return
+        }
+        if (route == "home") {
+            // The host's empty chat/dashboard is already beneath this activity.
+            // Do not push the duplicate native home or create a new conversation.
+            onExit()
+            return
+        }
+        val stack = FarmDestinations.embeddedTabStack(route) ?: return
+        directHostEntry = true
+        backStack.clear()
+        backStack.addAll(stack)
+    }
+
     fun goBack() {
         when (FarmDestinations.backAction(backStack, directHostEntry)) {
             FarmBackAction.ExitHost -> onExit()
@@ -391,11 +408,11 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
                     BottomNavigationBar(
                         currentRoute = currentRoute,
                         lang = lang,
-                        onNavigate = { navigate(it) },
+                        onNavigate = { navigateBottomTab(it) },
                         onScan = {
                             vm.scanMode = "disease"
                             vm.scanInitialImage = ""
-                            navigate("scanner")
+                            navigateBottomTab("scanner")
                         }
                     )
                 }
@@ -543,6 +560,7 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
                             grainLogs = grainLogs,
                             tokens = tokens,
                             legacyPestReports = legacyPestReports,
+                            diaryCount = diary.size,
                             onOpenPrivateNotes = { navigate("community") },
                             onOpenReport = { rep ->
                                 vm.openReport(rep)

@@ -1,0 +1,21 @@
+<resources>
+    <string name="wx_moon_title">चंद्रोदय, चंद्रास्त और चंद्र कला</string>
+    <string name="wx_moon_missing">पूर्वानुमान की तिथि या सार्वजनिक नगर उपलब्ध नहीं। गणना के लिए नगर चुनें।</string>
+    <string name="wx_moon_rise">चंद्रोदय</string>
+    <string name="wx_moon_set">चंद्रास्त</string>
+    <string name="wx_moon_phase">दोपहर की निकटतम चंद्र कला</string>
+    <string name="wx_moon_illumination">दोपहर में प्रकाशित भाग</string>
+    <string name="wx_moon_no_event">इस दिन घटना नहीं</string>
+    <string name="wx_moon_always_up">चंद्रमा पूरे दिन क्षितिज के ऊपर।</string>
+    <string name="wx_moon_always_down">चंद्रमा पूरे दिन क्षितिज के नीचे।</string>
+    <string name="wx_moon_approx_note">समुद्र तल पर सार्वजनिक नगर के केंद्र के अनुमानित खगोलीय समय। स्थानीय भूभाग व दृश्यता अलग हो सकते हैं। फ़ोन में गणना, सरकारी चेतावनी नहीं।</string>
+    <string name="wx_moon_provider">गणना: Commons Suncalc 3.11 · Apache-2.0 · स्थानीय, इंटरनेट नहीं।</string>
+    <string name="wx_moon_new">अमावस्या के निकट</string>
+    <string name="wx_moon_wax_crescent">बढ़ता अर्धचंद्र</string>
+    <string name="wx_moon_first_quarter">प्रथम चौथाई</string>
+    <string name="wx_moon_wax_gibbous">बढ़ता चंद्रमा</string>
+    <string name="wx_moon_full">पूर्णिमा के निकट</string>
+    <string name="wx_moon_wane_gibbous">घटता चंद्रमा</string>
+    <string name="wx_moon_last_quarter">अंतिम चौथाई</string>
+    <string name="wx_moon_wane_crescent">घटता अर्धचंद्र</string>
+</resources>

@@ -1,0 +1,21 @@
+<resources>
+    <string name="wx_moon_title">Moonrise, moonset &amp; phase</string>
+    <string name="wx_moon_missing">No forecast date or public town centre available. Select a town for local calculations.</string>
+    <string name="wx_moon_rise">Moonrise</string>
+    <string name="wx_moon_set">Moonset</string>
+    <string name="wx_moon_phase">Nearest phase at noon</string>
+    <string name="wx_moon_illumination">Illuminated at noon</string>
+    <string name="wx_moon_no_event">No event on this date</string>
+    <string name="wx_moon_always_up">Moon above horizon all day.</string>
+    <string name="wx_moon_always_down">Moon below horizon all day.</string>
+    <string name="wx_moon_approx_note">Approximate astronomical times for the public town centre at sea level. Actual terrain and visibility may differ. Calculated on this phone; not an official alert.</string>
+    <string name="wx_moon_provider">Calculation: Commons Suncalc 3.11 · Apache-2.0 · local, no network.</string>
+    <string name="wx_moon_new">New moon</string>
+    <string name="wx_moon_wax_crescent">Waxing crescent</string>
+    <string name="wx_moon_first_quarter">First quarter</string>
+    <string name="wx_moon_wax_gibbous">Waxing gibbous</string>
+    <string name="wx_moon_full">Full moon</string>
+    <string name="wx_moon_wane_gibbous">Waning gibbous</string>
+    <string name="wx_moon_last_quarter">Last quarter</string>
+    <string name="wx_moon_wane_crescent">Waning crescent</string>
+</resources>

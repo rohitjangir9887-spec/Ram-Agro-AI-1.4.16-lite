@@ -2,7 +2,12 @@ package com.ramagro.ai.data.seed
 
 /** Named educational topics backed by the cited ICAR training reports, not fixed doses or prescriptions. */
 internal enum class NaturalKind { LIQUID, SEED, SOIL, MULCH, PEST }
-internal data class NaturalTopic(val hi: String, val en: String, val detailHi: String, val detailEn: String, val source: String, val kind: NaturalKind) {
+/** Fixed, independently licensed educational photos; never derived from farmer photos or queries. */
+internal data class NaturalReferencePhoto(
+    val titleHi: String, val titleEn: String, val author: String, val license: String,
+    val source: String, val image: String, val licenseUrl: String,
+)
+internal data class NaturalTopic(val hi: String, val en: String, val detailHi: String, val detailEn: String, val source: String, val kind: NaturalKind, val photo: NaturalReferencePhoto? = null) {
     fun question(english: Boolean): String = if (english)
         "Explain $en for my crop, using this ICAR training reference: $source. Ask for crop and field conditions. Do not invent a recipe, dose or guaranteed efficacy."
     else "मेरी फसल के लिए $hi के बारे में बताइए। ICAR प्रशिक्षण संदर्भ: $source। फसल और खेत की स्थिति पूछें। बिना पुष्टि विधि, खुराक या लाभ का दावा न करें।"
@@ -13,13 +18,33 @@ internal object NaturalFarmingData {
     private const val SOIL = "https://icar.gov.in/en/icar-dfr-organizes-khet-bachao-abhiyan-nimdari-village-pune"
     const val PORTAL = "https://naturalfarming.dac.gov.in/"
     const val TRAINING_TOOLKIT = "https://www.niti.gov.in/node/2214"
+    private val MULCH_PHOTO = NaturalReferencePhoto(
+        "मक्का के साथ राई के पुआल का आच्छादन (दक्षिण अफ्रीका)",
+        "Rye-straw mulch after planting maize (South Africa)", "Alandmanson", "CC BY 4.0",
+        "https://commons.wikimedia.org/wiki/File:Stooling_rye_straw_as_cover_after_planting_maize.jpg",
+        "https://upload.wikimedia.org/wikipedia/commons/a/af/Stooling_rye_straw_as_cover_after_planting_maize.jpg",
+        "https://creativecommons.org/licenses/by/4.0",
+    )
+    private val VERMICOMPOST_PHOTO = NaturalReferencePhoto(
+        "वर्मीकम्पोस्ट का उदाहरण", "Vermicompost example", "Surya Prakash.S.A.", "CC BY-SA 3.0",
+        "https://commons.wikimedia.org/wiki/File:Vermicompost.jpg",
+        "https://upload.wikimedia.org/wikipedia/commons/e/e2/Vermicompost.jpg",
+        "https://creativecommons.org/licenses/by-sa/3.0",
+    )
+    private val NEEM_PHOTO = NaturalReferencePhoto(
+        "नीम की पत्तियाँ (तमिलनाडु); तैयार जैव-आदान नहीं",
+        "Neem leaves (Tamil Nadu); not a finished formulation", "Miekks", "CC BY-SA 4.0",
+        "https://commons.wikimedia.org/wiki/File:Neem_Leaves.jpg",
+        "https://upload.wikimedia.org/wikipedia/commons/f/fb/Neem_Leaves.jpg",
+        "https://creativecommons.org/licenses/by-sa/4.0",
+    )
     val TOPICS = listOf(
         NaturalTopic("जीवामृत", "Jeevamrit", "तरल जैव-आदान के उपयोग पर प्रशिक्षण; मिट्टी के स्थानीय परीक्षण व फसल की अवस्था के अनुसार विकल्प समझें।", "Training topic for liquid biological inputs; consider local soil testing and crop stage.", TRAINING, NaturalKind.LIQUID),
         NaturalTopic("बीजामृत", "Beejamrit", "बीज उपचार से संबंधित प्रशिक्षण; बीज व फसल के अनुकूल तरीका स्थानीय विशेषज्ञ से जाँचें।", "Seed-treatment training; confirm crop- and seed-specific practice with a local expert.", TRAINING, NaturalKind.SEED),
         NaturalTopic("घनजीवामृत", "Ghanjeevamrit", "ठोस जैव-आदान का प्रशिक्षण; मिट्टी, फसल और स्थानीय परिस्थितियों के अनुसार पुष्टि करें।", "Training on solid biological inputs; confirm use for local soil, crop and conditions.", TRAINING, NaturalKind.SOIL),
-        NaturalTopic("आच्छादन · मल्चिंग", "Mulching", "खेत की सतह पर आच्छादन और नमी संरक्षण की व्यावहारिक पद्धति।", "Practical training on surface cover and moisture conservation.", SOIL, NaturalKind.MULCH),
-        NaturalTopic("वर्मीकम्पोस्ट", "Vermicompost", "मिट्टी के पोषण के वैकल्पिक स्रोत पर किसान मार्गदर्शन।", "Alternative soil-nutrient source discussed by ICAR scientists.", SOIL, NaturalKind.SOIL),
-        NaturalTopic("नीम आधारित जैव-आदान", "Neem-based formulations", "कीट प्रबंधन से संबंधित प्रशिक्षण विषय; उपयोग से पहले विशेषज्ञ से पुष्टि करें।", "Pest management topic, not a treatment prescription. Verify local advice.", SOIL, NaturalKind.PEST),
+        NaturalTopic("आच्छादन · मल्चिंग", "Mulching", "खेत की सतह पर आच्छादन और नमी संरक्षण की व्यावहारिक पद्धति।", "Practical training on surface cover and moisture conservation.", SOIL, NaturalKind.MULCH, MULCH_PHOTO),
+        NaturalTopic("वर्मीकम्पोस्ट", "Vermicompost", "मिट्टी के पोषण के वैकल्पिक स्रोत पर किसान मार्गदर्शन।", "Alternative soil-nutrient source discussed by ICAR scientists.", SOIL, NaturalKind.SOIL, VERMICOMPOST_PHOTO),
+        NaturalTopic("नीम आधारित जैव-आदान", "Neem-based formulations", "कीट प्रबंधन से संबंधित प्रशिक्षण विषय; उपयोग से पहले विशेषज्ञ से पुष्टि करें।", "Pest management topic, not a treatment prescription. Verify local advice.", SOIL, NaturalKind.PEST, NEEM_PHOTO),
         NaturalTopic("दशपर्णी अर्क", "Dashaparni extract", "ICAR के प्राकृतिक खेती प्रशिक्षण में प्रदर्शित विषय।", "Botanical topic demonstrated in ICAR natural farming training.", BOTANICAL, NaturalKind.PEST),
         NaturalTopic("ब्रह्मास्त्र / अग्निअस्त्र", "Brahmastra / Agniastra", "प्रशिक्षण में शामिल वनस्पति विषय। कोई मिश्रण या खुराक यहाँ निर्धारित नहीं है।", "Botanical training topics; no mixture, dose or efficacy claim is prescribed here.", BOTANICAL, NaturalKind.PEST)
     )

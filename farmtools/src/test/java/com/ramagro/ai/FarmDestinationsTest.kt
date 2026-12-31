@@ -27,6 +27,17 @@ class FarmDestinationsTest {
         assertTrue(tools.all { it.route in FarmDestinations.pages })
         assertFalse(tools.any { it.route == FarmEntry.CropObservation.route })
     }
+    @Test fun embeddedBottomTabsAreTopLevelOnlyAndBackReturnsToHost() {
+        assertEquals("services", FarmEntry.parse("Tools").route)
+        listOf("reports", "scanner", "services", "profile").forEach { route ->
+            val stack = requireNotNull(FarmDestinations.embeddedTabStack(route))
+            assertEquals(listOf("home", route), stack)
+            assertEquals(FarmBackAction.ExitHost, FarmDestinations.backAction(stack, true))
+        }
+        assertNull(FarmDestinations.embeddedTabStack("home"))
+        assertNull(FarmDestinations.embeddedTabStack("arbitrary"))
+        assertNull(FarmDestinations.embeddedTabStack("map"))
+    }
     @Test fun nativeDirectoryIncludesAllRoutesNotJustMenuMocks() {
         assertEquals(19, FarmDestinations.pages.size)
         assertFalse(FarmDestinations.pages.any { it in setOf("bazaar", "dealers") })

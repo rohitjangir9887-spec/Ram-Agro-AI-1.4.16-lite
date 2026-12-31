@@ -15,6 +15,20 @@ class FarmPublicReferenceTest {
         assertTrue(rendered.contains("could not be verified")); assertTrue(rendered.contains("google.com/search"))
         assertFalse(rendered.contains("private"))
     }
+    @Test fun commonsRequestsAreBoundedPublicMetadataAndGoogleLinksDiscloseBrowserOnly() {
+        val endpoint = checkNotNull(FarmPublicReference.commonsEndpoint("Agave americana"))
+        assertTrue(endpoint.contains("gsrlimit=4"))
+        assertTrue(endpoint.contains("iiextmetadatafilter=LicenseShortName%7CArtist%7CCredit"))
+        assertNull(FarmPublicReference.commonsEndpoint("private user data"))
+        val en = checkNotNull(FarmPublicReference.render("Agave americana", null, false))
+        val hi = checkNotNull(FarmPublicReference.render("Agave americana", null, true))
+        assertTrue(en.contains("Google Images (browser)"))
+        assertTrue(en.contains("Google results were not retrieved"))
+        assertTrue(hi.contains("Google Images (ब्राउज़र)"))
+        assertEquals("https://creativecommons.org/licenses/by-sa/4.0/", FarmPublicReference.licenseUrl("CC BY-SA 4.0"))
+        assertNull(FarmPublicReference.licenseUrl("CC BY 4.0](evil)"))
+    }
+
     @Test fun liveTaxonomyResponseMustBeExactPlantMatchAndDoesNotClaimPhotoIdentity() {
         val sample = """{"usage":{"key":"2767031","canonicalName":"Agave americana"},"classification":[{"rank":"KINGDOM","name":"Plantae"}],"diagnostics":{"matchType":"EXACT"}}"""
         assertEquals("2767031", FarmPublicReference.exactTaxonKey("Agave americana", sample))
@@ -35,6 +49,8 @@ class FarmPublicReferenceTest {
         assertNull(FarmPublicReference.exactCommonsPhoto("Agave americana", sample.replace("CC BY-SA 4.0", "unknown")))
         assertNull(FarmPublicReference.exactCommonsPhoto("Agave americana", sample.replace("<a>Example Author</a>", "")))
         assertFalse(checkNotNull(FarmPublicReference.render("Agave americana", null, false, photo)).contains("![" ))
-        assertTrue(checkNotNull(FarmPublicReference.render("Agave americana", "123", false, photo)).contains("![Agave americana]("))
+        val rendered = checkNotNull(FarmPublicReference.render("Agave americana", "123", false, photo))
+        assertTrue(rendered.contains("![Agave americana]("))
+        assertTrue(rendered.contains("[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)"))
     }
 }

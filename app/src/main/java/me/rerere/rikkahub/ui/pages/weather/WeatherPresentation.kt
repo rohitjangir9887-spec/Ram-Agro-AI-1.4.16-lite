@@ -16,6 +16,9 @@ internal fun number(value: Double?, locale: Locale, digits: Int = 1): String {
 }
 internal fun measure(value: Double?, unit: String, locale: Locale, digits: Int = 1) =
     if (value == null || !value.isFinite()) "—" else number(value, locale, digits) + unit
+/** Open-Meteo surface volumetric water fraction (0–1); display as volume percent, never a sensor reading. */
+internal fun surfaceSoilMoistureLabel(value: Double?, locale: Locale): String =
+    measure(value?.takeIf { it.isFinite() && it in 0.0..1.0 }?.times(100), "%", locale)
 internal fun timeLabel(time: LocalDateTime?, locale: Locale, use24: Boolean) =
     time?.format(DateTimeFormatter.ofPattern(if (use24) "HH:mm" else "h:mm a", locale)) ?: "—"
 internal fun forecastAtHour(report: WeatherReport) =

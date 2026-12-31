@@ -172,6 +172,8 @@ class FarmToolsNavigationTest {
             ui.onNodeWithTag("farm_route_$target").assertExists()
             screenshot(target, directoryBeforeRoute)
             if (target == "reports") {
+                ui.onNodeWithTag("farm_records_list").performScrollToNode(hasTestTag("farm_records_chart"))
+                ui.onNodeWithTag("farm_records_chart").assertExists()
                 listOf("scans", "plots", "calcs", "tokens").forEach { section ->
                     ui.onNodeWithTag("farm_records_list").performScrollToNode(hasTestTag("farm_records_section_$section"))
                     ui.onNodeWithTag("farm_records_section_$section").assertExists()
@@ -263,6 +265,23 @@ class FarmToolsNavigationTest {
             ui.waitUntil(15_000) { scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
             org.junit.Assert.assertEquals(androidx.lifecycle.Lifecycle.State.DESTROYED, scenario.state)
             ui.onAllNodes(route).assertCountEquals(0)
+        }
+        org.junit.Assert.assertEquals(before, permissions.map { ContextCompat.checkSelfPermission(context, it) })
+    }
+
+    @Test fun zEmbeddedHomeTabFinishesFarmActivityInsteadOfOpeningDuplicateHome() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val permissions = listOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
+        val before = permissions.map { ContextCompat.checkSelfPermission(context, it) }
+        val intent = Intent(context, FarmToolsActivity::class.java)
+            .putExtra(FarmEntry.EXTRA, FarmEntry.Tools.name)
+            .putExtra(FarmHostSetup.EMBEDDED_EXTRA, true)
+        ActivityScenario.launch<FarmToolsActivity>(intent).use { scenario ->
+            val route = hasTestTag("farm_route_services")
+            ui.waitUntil(20_000) { ui.onAllNodes(route).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithTag("nav_home").assertHasClickAction().performClick()
+            ui.waitUntil(15_000) { scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
+            org.junit.Assert.assertEquals(androidx.lifecycle.Lifecycle.State.DESTROYED, scenario.state)
         }
         org.junit.Assert.assertEquals(before, permissions.map { ContextCompat.checkSelfPermission(context, it) })
     }

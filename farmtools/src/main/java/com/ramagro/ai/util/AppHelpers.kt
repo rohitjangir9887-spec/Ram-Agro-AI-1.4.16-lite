@@ -458,21 +458,37 @@ object IntentHelper {
         "https://icar.gov.in/en/icar-dfr-organizes-khet-bachao-abhiyan-nimdari-village-pune",
         "https://www.geonames.org/export",
         "https://creativecommons.org/licenses/by/4.0",
+        "https://creativecommons.org/licenses/by-sa/3.0",
+        "https://creativecommons.org/licenses/by-sa/4.0",
+        "https://commons.wikimedia.org/wiki/File:Stooling_rye_straw_as_cover_after_planting_maize.jpg",
+        "https://commons.wikimedia.org/wiki/File:Vermicompost.jpg",
+        "https://commons.wikimedia.org/wiki/File:Neem_Leaves.jpg",
+        "https://www.niti.gov.in/node/2214",
         "https://maps.isric.org/soilgrids.html",
         "https://mausam.imd.gov.in/responsive/agromet_adv_ser_block_current_en.php",
         "https://mausamgram.imd.gov.in",
         "https://myscheme.gov.in",
+        "https://www.myscheme.gov.in/search/category/Agriculture%2CRural%20%26%20Environment",
+        "https://www.myscheme.gov.in/hi/search/category/Agriculture%2CRural%20%26%20Environment",
+        "https://www.myscheme.gov.in/search/state/Rajasthan",
+        "https://www.myscheme.gov.in/hi/search/state/Rajasthan",
+        "https://rules.myscheme.gov.in/en/check-eligibility/kcc",
         "https://naturalfarming.dac.gov.in",
         "https://npss.dac.gov.in",
         "https://pmfby.gov.in",
         "https://pmkisan.gov.in",
+        "https://pmkisan.gov.in/RegistrationFormupdated.aspx",
+        "https://pmkisan.gov.in/beneficiarystatus_new.aspx",
         "https://rajkisan.rajasthan.gov.in",
+        "https://rajkisan.rajasthan.gov.in/Rajkisanweb/News",
+        "https://rajkisan.rajasthan.gov.in/citizen/ApplicationStatus",
         "https://soilhealth.dac.gov.in",
         "https://webgis.imd.gov.in/agro"
     )
+    internal fun isAllowedReferenceUrl(url: String): Boolean = url.trimEnd('/') in referenceUrls
     fun openUrl(context: Context, url: String) {
         val fixed = url.trimEnd('/')
-        if (fixed !in referenceUrls) return
+        if (!isAllowedReferenceUrl(fixed)) return
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fixed))) }
     }
 }

@@ -164,6 +164,8 @@ import me.rerere.ai.ui.currentVersionMessages
 import kotlin.math.roundToInt
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import me.rerere.rikkahub.ui.components.chat.HostFarmBottomNavigation
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.Settings
@@ -1142,7 +1144,7 @@ fun ChatPage(
                                             onOpenWeather = { navController.navigate(Screen.Weather) { launchSingleTop = true } },
                                             onOpenSettings = { navController.navigate(Screen.Setting) },
                                             onOpenAssistant = {
-                                                showWideRailAssistantPicker = true
+                                                navController.navigate(Screen.AssistantDetail(id = conversationAssistant.id.toString())) { launchSingleTop = true }
                                             },
                                             vm = vm
                                         )
@@ -1872,6 +1874,12 @@ private fun ChatPageContent(
                     hasTextInput = hasTextInput,
                     isKeyboardOpen = isKeyboardOpen,
                 ) && !showModeComposer
+                // Home-only navigation. Do not appear over a conversation, draft, keyboard or selection.
+                val showHostFarmNavigation = conversationInitialized && shouldShowNewChatContent
+                var hostFarmNavHeightPx by remember { mutableStateOf(0) }
+                val hostFarmNavPadding = if (showHostFarmNavigation) {
+                    (if (hostFarmNavHeightPx > 0) with(density) { hostFarmNavHeightPx.toDp() } else 72.dp) + 8.dp
+                } else 0.dp
                 
                 // State for assistant picker triggered from header avatar
                 var showHeaderAssistantPicker by remember { mutableStateOf(false) }
@@ -1885,7 +1893,7 @@ private fun ChatPageContent(
                         .fillMaxWidth()
                         .padding(
                             top = chatListTopPadding(toolbarPlacement, statusBarTopPadding),
-                            bottom = chatListBottomPadding(toolbarPlacement)
+                            bottom = chatListBottomPadding(toolbarPlacement) + hostFarmNavPadding
                         )
                 ) {
                     NewChatContent(
@@ -2045,6 +2053,18 @@ private fun ChatPageContent(
                 } else {
                     null
                 }
+
+                val homeBottomAccessory: (@Composable () -> Unit)? = if (showHostFarmNavigation) {
+                    {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            bottomToolbarContent?.invoke()
+                            HostFarmBottomNavigation(
+                                onFarmEntry = { entry -> openFarmTools(context, entry) },
+                                modifier = Modifier.onSizeChanged { hostFarmNavHeightPx = it.height },
+                            )
+                        }
+                    }
+                } else bottomToolbarContent
 
                 if (showModeComposer) {
                     ChatModeBottomControls(
@@ -2218,7 +2238,7 @@ private fun ChatPageContent(
                     contextUsage = contextMeterUsage,
                     onCancelContextCompression = vm::cancelContextOptimization,
                     onDeleteFile = { vm.deleteFile(it) },
-                    bottomAccessory = bottomToolbarContent,
+                    bottomAccessory = homeBottomAccessory,
                     showScrollToBottomButton = showScrollToBottomButton,
                     onScrollToBottomClick = {
                         scope.launch {
@@ -2227,7 +2247,7 @@ private fun ChatPageContent(
                             chatListState.animateScrollToItem(targetIndex)
                         }
                     },
-                    bottomPadding = if (toolbarPlacement == ChatToolbarPlacement.Bottom) 12.dp else 24.dp,
+                    bottomPadding = if (showHostFarmNavigation) 8.dp else if (toolbarPlacement == ChatToolbarPlacement.Bottom) 12.dp else 24.dp,
                 )
                 }
 

@@ -47,11 +47,11 @@ def find(root,p,labels):
         elif l=="@phone_disclosure":
             if has("Accessibility permission") and has("Open accessibility settings") and has("Cancel"): return True
         elif l=="@characters":
-            if has("Characters") and has("Search characters...","Generical"): return True
+            if has("Characters") and has("Search characters...","AGRO AI"): return True
         elif l=="@character_home":
-            if has("Export") and has("Generical","Configuration","Profile","@prompt_row","Context Management","Models","Capabilities"): return True
+            if has("Export") and has("AGRO AI","Configuration","Profile","@prompt_row","Context Management","Models","Capabilities"): return True
         elif l=="@prompt_page":
-            if has("Generical") and not has("Export","Search characters...") and (
+            if has("AGRO AI") and not has("Export","Search characters...") and (
                 has("System Prompt","Intros","Add intro to this character","Available Variables","Reply style")): return True
         elif l=="@reply_style":
             if has("Reply style") and has("@style_anchor"): return True
@@ -70,15 +70,17 @@ def find(root,p,labels):
             if all(has(v) for v in ("Messages","App notifications","More Options")) and not has("Search chats and messages"): return True
             if has("Temporary Chat","Make Normal Chat","New Message") or (has("Messages") and has("Chat Model")): return True
         elif l=="@drawer":
-            if has("Search chats and messages") and all(has(t) for t in ("Weather","Farm Tools")): return True
+            if has("Search chats and messages") and all(has(t) for t in ("Weather","All AGRO AI Features")): return True
         elif l=="@farm_sidebar":
-            if has("Search chats and messages") and all(has(t) for t in ("Weather","Farm Tools")): return True
+            if has("Search chats and messages") and all(has(t) for t in ("Weather","All AGRO AI Features")): return True
         elif l=="@farm_onboarding":
             if has("Ram Agro AI") and has("Choose Your Language","अपनी भाषा चुनें") and has("Skip","छोड़ें","Continue","आगे बढ़ें"): return True
         elif l=="@lite_language":
             if has("Ram Agro AI") and has("Choose your language") and has("English") and has("हिंदी"): return True
-        elif l=="@farm_embedded_home":
-            if has("Back to chat","चैट पर वापस") and any(v=="All farm tools" or v.startswith(("All farm tools\n","All farm tools, ")) for v in vals) and not has("Choose Your Language","Skip","छोड़ें"): return True
+        elif l=="@farm_embedded_tools":
+            def row(label):
+                return any(v==label or v.startswith((label+"\n",label+", ")) for v in vals)
+            if has("Farm tools","खेती के औज़ार") and (row("Find a tool") or row("औज़ार खोजें")) and (row("Ask in Ram Agro AI") or row("Ram Agro AI में पूछें")) and not has("Choose Your Language","Skip","छोड़ें"): return True
         elif l=="@weather_home":
             if has("Weather & Farm Tools") and has("Weather options") and has("Ram Agro AI Weather","Hourly Forecast","4-Day Forecast","Farm Tools","Next 12 hours","Next 24 hours","Forecast at a glance"): return True
         elif l=="@weather_picker":
@@ -195,7 +197,7 @@ if cmd=="self-test":
         return tree
     root_settings=fixture("Settings","General Settings","Providers","Default Models")
     root_home=fixture("Messages","Chat Model")
-    root_drawer=fixture("Search chats and messages","Weather","Farm Tools")
+    root_drawer=fixture("Search chats and messages","Weather","All AGRO AI Features")
     assert find(root_settings,p,["@settings_root"])
     assert not find(fixture("Settings","Providers"),p,["@settings_root"])
     assert find(fixture("Messages","Ram Agro AI","Good Morning!","Weather","App notifications"),p,["@farmer_home"])
@@ -208,7 +210,7 @@ if cmd=="self-test":
     assert not find(root_home,p,["@farmer_home"])
     assert find(root_home,p,["@home"]) and not find(fixture("Messages"),p,["@home"])
     assert find(root_drawer,p,["@drawer"]) and not find(root_drawer,p,["@home"])
-    assert find(fixture("Search chats and messages","Weather","Farm Tools"),p,["@farm_sidebar"])
+    assert find(fixture("Search chats and messages","Weather","All AGRO AI Features"),p,["@farm_sidebar"])
     assert not find(fixture("Search chats and messages","Weather"),p,["@farm_sidebar"])
     assert not find(fixture("Ram Agro AI Weather","Farm Tools"),p,["@farm_sidebar"])
     assert find(fixture("Ram Agro AI","Choose Your Language","Skip"),p,["@farm_onboarding"])
@@ -216,10 +218,11 @@ if cmd=="self-test":
     assert not find(fixture("Ram Agro AI","Choose Your Language"),p,["@farm_onboarding"])
     assert find(fixture("Ram Agro AI","Choose your language","English","हिंदी"),p,["@lite_language"])
     assert not find(fixture("Ram Agro AI","Choose your language","English"),p,["@lite_language"])
-    assert find(fixture("Back to chat","All farm tools"),p,["@farm_embedded_home"])
-    assert not find(fixture("Back to chat","All farm tools","Choose Your Language"),p,["@farm_embedded_home"])
+    assert find(fixture("Farm tools","Find a tool","Ask in Ram Agro AI"),p,["@farm_embedded_tools"])
+    assert not find(fixture("Farm tools","Find a tool","Ask in Ram Agro AI","Choose Your Language"),p,["@farm_embedded_tools"])
+    assert not find(fixture("Farm tools","Find a tool"),p,["@farm_embedded_tools"])
     assert signature(root_settings,p)!=signature(root_home,p)
-    assert signature(root_drawer,p)==signature(fixture("Search chats and messages","Weather","Farm Tools"),p)
+    assert signature(root_drawer,p)==signature(fixture("Search chats and messages","Weather","All AGRO AI Features"),p)
     assert find(fixture("Weather & Farm Tools","Weather options","Farm Tools"),p,["@weather_home"])
     assert not find(fixture("Ram Agro AI Weather","Hourly Forecast"),p,["@weather_home"])
     assert find(fixture("Use my location","Use once","Enter a town instead",
@@ -229,7 +232,7 @@ if cmd=="self-test":
     assert not find(fixture("Choose a location","Cancel"),p,["@weather_picker"])
     assert find(fixture("Crop Calendar","Kharif","Rabi","Zaid"),p,["@weather_calendar"])
     other=ET.SubElement(root_drawer,"node",{"package":"com.android.systemui","text":"01:01","bounds":"[0,0][100,20]"})
-    assert signature(root_drawer,p)==signature(fixture("Search chats and messages","Weather","Farm Tools"),p)
+    assert signature(root_drawer,p)==signature(fixture("Search chats and messages","Weather","All AGRO AI Features"),p)
     assert not signature(fixture(),p)
     menu=fixture("AI Power","Scheduled tasks\nSend a message in this normal chat first.")
     assert find(menu,p,["@chat_options"])
@@ -267,10 +270,10 @@ if cmd=="self-test":
     assert find(fixture("Permissions","Accessibility permission","Ram Agro AI Phone Control · Off"),p,["@integration"])
     assert find(fixture("App notifications","Current active Ram Agro AI notifications only (up to 100). Dismissed notifications are not retained here. Other apps are never read.","No active app notifications.","Notification settings"),p,["@app_notices"])
     assert not find(fixture("App notifications"),p,["@app_notices"])
-    assert find(fixture("Characters","Generical"),p,["@characters"])
+    assert find(fixture("Characters","AGRO AI"),p,["@characters"])
     assert find(fixture("Export","Prompt\nSystem prompts, quick messages, presets"),p,["@character_home"])
-    assert find(fixture("Generical","Add intro to this character"),p,["@prompt_page"])
-    assert not find(fixture("Export","Generical","System Prompt"),p,["@prompt_page"])
+    assert find(fixture("AGRO AI","Add intro to this character"),p,["@prompt_page"])
+    assert not find(fixture("Export","AGRO AI","System Prompt"),p,["@prompt_page"])
     assert find(fixture("Reply style","Adaptive"),p,["@reply_style"])
     assert not find(fixture("Reply style","Expand"),p,["@reply_style"])
     assert find(fixture("Concise","Detailed","Model default"),p,["@style_menu"])
@@ -404,7 +407,7 @@ tap_here() {
   case "$l" in
     "English"|"Skip intro"|"Permissions"|"Continue with selected permissions"|"Set up later"|"Manage key and connection diagnostics"|"Messages"|"Settings"|"Providers"|"NVIDIA NIM"|"@history_count"|"More Options"|"AI Power"|"Cancel"|"App notifications"|\
     "Advanced Settings"|"Characters"|"Add-ons"|"Default Models"|"Plugins"|"Web Access"|"Permissions"|\
-    "Workspace"|"Chat Storage"|"About"|"Statistics"|"Imagine"|"Weather"|"Farm Tools"|"Choose a location"|"Weather options"|"Change location"|"Use my location"|"Enter a town instead"|"Next 12 hours"|"Next 24 hours"|"@permission_row"|"Generical"|"@prompt_row"|"@style_anchor") ;;
+    "Workspace"|"Chat Storage"|"About"|"Statistics"|"Imagine"|"Weather"|"Farm Tools"|"All AGRO AI Features"|"Choose a location"|"Weather options"|"Change location"|"Use my location"|"Enter a town instead"|"Next 12 hours"|"Next 24 hours"|"@permission_row"|"AGRO AI"|"@prompt_row"|"@style_anchor") ;;
     *) return 1;;
   esac
   p=$(ui tap "$LAST" "$app" "$l") || return 1
@@ -488,7 +491,7 @@ capture_phone_permission() {
 }
 capture_reply_style() {
   local i p a b c d
-  if ! tap_from @characters "Generical"; then skip reply-style "Default character is not uniquely actionable"; return 0; fi
+  if ! tap_from @characters "AGRO AI"; then skip reply-style "Default character is not uniquely actionable"; return 0; fi
   if ! expect @character_home; then
     expect @characters && { skip reply-style "Default profile did not open"; return 0; }
     die style-route "Cannot identify the opened profile"
@@ -501,7 +504,7 @@ capture_reply_style() {
         p=$(ui scroll "$LAST" "$app") || break
         read -r a b c d <<< "$p"
         ad shell input swipe "$a" "$b" "$c" "$d" 350 >/dev/null || break
-        observe && ui find "$LAST" "$app" "Generical" || break
+        observe && ui find "$LAST" "$app" "AGRO AI" || break
       done
       if ui find "$LAST" "$app" @reply_style && show reply-style @reply_style; then
         if tap_here @style_anchor; then
@@ -629,11 +632,11 @@ farm_host_entry() {
       die farm-host-sidebar "Could not open the original LastChat drawer"
   fi
   show farm-tools-sidebar @farm_sidebar ||
-    die farm-host-sidebar "Weather and Farm Tools were not both verified in the original drawer"
-  tap_here "Farm Tools" || die farm-host-tap "Farm Tools drawer row was not uniquely actionable"
+    die farm-host-sidebar "Weather and All AGRO AI Features were not both verified in the original drawer"
+  tap_here "All AGRO AI Features" || die farm-host-tap "All AGRO AI Features drawer row was not uniquely actionable"
   expected_activity="com.ramagro.ai.FarmToolsActivity"
-  show farm-tools-entry @farm_embedded_home ||
-    die farm-host-entry "Drawer did not foreground the already-configured native Farm home"
+  show farm-tools-entry @farm_embedded_tools ||
+    die farm-host-entry "Drawer did not foreground the already-configured native tools directory"
   # Capture named screens and exact component names, without duplicate setup.
   ad shell dumpsys activity activities > "$out/farm-entry-activities.txt" 2>&1 &&
     ui foreground "$out/farm-entry-activities.txt" "$app" "$expected_activity" ||

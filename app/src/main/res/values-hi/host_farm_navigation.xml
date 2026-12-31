@@ -1,0 +1,7 @@
+<resources>
+    <string name="host_farm_nav_home">होम</string>
+    <string name="host_farm_nav_reports">रिपोर्ट</string>
+    <string name="host_farm_nav_scan">स्कैन</string>
+    <string name="host_farm_nav_tools">औज़ार</string>
+    <string name="host_farm_nav_profile">प्रोफ़ाइल</string>
+</resources>

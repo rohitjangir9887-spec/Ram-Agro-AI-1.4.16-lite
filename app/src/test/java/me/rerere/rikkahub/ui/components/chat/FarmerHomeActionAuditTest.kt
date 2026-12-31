@@ -118,7 +118,7 @@ class FarmerHomeActionAuditTest {
                     ui.onNodeWithText(ui.activity.getString(label), useUnmergedTree = true)
                         .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
                     assertTrue("$label has no text layout", results.isNotEmpty())
-                    assertTrue("$label must wrap without clipping", results.none { it.hasVisualOverflow })
+                    assertTrue("${ui.activity.resources.getResourceEntryName(label)} ($label) must wrap without clipping: ${results.map { it.size to it.hasVisualOverflow }}", results.none { it.hasVisualOverflow })
                 }
             }
         }

@@ -83,15 +83,26 @@ fun SchemesScreen(vm: MainViewModel, lang: String, onBack: () -> Unit, onAskAi: 
             item {
                 RaCard {
                     Text(if (en) "Official scheme directory" else "आधिकारिक योजना सूची", fontWeight = FontWeight.Bold, color = c.text)
-                    Text(if (en) "Saved reference list. A verified live feed for deadlines and availability is not available; automatic live updates are not supported. Open the official directory for current data. This app does not send farmer records." else
-                        "सहेजी संदर्भ सूची। अंतिम तिथि और उपलब्धता के लिए सत्यापित लाइव फ़ीड नहीं है; स्वतः लाइव अपडेट उपलब्ध नहीं हैं। ताज़ा जानकारी के लिए आधिकारिक सूची खोलें। ऐप किसान के रिकॉर्ड नहीं भेजता।", style = MaterialTheme.typography.bodySmall, color = c.text2)
+                    Text(if (en) "Saved reference list. A verified live feed for deadlines and availability is not available; automatic live updates are not supported. Open the official directory for current information. AGRO AI is an independent app, not an official government service, and does not send farmer records." else
+                        "सहेजी संदर्भ सूची। अंतिम तिथि और उपलब्धता के लिए सत्यापित लाइव फ़ीड नहीं है; स्वतः लाइव अपडेट उपलब्ध नहीं हैं। ताज़ा जानकारी के लिए आधिकारिक सूची खोलें। AGRO AI स्वतंत्र ऐप है, सरकारी सेवा नहीं; किसान के रिकॉर्ड नहीं भेजता।", style = MaterialTheme.typography.bodySmall, color = c.text2)
                     PrimaryButton(text = if (en) "Latest agriculture schemes" else "ताज़ा कृषि योजनाएँ",
                         icon = Icons.Default.OpenInNew, variant = ButtonVariant.SOFT, compact = true,
                         onClick = { IntentHelper.openUrl(context, officialFarmSchemeCatalog(en)) })
-                    TextButton(onClick = { IntentHelper.openUrl(context, RAJASTHAN_SCHEME_CATALOG) },
+                    TextButton(onClick = { IntentHelper.openUrl(context, officialRajasthanSchemeCatalog(en)) },
                         modifier = Modifier.fillMaxWidth().testTag("scheme_rajasthan_directory")) {
                         Text(if (en) "Rajasthan schemes · myScheme" else "राजस्थान की योजनाएँ · myScheme")
                     }
+                    TextButton(onClick = { IntentHelper.openUrl(context, RAJ_KISAN_NEWS) },
+                        modifier = Modifier.fillMaxWidth().testTag("scheme_rajasthan_news")) {
+                        Text(if (en) "Raj Kisan · official news" else "राज किसान · आधिकारिक समाचार")
+                    }
+                    TextButton(onClick = { IntentHelper.openUrl(context, RAJ_KISAN_APPLICATION_STATUS) },
+                        modifier = Modifier.fillMaxWidth().testTag("scheme_rajasthan_application_status")) {
+                        Text(if (en) "Raj Kisan · check my application" else "राज किसान · अपना आवेदन देखें")
+                    }
+                    Text(if (en) "Dates and eligibility can vary by scheme, district and season. Enter personal details only on the official portal. These links open in your browser." else
+                        "आवेदन तिथियाँ और पात्रता योजना, जिला और मौसम के अनुसार बदल सकती हैं। निजी जानकारी केवल आधिकारिक पोर्टल पर भरें। ये लिंक ब्राउज़र में खुलते हैं।",
+                        style = MaterialTheme.typography.bodySmall, color = c.textMuted)
                 }
             }
             if (hasVerified) item {

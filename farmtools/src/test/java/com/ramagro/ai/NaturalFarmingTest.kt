@@ -14,6 +14,19 @@ class NaturalFarmingTest {
             assertTrue(topic.question(true).contains("Do not invent"))
         }
     }
+    @Test fun referencePhotosAreFixedLicensedTopicExamplesOnly() {
+        val topics = NaturalFarmingData.TOPICS.filter { it.photo != null }
+        assertEquals(setOf("Mulching", "Vermicompost", "Neem-based formulations"), topics.map { it.en }.toSet())
+        topics.forEach { topic ->
+            val photo = requireNotNull(topic.photo)
+            assertTrue(photo.source.startsWith("https://commons.wikimedia.org/wiki/File:"))
+            assertTrue(photo.image.startsWith("https://upload.wikimedia.org/wikipedia/commons/"))
+            assertFalse(photo.image.contains('?'))
+            assertTrue(photo.licenseUrl.startsWith("https://creativecommons.org/licenses/"))
+            assertTrue(photo.author.isNotBlank())
+        }
+        assertTrue(requireNotNull(topics.first { it.en.startsWith("Neem") }.photo).titleEn.contains("not a finished formulation"))
+    }
     @Test fun amountUsesOnlyEnteredValues() {
         val amount = requireNotNull(NaturalQuantity.parse("2.5", "4", "L"))
         assertEquals(10.0, amount.total, 0.00001)

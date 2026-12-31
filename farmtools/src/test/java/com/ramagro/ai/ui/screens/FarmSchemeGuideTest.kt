@@ -34,6 +34,22 @@ class FarmSchemeGuideTest {
         assertNull(registration.query)
     }
 
+    @Test fun officialSchemeButtonsPassTheActualBrowserAllowlist() {
+        val destinations = listOf(
+            officialFarmSchemeCatalog(true), officialFarmSchemeCatalog(false),
+            officialRajasthanSchemeCatalog(true), officialRajasthanSchemeCatalog(false),
+            PM_KISAN_REGISTRATION, RAJ_KISAN_NEWS, RAJ_KISAN_APPLICATION_STATUS,
+        ) + AgriData.OFFLINE_SCHEMES.map { requireNotNull(farmSchemeGuide(it.id, true)).url }
+        for (url in destinations) {
+            assertTrue("Official button is blocked: $url", com.ramagro.ai.util.IntentHelper.isAllowedReferenceUrl(url))
+            assertFalse(com.ramagro.ai.util.IntentHelper.isAllowedReferenceUrl(url + "?farmer=123"))
+            assertFalse(com.ramagro.ai.util.IntentHelper.isAllowedReferenceUrl(url + "#private"))
+            assertEquals("https", URI(url).scheme)
+        }
+        assertFalse(com.ramagro.ai.util.IntentHelper.isAllowedReferenceUrl("https://pmkisan.gov.in.evil.test/RegistrationFormupdated.aspx"))
+        assertFalse(com.ramagro.ai.util.IntentHelper.isAllowedReferenceUrl("https://rajkisan.rajasthan.gov.in/unknown"))
+    }
+
     @Test fun everyBundledSchemeHasBilingualOfficialGuide() {
         val allowed = setOf("pmkisan.gov.in", "pmfby.gov.in", "rules.myscheme.gov.in", "soilhealth.dac.gov.in", "rajkisan.rajasthan.gov.in")
         for (scheme in AgriData.OFFLINE_SCHEMES) {

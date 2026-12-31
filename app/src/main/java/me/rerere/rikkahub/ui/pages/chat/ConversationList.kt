@@ -53,6 +53,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -149,6 +151,17 @@ fun ColumnScope.ConversationList(
                         }
                     }
                 }
+            }
+            // The actual paged conversations and date headers below are unchanged.
+            item(key = "drawer_history_heading") {
+                Text(
+                    text = stringResource(R.string.drawer_chat_history),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                        .testTag("drawer_chat_history").semantics { heading() },
+                )
             }
             if (conversations.itemCount == 0) {
                 item {

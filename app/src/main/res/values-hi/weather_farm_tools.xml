@@ -65,9 +65,11 @@
     <string name="wx_fieldwork_short">आने वाले घंटों की हवा देखें</string>
     <string name="wx_crop">फसल कैलेंडर</string>
     <string name="wx_crop_short">फसलों के मौसम और समय</string>
-    <string name="wx_soil">मिट्टी की नमी का सेंसर</string>
+    <string name="wx_soil">मिट्टी की नमी (0–1 सेमी)</string>
+    <string name="wx_soil_estimate_value">Open-Meteo अनुमान: आयतन का %1$s</string>
+    <string name="wx_soil_unavailable">मिट्टी की नमी का अनुमान उपलब्ध नहीं है</string>
     <string name="wx_not_connected">कनेक्ट नहीं है</string>
-    <string name="wx_soil_body">कोई सेंसर जुड़ा नहीं है। यह संस्करण खेत के हार्डवेयर से नहीं जुड़ता और मिट्टी की नमी नहीं मापता। वर्षा का अनुमान मिट्टी की नमी की रीडिंग नहीं है।</string>
+    <string name="wx_soil_body">मिट्टी की ऊपरी 0–1 सेमी परत के लिए Open-Meteo का क्षेत्रीय मॉडल अनुमान। प्रतिशत मिट्टी के आयतन में पानी का अनुपात है, खेत के सेंसर या जड़ क्षेत्र की रीडिंग नहीं। कोई हार्डवेयर जुड़ा नहीं है।</string>
     <string name="wx_summary">पूर्वानुमान एक नज़र में</string>
     <string name="wx_summary_empty">अधिकतम, न्यूनतम तापमान और वर्षण देखने के लिए जगह चुनें।</string>
     <string name="wx_source">आँकड़े और स्रोत</string>

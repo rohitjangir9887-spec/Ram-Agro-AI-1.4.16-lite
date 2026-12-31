@@ -65,9 +65,11 @@
     <string name="wx_fieldwork_short">Compare upcoming winds</string>
     <string name="wx_crop">Crop Calendar</string>
     <string name="wx_crop_short">Crop seasons &amp; timing</string>
-    <string name="wx_soil">Soil Moisture Sensor</string>
+    <string name="wx_soil">Soil moisture (0–1 cm)</string>
+    <string name="wx_soil_estimate_value">Open-Meteo estimate: %1$s by volume</string>
+    <string name="wx_soil_unavailable">Soil moisture estimate unavailable</string>
     <string name="wx_not_connected">Not connected</string>
-    <string name="wx_soil_body">No soil sensor is paired. This version does not connect field hardware or measure your soil. Forecast rainfall is not a soil-moisture reading.</string>
+    <string name="wx_soil_body">Regional Open-Meteo model estimate for the uppermost 0–1 cm of soil. The percentage is the volume of water relative to soil volume, not a field sensor or root-zone reading. No hardware is connected.</string>
     <string name="wx_summary">Forecast at a glance</string>
     <string name="wx_summary_empty">Select a location to see forecast highs, lows and precipitation.</string>
     <string name="wx_source">Data &amp; sources</string>

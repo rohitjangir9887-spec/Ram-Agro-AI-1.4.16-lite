@@ -8,6 +8,11 @@ internal fun officialFarmSchemeCatalog(en: Boolean): String =
     "https://www.myscheme.gov.in/${if (en) "" else "hi/"}search/category/Agriculture%2CRural%20%26%20Environment"
 internal const val RAJASTHAN_SCHEME_CATALOG = "https://www.myscheme.gov.in/search/state/Rajasthan"
 internal const val PM_KISAN_REGISTRATION = "https://pmkisan.gov.in/RegistrationFormupdated.aspx"
+// Verified public, user-opened portal destinations, not an automated data feed.
+internal const val RAJ_KISAN_NEWS = "https://rajkisan.rajasthan.gov.in/Rajkisanweb/News"
+internal const val RAJ_KISAN_APPLICATION_STATUS = "https://rajkisan.rajasthan.gov.in/citizen/ApplicationStatus"
+internal fun officialRajasthanSchemeCatalog(en: Boolean): String =
+    if (en) RAJASTHAN_SCHEME_CATALOG else "https://www.myscheme.gov.in/hi/search/state/Rajasthan"
 
 /** Display reference age using the original reviewed date; a clock change cannot verify a source. */
 internal fun schemeReferenceAgeDays(checkedOn: String, today: LocalDate): Long? =

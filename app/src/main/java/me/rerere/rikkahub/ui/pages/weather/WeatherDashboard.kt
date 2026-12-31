@@ -182,7 +182,7 @@ import java.util.Locale
                 WxCard(Modifier.fillMaxWidth(),{open(WeatherDetail.Soil,0)},tile) {
                     Row(Modifier.padding(12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
                         Icon(Icons.Rounded.Sensors,null,Modifier.size(26.dp),tint=muted)
-                        Column(Modifier.weight(1f)){Text(stringResource(R.string.wx_soil),color=ink,fontWeight=FontWeight.SemiBold);Hint(stringResource(R.string.wx_not_connected))}
+                        Column(Modifier.weight(1f)){Text(stringResource(R.string.wx_soil),color=ink,fontWeight=FontWeight.SemiBold);Hint(if (data?.now?.surfaceSoilMoisture != null) stringResource(R.string.wx_soil_estimate_value, surfaceSoilMoistureLabel(data.now.surfaceSoilMoisture, locale)) else stringResource(R.string.wx_soil_unavailable))}
                         Icon(Icons.Rounded.KeyboardArrowRight,null,Modifier.size(18.dp),tint=muted)
                     }
                 }

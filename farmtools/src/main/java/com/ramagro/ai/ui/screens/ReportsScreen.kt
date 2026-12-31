@@ -34,6 +34,7 @@ import com.ramagro.ai.data.local.TokenEntity
 import com.ramagro.ai.data.model.ScanReport
 import com.ramagro.ai.data.model.PestRadarReport
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.ramagro.ai.ui.components.*
 import com.ramagro.ai.ui.theme.AgroTheme
 import com.ramagro.ai.util.IntentHelper
@@ -50,7 +51,8 @@ fun ReportsScreen(
     onOpenReport: (ScanReport) -> Unit,
     onDeleteReport: (String) -> Unit,
     legacyPestReports: List<PestRadarReport> = emptyList(),
-    onOpenPrivateNotes: (() -> Unit)? = null
+    onOpenPrivateNotes: (() -> Unit)? = null,
+    diaryCount: Int = 0
 ) {
     val c = AgroTheme.colors
     val ctx = LocalContext.current
@@ -76,6 +78,11 @@ fun ReportsScreen(
     val filteredGrainLogs = grainLogs.filter { matches("${it.crop} seed बीज") }
     val filteredTokens = tokens.filter { matches("${it.tokenCode} ${it.crop} ${it.fertilizerName}") }
 
+    // Summary is deliberately all saved records, independent of the text search below.
+    val recordCounts = remember(reports, legacyPestReports, plots.size, calcs.size, grainLogs.size, tokens.size, diaryCount) {
+        summarizeSavedRecordCounts(reports, legacyPestReports, plots.size, calcs.size,
+            grainLogs.size, tokens.size, diaryCount)
+    }
     val previewPainter = if (LocalInspectionMode.current) painterResource(R.drawable.img_leaf_scanner) else null
 
     LazyColumn(
@@ -89,6 +96,8 @@ fun ReportsScreen(
                 right = { StatusBadge(t("ऑफ़लाइन", "Offline"), BadgeTone.SUCCESS) }
             )
         }
+
+        item { SavedRecordsOverview(lang, recordCounts) }
 
         if (onOpenPrivateNotes != null) item {
             OutlinedButton(onClick = onOpenPrivateNotes, modifier = Modifier.fillMaxWidth().testTag("records_private_notes_open")) {
@@ -272,4 +281,61 @@ fun ReportsScreen(
 private fun RecordSectionEmpty(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = AgroTheme.colors.textMuted,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp))
+}
+
+/** Small, accessible graph with exact numeric labels and decorative relative bars. */
+@Composable
+private fun SavedRecordsOverview(lang: String, counts: SavedRecordCounts) {
+    val en = lang == "en"
+    val c = AgroTheme.colors
+    fun t(hi: String, english: String) = if (en) english else hi
+    RaCard(modifier = Modifier.testTag("farm_records_chart"), padding = 12.dp, cornerRadius = 18.dp) {
+        Text(t("सहेजे रिकॉर्ड का ग्राफ़", "Saved records overview"),
+            style = MaterialTheme.typography.titleMedium, color = c.text)
+        Text(t("फ़ोन में सहेजे सभी रिकॉर्ड की वास्तविक गिनती", "Actual counts of all records saved on this phone"),
+            style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+        Spacer(Modifier.height(6.dp))
+        if (!counts.hasRecords) {
+            Text(t("अभी कोई रिकॉर्ड नहीं है। खेत का अवलोकन, माप, गणना या डायरी सेव करने पर ग्राफ़ बनेगा।",
+                "No records yet. Save an observation, field measurement, calculation or diary entry to see the graph."),
+                style = MaterialTheme.typography.bodySmall, color = c.text2,
+                modifier = Modifier.testTag("farm_records_chart_empty"))
+        } else {
+            val labels = listOf(
+                t("फसल अवलोकन", "Crop observations"),
+                t("खेत माप / QR", "Field measurement / QR records"),
+                t("गणनाएँ", "Calculations"),
+                t("खाद पर्चियाँ", "Fertilizer slips"),
+                t("डायरी प्रविष्टियाँ", "Diary entries"),
+            )
+            val colors = listOf(c.primary, c.info, c.primary, c.warning, c.info)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                counts.values.forEachIndexed { index, count ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(labels[index], Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall, color = c.text)
+                            Text(count.toString(), fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyMedium, color = c.text,
+                                modifier = Modifier.testTag("farm_records_chart_count_$index"))
+                        }
+                        // Numeric labels convey the values; color and width are not the sole information.
+                        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(99.dp))
+                            .background(c.surface2).clearAndSetSemantics {}) {
+                            Box(Modifier.fillMaxWidth(counts.barFraction(count)).fillMaxHeight()
+                                .clip(RoundedCornerShape(99.dp)).background(colors[index]))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(t("ये रिकॉर्ड की संख्या है, अलग-अलग खेतों या पुष्ट रोगों की संख्या नहीं।",
+                "These are record counts, not unique farms or confirmed diagnoses."),
+                style = MaterialTheme.typography.labelSmall, color = c.textMuted)
+        }
+    }
 }

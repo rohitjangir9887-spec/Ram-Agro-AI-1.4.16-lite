@@ -34,6 +34,7 @@ This is the project-wide index for licenses and data attribution. It does not re
 | Google Sans Code font | Copyright 2025 The Google Sans Code Project Authors; SIL Open Font License 1.1 | [font](app/src/main/res/font/google_sans_code.ttf), [OFL](https://openfontlicense.org/) |
 | Google Sans Flex font | Copyright 2015 Google LLC; SIL Open Font License 1.1 | [font](app/src/main/res/font/google_sans_flex.ttf), [OFL](https://openfontlicense.org/) |
 | Offline settlement directory | GeoNames, CC BY 4.0; derived public settlement centres | [Data notice](farmtools/src/main/res/raw/farm_public_data_attribution.txt) |
+| Commons Suncalc 3.11 lunar calculations | Copyright Richard "Shred" Körber; Apache License 2.0 | [Project](https://github.com/shred/commons-suncalc), [APK license copy](app/src/main/assets/licenses/commons-suncalc-3.11.txt) |
 | Weather forecast data | Open-Meteo, CC BY 4.0; hosted API terms and limits apply | [Weather terms](docs/weather-data.md), [Data notice](farmtools/src/main/res/raw/farm_public_data_attribution.txt) |
 | Online maps | © OpenStreetMap contributors; applicable data and tile usage terms | [OpenStreetMap copyright](https://www.openstreetmap.org/copyright) |
 | Optional Hindi speech model | Henil1/indic-lekhan, CC BY 4.0, as documented | [Local voice packs](docs/local-live-voice-packs.md) |

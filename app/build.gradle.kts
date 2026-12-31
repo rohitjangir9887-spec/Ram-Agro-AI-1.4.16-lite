@@ -303,6 +303,8 @@ kotlin {
 
 
 dependencies {
+    // Local, keyless astronomical calculation (Apache-2.0).
+    implementation("org.shredzone.commons:commons-suncalc:3.11")
     implementation("androidx.dynamicanimation:dynamicanimation:1.1.0")
     implementation(project(":ui-core"))
     implementation(project(":farmtools"))

@@ -48,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +69,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavHostController
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.compose.material.icons.Icons
@@ -75,6 +78,9 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.rounded.Agriculture
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Edit
@@ -352,6 +358,34 @@ fun ChatDrawerContent(
                 quickActions = {
                     val haptics = rememberPremiumHaptics()
                     LastChatDrawerQuickActionGroup {
+                        val directoryColor = if (LocalDarkMode.current) Color(0xFF20362C) else Color(0xFFE3F3E7)
+                        val directoryInk = if (LocalDarkMode.current) Color(0xFFE0FFE7) else Color(0xFF204E36)
+                        // Single, prominent route to the existing native tools directory.
+                        Surface(
+                            onClick = {
+                                haptics.perform(HapticPattern.Tick)
+                                openFarmTools(context, FarmEntry.Tools)
+                                dismissDrawerAfterSelection()
+                            },
+                            color = directoryColor,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("drawer_all_agro_features"),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                Icon(Icons.Rounded.Apps, null, tint = directoryInk, modifier = Modifier.size(24.dp))
+                                Text(
+                                    text = stringResource(R.string.drawer_all_agro_features),
+                                    color = directoryInk,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
                         LastChatDrawerQuickAction(
                             label = stringResource(R.string.wx_drawer),
                             onClick = {
@@ -361,16 +395,26 @@ fun ChatDrawerContent(
                             onHaptic = { haptics.perform(HapticPattern.Tick) },
                             icon = { Icon(Icons.Rounded.WbSunny, null, modifier = Modifier.size(24.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                            modifier = Modifier.testTag("drawer_weather"),
                         )
                         LastChatDrawerQuickAction(
-                            label = stringResource(R.string.chat_drawer_farm_tools),
-                            onClick = { openFarmTools(context); dismissDrawerAfterSelection() },
+                            label = stringResource(R.string.drawer_crop_scanner),
+                            onClick = { openFarmTools(context, FarmEntry.CropObservation); dismissDrawerAfterSelection() },
                             onHaptic = { haptics.perform(HapticPattern.Tick) },
-                            icon = { Icon(Icons.Rounded.Agriculture, null, modifier = Modifier.size(24.dp),
+                            icon = { Icon(Icons.Rounded.CenterFocusStrong, null, modifier = Modifier.size(24.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                            modifier = Modifier.testTag("drawer_crop_scanner"),
                         )
                         LastChatDrawerQuickAction(
-                            label = stringResource(R.string.chat_library_title),
+                            label = stringResource(R.string.drawer_my_farms_crops),
+                            onClick = { openFarmTools(context, FarmEntry.MyFarms); dismissDrawerAfterSelection() },
+                            onHaptic = { haptics.perform(HapticPattern.Tick) },
+                            icon = { Icon(Icons.Rounded.Map, null, modifier = Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                            modifier = Modifier.testTag("drawer_my_farms_crops"),
+                        )
+                        LastChatDrawerQuickAction(
+                            label = stringResource(R.string.drawer_library),
                             onClick = {
                                 navController.navigate(Screen.ChatPhotoLibrary) { launchSingleTop = true }
                                 dismissDrawerAfterSelection()
@@ -378,6 +422,7 @@ fun ChatDrawerContent(
                             onHaptic = { haptics.perform(HapticPattern.Tick) },
                             icon = { Icon(Icons.Rounded.Image, null, modifier = Modifier.size(24.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                            modifier = Modifier.testTag("drawer_library"),
                         )
                     }
                 },
@@ -411,6 +456,14 @@ fun ChatDrawerContent(
                                 onHaptic = { profileHaptics.perform(HapticPattern.Tick) },
                                 icon = { LastChatSettingsIcon(contentDescription = null) },
                                 modifier = Modifier.weight(1f).testTag("drawer_settings"),
+                            )
+                            DrawerGenericalShortcut(
+                                assistantName = currentAssistant.name,
+                                visible = drawerState?.isOpen != false,
+                                onClick = {
+                                    navController.navigate(Screen.AssistantDetail(id = currentAssistant.id.toString())) { launchSingleTop = true }
+                                    dismissDrawerAfterSelection()
+                                },
                             )
                             DrawerAction(
                                 icon = { Icon(Icons.Rounded.Language, contentDescription = null) },
@@ -592,8 +645,8 @@ fun CollapsedChatSideRail(
                 )
                 DrawerAction(
                     icon = { Icon(Icons.Rounded.Agriculture, null) },
-                    label = stringResource(R.string.chat_drawer_farm_tools),
-                    onClick = { openFarmTools(railContext) },
+                    label = stringResource(R.string.drawer_all_agro_features),
+                    onClick = { openFarmTools(railContext, FarmEntry.Tools) },
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     shape = RoundedCornerShape(10.dp),
                     size = 48.dp
@@ -616,6 +669,44 @@ fun CollapsedChatSideRail(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 size = 48.dp
             )
+            DrawerGenericalShortcut(
+                assistantName = assistantName,
+                visible = true,
+                onClick = onOpenAssistant,
+            )
+        }
+    }
+}
+
+/** Familiar stock mark is a shortcut, never a saved assistant avatar mutation. */
+@Composable
+internal fun DrawerGenericalShortcut(
+    assistantName: String,
+    visible: Boolean,
+    onClick: () -> Unit,
+) {
+    val label = stringResource(R.string.settings_edit_active_character) +
+        " · " + assistantName.ifBlank { stringResource(R.string.assistant_page_default_assistant) }
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    val animate = visible && lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
+        android.animation.ValueAnimator.areAnimatorsEnabled() &&
+        !me.rerere.rikkahub.ui.motion.LocalMotionPolicy.current.reduceMotion
+    val stockMark = remember { Avatar.Animated.defaultGenerical() }
+    val haptics = rememberPremiumHaptics()
+    LastChatDrawerAction(
+        onClick = onClick,
+        onHaptic = { haptics.perform(HapticPattern.Pop) },
+        modifier = Modifier.testTag("drawer_generical_details")
+            .semantics { contentDescription = label },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        size = 48.dp,
+    ) { containerSize, _ ->
+        Tooltip(tooltip = { Text(label) }) {
+            Box(Modifier.size(containerSize), contentAlignment = Alignment.Center) {
+                CompositionLocalProvider(me.rerere.rikkahub.ui.components.avatar.animated.LocalAvatarAnimate provides animate) {
+                    UIAvatar(name = assistantName, value = stockMark, modifier = Modifier.size(34.dp))
+                }
+            }
         }
     }
 }

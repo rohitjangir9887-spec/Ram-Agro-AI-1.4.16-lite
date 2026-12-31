@@ -56,6 +56,7 @@ import java.time.format.FormatStyle
     var rename by rememberSaveable { mutableStateOf(false) }
     var villageLabel by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
+    var moon by rememberSaveable { mutableStateOf(false) }
     var autoLocating by remember { mutableStateOf(false) }
     LaunchedEffect(lifecycle, context, city, forget, rename) {
         if (!city && !forget && !rename) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -86,22 +87,22 @@ import java.time.format.FormatStyle
         detail = next
     }
     val back: () -> Unit = {
-        when(detail) {
+        if (moon) moon = false else when(detail) {
             WeatherDetail.Day -> { detail = dayParent; dayParent = null }
             null -> onClose()
             else -> { detail = null }
         }
     }
-    BackHandler(enabled = detail != null && !city && !forget, onBack = back)
+    BackHandler(enabled = (moon || detail != null) && !city && !forget, onBack = back)
     Scaffold(containerColor = paper, contentColor = ink, topBar = {
         TopAppBar(
             colors = TopAppBarDefaults.topAppBarColors(containerColor = paper),
             navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.wx_back), tint = ink) } },
             title = { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (detail == null) WeatherGlyph(
+                if (detail == null && !moon) WeatherGlyph(
                     state.snapshot?.report?.now?.condition ?: WeatherKind.Unknown,
                     state.snapshot?.report?.now?.isDay, Modifier.size(26.dp))
-                Text(stringResource(detail?.label() ?: R.string.wx_title), color=ink,
+                Text(stringResource(if (moon) R.string.wx_moon_title else detail?.label() ?: R.string.wx_title), color=ink,
                     style=MaterialTheme.typography.titleMedium, fontWeight=FontWeight.Bold)
             } },
             actions = {
@@ -111,7 +112,8 @@ import java.time.format.FormatStyle
                         DropdownMenuItem(text={Text(stringResource(R.string.wx_change))},onClick={menu=false;vm.resetSearch();city=true})
                         DropdownMenuItem(text={Text(stringResource(R.string.wx_refresh))},enabled=state.place!=null && !state.loading,
                             onClick={menu=false;vm.refresh()})
-                        DropdownMenuItem(text={Text(stringResource(R.string.wx_source))},onClick={menu=false;go(WeatherDetail.Sources,0)})
+                        DropdownMenuItem(text={Text(stringResource(R.string.wx_moon_title))},onClick={menu=false;moon=true})
+                        DropdownMenuItem(text={Text(stringResource(R.string.wx_source))},onClick={menu=false;moon=false;go(WeatherDetail.Sources,0)})
                         DropdownMenuItem(text={Text(stringResource(R.string.wx_farm_weather_details))},onClick={
                             menu=false;openFarmTools(context, FarmEntry.RainIrrigation)
                         })
@@ -126,12 +128,18 @@ import java.time.format.FormatStyle
             })
     }) { padding ->
         val duration = if (LocalMotionPolicy.current.reduceMotion) 0 else 170
-        Crossfade(targetState=detail, modifier=Modifier.fillMaxSize().padding(padding),
+        if (moon) MoonWeatherDetail(state, locale, use24,
+            selectedDate = if (detail == WeatherDetail.Day) state.snapshot?.report?.days?.getOrNull(dayIndex)?.date else null,
+            onChoose = { vm.resetSearch(); city = true }, modifier = Modifier.fillMaxSize().padding(padding))
+        else Crossfade(targetState=detail, modifier=Modifier.fillMaxSize().padding(padding),
             animationSpec=tween(duration), label="weather_detail") { shown ->
             if (shown == null) holder.SaveableStateProvider("dashboard") {
                 ForecastDashboard(visibleForecastState,hours,{hours=it},locale,use24,{vm.resetSearch();city=true},vm::refresh,go)
             } else holder.SaveableStateProvider(shown.name + if (shown==WeatherDetail.Day) dayIndex else "") {
-                WeatherDetails(shown,dayIndex,state,hours,{hours=it},locale,use24,{vm.resetSearch();city=true},go)
+                if (shown == WeatherDetail.Sun) Column(Modifier.fillMaxSize()) {
+                    TextButton(onClick = { moon = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.wx_moon_title)) }
+                    Box(Modifier.weight(1f)) { WeatherDetails(shown,dayIndex,state,hours,{hours=it},locale,use24,{vm.resetSearch();city=true},go) }
+                } else WeatherDetails(shown,dayIndex,state,hours,{hours=it},locale,use24,{vm.resetSearch();city=true},go)
             }
         }
     }
@@ -151,7 +159,7 @@ import java.time.format.FormatStyle
         dismissButton={TextButton(onClick={rename=false}){Text(stringResource(R.string.wx_cancel))}})
     if (forget) AlertDialog(onDismissRequest={forget=false},title={Text(stringResource(R.string.wx_forget))},
         text={Text(stringResource(R.string.wx_forget_body))},
-        confirmButton={TextButton(onClick={vm.forget();forget=false;detail=null}){Text(stringResource(R.string.wx_remove))}},
+        confirmButton={TextButton(onClick={vm.forget();forget=false;detail=null;moon=false}){Text(stringResource(R.string.wx_remove))}},
         dismissButton={TextButton(onClick={forget=false}){Text(stringResource(R.string.wx_cancel))}})
 }
 

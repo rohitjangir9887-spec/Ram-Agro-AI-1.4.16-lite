@@ -14,11 +14,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.ramagro.ai.NaturalQuantity
 import com.ramagro.ai.data.seed.NaturalFarmingData
 import com.ramagro.ai.data.seed.NaturalKind
@@ -83,6 +85,38 @@ fun NaturalFarmingScreen(vm: MainViewModel, lang: String, onBack: () -> Unit,
                         Column(Modifier.weight(1f)) {
                             Text(t(topic.hi, topic.en), style = MaterialTheme.typography.titleMedium, color = c.text)
                             Text(t(topic.detailHi, topic.detailEn), fontSize = 12.sp, color = c.text2)
+                        }
+                    }
+                    val photo = topic.photo
+                    if (photo == null) {
+                        Text(t("इस विषय की सत्यापित मुक्त-लाइसेंस फ़ोटो उपलब्ध नहीं है। ICAR स्रोत देखें।",
+                            "No verified openly licensed photo for this topic. See the ICAR source."),
+                            fontSize = 12.sp, color = c.textMuted)
+                    } else {
+                        // Intentionally not saveable: never fetch a remote photo merely by opening/restoring the page.
+                        var showPhoto by remember(topic.en) { mutableStateOf(false) }
+                        var photoFailed by remember(topic.en) { mutableStateOf(false) }
+                        Text(t(photo.titleHi, photo.titleEn), color = c.text2, fontSize = 12.sp)
+                        Text("${photo.author} · ${photo.license} · Wikimedia Commons",
+                            color = c.textMuted, fontSize = 12.sp)
+                        OutlinedButton(onClick = { showPhoto = !showPhoto; photoFailed = false }) {
+                            Text(if (showPhoto) t("फ़ोटो छिपाएँ", "Hide photo")
+                                else t("संदर्भ फ़ोटो देखें (इंटरनेट)", "View reference photo (internet)"))
+                        }
+                        if (showPhoto) {
+                            AsyncImage(model = photo.image, contentDescription = t(photo.titleHi, photo.titleEn),
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp),
+                                contentScale = ContentScale.Fit, onError = { photoFailed = true })
+                            if (photoFailed) Text(t("फ़ोटो लोड नहीं हुई। मूल स्रोत खोलें।",
+                                "Photo could not load. Open its source."), color = c.textMuted, fontSize = 12.sp)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { IntentHelper.openUrl(context, photo.source) }, modifier = Modifier.weight(1f)) {
+                                Text(t("मूल फ़ोटो", "Original photo"))
+                            }
+                            TextButton(onClick = { IntentHelper.openUrl(context, photo.licenseUrl) }, modifier = Modifier.weight(1f)) {
+                                Text(t("लाइसेंस", "License"))
+                            }
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

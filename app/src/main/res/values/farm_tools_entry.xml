@@ -1,1 +1,6 @@
-<resources><string name="chat_drawer_farm_tools">Farm Tools</string><string name="farm_vision_automatic_required">Crop photo review needs Automatic NVIDIA. Set up NVIDIA first; no diagnosis was attempted.</string></resources>
+<resources><string name="chat_drawer_farm_tools">Farm Tools</string><string name="farm_vision_automatic_required">Crop photo review needs Automatic NVIDIA. Set up NVIDIA first; no diagnosis was attempted.</string><string name="drawer_all_agro_features">All AGRO AI Features</string>
+<string name="drawer_crop_scanner">Crop Scanner</string>
+<string name="drawer_my_farms_crops">My Farms &amp; Crops</string>
+<string name="drawer_library">Library</string>
+<string name="drawer_chat_history">Chat History</string>
+</resources>

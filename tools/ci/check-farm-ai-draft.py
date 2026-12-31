@@ -15,9 +15,9 @@ EXACT = QUESTION
 DIRECT_ASK = {"Ask in chat", "चैट में पूछें"}
 # Ordinary navigation remains non-communicating. Only the verified fresh-keyless check may use the distinct question-only Ask action. Send is never allowed.
 ALLOWED = {
-    "Messages", "Farm Tools", "English", "Skip", "छोड़ें", "All farm tools", "सभी औज़ार",
+    "Messages", "All AGRO AI Features", "English", "Skip", "छोड़ें", "All farm tools", "सभी औज़ार",
     "Ask in Ram Agro AI", "Ram Agro AI में पूछें", "Review exact text", "पूरा पाठ देखें",
-    "Open chat draft", "चैट ड्राफ्ट खोलें", "Generical", "Default Character",
+    "Open chat draft", "चैट ड्राफ्ट खोलें", "AGRO AI", "Default Character",
 }
 
 def bounds(node):
@@ -216,11 +216,10 @@ if adb("shell","getprop","ro.kernel.qemu") != "1" or adb("shell","getprop","ro.b
     raise SystemExit("Expected API35 hardware emulator")
 try:
     click(ROUTE,("Messages",))
-    click(ROUTE,("Farm Tools",),lambda r: contains(r,"Weather") and contains(r,"Search chats and messages"))
+    click(ROUTE,("All AGRO AI Features",),lambda r: contains(r,"Weather") and contains(r,"Search chats and messages"))
     # Main-host first-launch language and permissions have already been reviewed.
-    # Embedded Farm Tools must open the real home directly, without duplicate onboarding.
-    wait(FARM,lambda r: contains(r,"Back to chat") and contains(r,"All farm tools") and not contains(r,"Choose Your Language"),"Duplicate farm onboarding or missing native home")
-    click(FARM,("All farm tools","सभी औज़ार"))
+    # Canonical Tools entry must open the real directory directly, without duplicate onboarding.
+    wait(FARM,lambda r: contains(r,"Farm tools") and contains(r,"Find a tool") and contains(r,"Ask in Ram Agro AI") and not contains(r,"Choose Your Language"),"Duplicate farm onboarding or missing native directory")
     click(FARM,("Ask in Ram Agro AI","Ram Agro AI में पूछें"),lambda r: contains(r,"Find a tool") or contains(r,"औज़ार खोजें"))
     r = wait(FARM,lambda r: edit_node(r) is not None and (contains(r,"Your question") or contains(r,"अपना सवाल")),"Farm question editor missing")
     x,y,X,Y=bounds(edit_node(r)); adb("shell","input","tap",str((x+X)//2),str((y+Y)//2))
