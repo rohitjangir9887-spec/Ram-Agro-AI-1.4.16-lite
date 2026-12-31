@@ -146,7 +146,10 @@ def find(root,p,labels):
             vals=[v for e in root.iter("node") if local(e,p) for v in (e.get("text",""),e.get("content-desc",""))]
             if any(title in v for v in vals) and any(detail in v for v in vals):
                 if l=="@background_replies": return True
-                if any(local(e,p) and e.get("content-desc")==title and e.get("checkable")=="true" and e.get("checked")=="false" and e.get("enabled","true")=="true" for e in root.iter("node")): return True
+                named=[e for e in root.iter("node") if local(e,p) and e.get("content-desc")==title and e.get("checkable")=="true"]
+                if len(named)==1 and named[0].get("checked")=="false" and named[0].get("enabled")=="true" and has("Background reply readiness") and has("Off. The app will not request background reply protection."): return True
+        elif l=="@background_replies_near":
+            if has("Keep replies running when minimized","With notifications allowed, keep user-started replies active for up to 10 minutes. No background microphone.","Background reply readiness","Off. The app will not request background reply protection."): return True
         elif has(l): return True
     return False
 def signature(root,p):
@@ -308,9 +311,17 @@ if cmd=="self-test":
     assert find(fixture(bg_title,bg_desc),p,["@background_replies"])
     assert find(fixture(bg_title+"\n"+bg_desc),p,["@background_replies"])
     assert not find(fixture(bg_title),p,["@background_replies"])
-    bg_off=fixture(bg_title,bg_desc)
+    bg_off=fixture(bg_title,bg_desc,"Background reply readiness","Off. The app will not request background reply protection.")
     bg_switch=ET.SubElement(bg_off,"node",{"content-desc":bg_title,"package":p,"bounds":"[240,0][280,40]","checkable":"true","checked":"false","enabled":"true"})
     assert find(bg_off,p,["@background_replies_off"])
+    bg_switch.set("enabled","false")
+    assert not find(bg_off,p,["@background_replies_off"])
+    bg_switch.set("enabled","true")
+    duplicate=ET.SubElement(bg_off,"node",dict(bg_switch.attrib))
+    assert not find(bg_off,p,["@background_replies_off"])
+    bg_off.remove(duplicate)
+    assert find(bg_off,p,["@background_replies_near"])
+    assert not find(fixture("Advanced Settings"),p,["@background_replies_near"])
     bg_switch.set("checked","true")
     assert not find(bg_off,p,["@background_replies_off"])
     assert not find(fixture(bg_title,bg_desc),p,["@background_replies_off"])
@@ -515,27 +526,46 @@ capture_named_scroll_section() {
   return 1
 }
 capture_background_replies() {
-  local i p a b c d marker="@background_replies"
+  local i p a b c d mid span marker="@background_replies"
   if [[ "$flavor" == stable ]]; then marker="@background_replies_off"; fi
-  # Only inspect the actual Advanced Settings LazyColumn. Do not click this
-  # switch: doing so may change app policy and request notification permission.
-  for i in 0 1 2 3; do
+  local near=0 fine=0
+  for i in 0 1 2 3 4 5 6 7 8 9 10; do
     budget || break
     observe && ui find "$LAST" "$app" "Advanced Settings" || break
+    cp -- "$LAST" "$out/background-replies-last.xml"
     if ui find "$LAST" "$app" "$marker"; then
-      if show background-replies "$marker"; then return 0; fi
-      break
+      if show background-replies "$marker"; then
+        rm -f -- "$out/background-replies-last.xml"
+        return 0
+      fi
     fi
-    [[ "$i" == 3 ]] && break
+    [[ "$i" == 10 ]] && break
     p=$(ui scroll "$LAST" "$app") || break
     read -r a b c d <<< "$p"
-    ad shell input swipe "$a" "$b" "$c" "$d" 350 >/dev/null || break
+    if [[ "$near" == 0 ]] && ui find "$LAST" "$app" @background_replies_near; then near=1; fi
+    if (( near )); then
+      mid=$(((b+d)/2)); span=$(((b-d)/6))
+      (( span >= 12 )) || span=12
+      if (( fine < 2 )); then
+        ad shell input swipe "$a" "$((mid-span))" "$c" "$((mid+span))" 700 >/dev/null || break
+      else
+        ad shell input swipe "$a" "$((mid+span))" "$c" "$((mid-span))" 700 >/dev/null || break
+      fi
+      fine=$((fine+1))
+    else
+      if (( i < 5 )); then
+        ad shell input swipe "$a" "$b" "$c" "$d" 650 >/dev/null || break
+      else
+        ad shell input swipe "$c" "$d" "$a" "$b" 650 >/dev/null || break
+      fi
+    fi
   done
   if [[ "$flavor" == stable ]]; then
-    die background-replies "Fresh farmer install must expose the named, enabled, unchecked consent switch and help text; no toggle changed"
+    die background-replies "Fresh farmer install must expose the unique named, enabled, unchecked consent switch, help and off readiness; no toggle changed"
   fi
   skip background-replies "The named switch and help text were not both verified; no toggle changed"
 }
+
 # Capture passive proof. Never tap 'Open accessibility settings', grant service access,
 # change a style, send a message, add a key, or contact an inference endpoint.
 capture_phone_permission() {

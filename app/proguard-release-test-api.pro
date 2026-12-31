@@ -124,6 +124,10 @@
 -keep,allowoptimization class kotlin.coroutines.intrinsics.IntrinsicsKt__IntrinsicsKt {
     java.lang.Object getCOROUTINE_SUSPENDED();
 }
+# Separately compiled Kotlin suspend state machines call this stdlib boxing bridge.
+-keep,allowoptimization class kotlin.coroutines.jvm.internal.Boxing {
+    public static java.lang.Boolean boxBoolean(boolean);
+}
 -keep,allowoptimization class kotlin.coroutines.jvm.internal.DebugProbesKt {
     void probeCoroutineSuspended(kotlin.coroutines.Continuation);
 }
