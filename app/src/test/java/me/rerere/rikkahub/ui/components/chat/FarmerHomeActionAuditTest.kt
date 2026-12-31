@@ -108,9 +108,9 @@ class FarmerHomeActionAuditTest {
                 b.assertHasClickAction()
                 val left = a.getUnclippedBoundsInRoot()
                 val right = b.getUnclippedBoundsInRoot()
-                assertEquals(left.width, right.width, 0.5f)
-                assertEquals(left.height, right.height, 0.5f)
-                assertEquals(left.top, right.top, 0.5f)
+                assertEquals(left.right.value - left.left.value, right.right.value - right.left.value, 0.5f)
+                assertEquals(left.bottom.value - left.top.value, right.bottom.value - right.top.value, 0.5f)
+                assertEquals(left.top.value, right.top.value, 0.5f)
             }
             pair.forEach { (title, subtitle) ->
                 listOf(title, subtitle).forEach { label ->
