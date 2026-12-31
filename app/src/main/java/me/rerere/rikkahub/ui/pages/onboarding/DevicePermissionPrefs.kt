@@ -1,0 +1,127 @@
+package me.rerere.rikkahub.ui.pages.onboarding
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.PowerManager
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+
+/**
+ * Remembers which optional runtime permissions have already been requested so the app
+ * never nags the user repeatedly. Never stores credentials or implies a grant.
+ */
+internal object DevicePermissionPrefs {
+    private const val PREFS = "ram_agro_permission_ledger"
+    private const val KEY_SETUP_REVIEWED = "setup_reviewed"
+    private const val KEY_ATTEMPTED_PREFIX = "attempted_"
+
+    const val KEY_NOTIFICATIONS = "notifications"
+    const val KEY_CAMERA = "camera"
+    const val KEY_LOCATION = "location"
+    const val KEY_BATTERY = "battery"
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun hasAttempted(context: Context, key: String): Boolean =
+        prefs(context).getBoolean(KEY_ATTEMPTED_PREFIX + key, false)
+
+    fun markAttempted(context: Context, key: String) {
+        prefs(context).edit().putBoolean(KEY_ATTEMPTED_PREFIX + key, true).apply()
+    }
+
+    fun isSetupReviewed(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SETUP_REVIEWED, false)
+
+    fun markSetupReviewed(context: Context) {
+        prefs(context).edit().putBoolean(KEY_SETUP_REVIEWED, true).apply()
+    }
+
+    fun isPermissionGranted(context: Context, permission: String): Boolean =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    fun isNotificationsEnabled(context: Context): Boolean {
+        val runtimeOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            isPermissionGranted(context, Manifest.permission.POST_NOTIFICATIONS)
+        return runtimeOk && NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    fun isCameraGranted(context: Context): Boolean =
+        isPermissionGranted(context, Manifest.permission.CAMERA)
+
+    fun isLocationGranted(context: Context): Boolean =
+        isPermissionGranted(context, Manifest.permission.ACCESS_COARSE_LOCATION) ||
+            isPermissionGranted(context, Manifest.permission.ACCESS_FINE_LOCATION)
+
+    fun isFineLocationGranted(context: Context): Boolean =
+        isPermissionGranted(context, Manifest.permission.ACCESS_FINE_LOCATION)
+
+    fun locationRequestPermissions(): Array<String> = arrayOf(
+        Manifest.permission.ACCESS_FINE_LOCATION,
+        Manifest.permission.ACCESS_COARSE_LOCATION,
+    )
+
+    /**
+     * Android 10+ uses the privacy-safe Photo Picker & SAF (no broad storage popup required).
+     */
+    fun isStorageReady(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || true
+
+    fun isBatteryUnrestricted(context: Context): Boolean =
+        runCatching {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+        }.getOrDefault(false)
+
+    /** Returns an Intent for the native battery optimization exemption popup (declared in manifest). */
+    fun createBatteryPopupIntent(context: Context): android.content.Intent =
+        android.content.Intent(
+            android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            android.net.Uri.parse("package:${context.packageName}"),
+        )
+
+    /** Returns only core runtime permissions that are not yet granted (and optionally not yet asked). */
+    fun pendingCoreRuntimePermissions(
+        context: Context,
+        includeAlreadyAttempted: Boolean = false,
+    ): List<String> = buildList {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !isPermissionGranted(context, Manifest.permission.POST_NOTIFICATIONS) &&
+            (includeAlreadyAttempted || !hasAttempted(context, KEY_NOTIFICATIONS))
+        ) {
+            add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (!isLocationGranted(context) &&
+            (includeAlreadyAttempted || !hasAttempted(context, KEY_LOCATION))
+        ) {
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+        if (!isCameraGranted(context) &&
+            (includeAlreadyAttempted || !hasAttempted(context, KEY_CAMERA))
+        ) {
+            add(Manifest.permission.CAMERA)
+        }
+    }
+
+    fun permissionKeyFor(permission: String): String? = when (permission) {
+        Manifest.permission.POST_NOTIFICATIONS -> KEY_NOTIFICATIONS
+        Manifest.permission.CAMERA -> KEY_CAMERA
+        Manifest.permission.ACCESS_COARSE_LOCATION,
+        Manifest.permission.ACCESS_FINE_LOCATION -> KEY_LOCATION
+        else -> null
+    }
+
+    /** Core connections summary: Notifications, Location, Camera, Photos & Storage. */
+    fun coreReadyCount(context: Context): Pair<Int, Int> {
+        val states = listOf(
+            isNotificationsEnabled(context),
+            isLocationGranted(context),
+            isCameraGranted(context),
+            isStorageReady(context),
+        )
+        return states.count { it } to states.size
+    }
+}

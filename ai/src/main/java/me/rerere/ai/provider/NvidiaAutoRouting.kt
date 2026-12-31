@@ -248,7 +248,7 @@ internal suspend fun <T : Any> raceNvidiaModels(
     require(candidates.isNotEmpty()) { "NVIDIA Automatic: no compatible model. Refresh models or check attachment capabilities." }
     val lastFailure = java.util.concurrent.atomic.AtomicReference<Exception?>()
     val started = TimeSource.Monotonic.markNow()
-    for (batch in candidates.distinctBy { it.modelId.lowercase() }.take(4).chunked(parallelism.coerceIn(1, 2))) {
+    for (batch in candidates.distinctBy { it.modelId.lowercase() }.take(6).chunked(parallelism.coerceIn(1, 2))) {
         val budget = minOf(attemptMs, totalMs - started.elapsedNow().inWholeMilliseconds)
         if (budget <= 0) throw NvidiaStreamTimeout("NVIDIA request reached its time limit. Retry when ready.")
         val result = coroutineScope {

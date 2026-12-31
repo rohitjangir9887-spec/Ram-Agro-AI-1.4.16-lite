@@ -317,7 +317,7 @@ private fun settingsPaneGroups(): List<SettingsPaneGroup> = listOf(
     SettingsPaneGroup(R.string.setting_page_model_and_services, listOf(
         SettingsPaneEntry(SettingsDestination.Models, R.string.setting_page_default_model, null, Icons.Rounded.AccountTree, Screen.SettingModels),
         SettingsPaneEntry(SettingsDestination.Providers, R.string.setting_page_providers, null, Icons.Rounded.Cloud, Screen.SettingProvider),
-        SettingsPaneEntry(SettingsDestination.AndroidIntegration, R.string.setting_android_integration, null, Icons.Rounded.PhoneAndroid, Screen.SettingAndroidIntegration),
+        SettingsPaneEntry(SettingsDestination.AndroidIntegration, R.string.device_permission_title, null, Icons.Rounded.PhoneAndroid, Screen.SettingAndroidIntegration),
     )),
     SettingsPaneGroup(R.string.setting_page_data_settings, listOf(
         SettingsPaneEntry(SettingsDestination.ChatStorage, R.string.setting_page_chat_storage, null, Icons.Rounded.Storage, Screen.SettingChatStorage),

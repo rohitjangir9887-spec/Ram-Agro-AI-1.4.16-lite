@@ -14,12 +14,16 @@ import androidx.core.location.LocationManagerCompat
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
-/** Only used after foreground weather consent; no GPS-only, precise or background collection. */
+/** Only used after foreground weather consent; coordinates are always rounded before storage or network. */
 internal class AndroidWeatherLocation(private val app: Context) : WeatherLocationSource {
     private val manager get() = app.getSystemService(LocationManager::class.java)
+    private fun hasFinePermission() = ContextCompat.checkSelfPermission(
+        app, Manifest.permission.ACCESS_FINE_LOCATION,
+    ) == PackageManager.PERMISSION_GRANTED
+
     override fun hasPermission() = ContextCompat.checkSelfPermission(
         app, Manifest.permission.ACCESS_COARSE_LOCATION,
-    ) == PackageManager.PERMISSION_GRANTED
+    ) == PackageManager.PERMISSION_GRANTED || hasFinePermission()
 
     override fun isEnabled() = manager?.isLocationEnabled == true
 
@@ -33,9 +37,12 @@ internal class AndroidWeatherLocation(private val app: Context) : WeatherLocatio
         // too; do not dispatch unless the available provider list explicitly includes it.
         val fused = "fused"
         val known = runCatching { lm.allProviders }.getOrDefault(emptyList())
-        return listOf(fused, LocationManager.NETWORK_PROVIDER).filter {
-            it in known && enabledProvider(lm, it)
+        val candidates = buildList {
+            add(fused)
+            add(LocationManager.NETWORK_PROVIDER)
+            if (hasFinePermission()) add(LocationManager.GPS_PROVIDER)
         }
+        return candidates.filter { it in known && enabledProvider(lm, it) }
     }
 
     private fun Location.usable(): Boolean {

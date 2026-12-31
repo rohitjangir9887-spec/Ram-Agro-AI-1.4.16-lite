@@ -1,33 +1,65 @@
 package me.rerere.rikkahub.ui.pages.onboarding
 
 import android.Manifest
-import android.content.Context
 import android.content.ComponentName
-import me.rerere.rikkahub.service.AssistantNotificationListener
+import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,28 +73,33 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ramagro.ai.FarmPublicMapConsent
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.phoneuse.PhoneAccessibilityPermissionCard
+import me.rerere.rikkahub.phoneuse.PhonePermissionStatus
 import me.rerere.rikkahub.phoneuse.openPhoneAccessibilitySettings
 import me.rerere.rikkahub.phoneuse.rememberPhonePermissionStatus
+import me.rerere.rikkahub.service.AssistantNotificationListener
+import me.rerere.rikkahub.ui.hooks.HapticPattern
+import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.utils.PermissionChecker
 import me.rerere.rikkahub.weather.WeatherAndroid
-
-private fun Context.granted(permission: String): Boolean =
-    ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
 private fun openPermissionSettings(context: Context, notifications: Boolean) {
     val appSettings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
@@ -76,11 +113,31 @@ private fun openPermissionSettings(context: Context, notifications: Boolean) {
     }
 }
 
-/** No effect here requests a permission. Every request originates in an explicit user click. */
+private fun openBatterySettings(context: Context) {
+    val popup = DevicePermissionPrefs.createBatteryPopupIntent(context)
+    val direct = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+    val appSettings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+    runCatching { context.startActivity(popup.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure {
+        runCatching { context.startActivity(direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure {
+            runCatching { context.startActivity(appSettings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure {
+                Toast.makeText(context, R.string.device_permission_open_failed, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+}
+
+/**
+ * Unified, animated Permissions & Connections hub.
+ * - Persists attempted runtime prompts via [DevicePermissionPrefs] so users are not prompted repeatedly.
+ * - Supports one-tap batch request for un-attempted core runtime permissions.
+ * - Keeps privacy-sensitive optional accesses (Accessibility, Notification Listener) explicitly separate.
+ * - Never requests any permission automatically without an explicit user tap.
+ */
 @Composable
 internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaunch: Boolean = false) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val haptics = rememberPremiumHaptics()
     var revision by remember { mutableIntStateOf(0) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -89,19 +146,20 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
     val notificationRuntimeSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val notificationsGranted = remember(context, revision) {
-        !notificationRuntimeSupported || context.granted(Manifest.permission.POST_NOTIFICATIONS)
+        !notificationRuntimeSupported || DevicePermissionPrefs.isPermissionGranted(context, Manifest.permission.POST_NOTIFICATIONS)
     }
     val notificationsEnabled = remember(context, revision, notificationsGranted) {
-        notificationsGranted && NotificationManagerCompat.from(context).areNotificationsEnabled()
+        DevicePermissionPrefs.isNotificationsEnabled(context)
     }
-    val phoneStatus = rememberPhonePermissionStatus()
+    val cameraGranted = remember(context, revision) { DevicePermissionPrefs.isCameraGranted(context) }
+    val locationGranted = remember(context, revision) { DevicePermissionPrefs.isLocationGranted(context) }
+    val storageReady = remember(context, revision) { DevicePermissionPrefs.isStorageReady(context) }
+    val batteryUnrestricted = remember(context, revision) { DevicePermissionPrefs.isBatteryUnrestricted(context) }
     val publicMapEnabled = remember(context, revision) { FarmPublicMapConsent.enabled(context) }
-    val cameraGranted = remember(context, revision) { context.granted(Manifest.permission.CAMERA) }
-    val locationGranted = remember(context, revision) {
-        context.granted(Manifest.permission.ACCESS_COARSE_LOCATION) || context.granted(Manifest.permission.ACCESS_FINE_LOCATION)
-    }
+    val phoneStatus = rememberPhonePermissionStatus()
     val notificationAccessGranted = remember(context, revision) { PermissionChecker.hasNotificationListenerAccess(context) }
     val notificationReaderSupported = remember(context) {
         runCatching {
@@ -109,11 +167,20 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
         }.getOrDefault(false)
     }
     val availableFirstLaunch = firstLaunchPermissionOptions(
-        phoneSupported = phoneStatus != me.rerere.rikkahub.phoneuse.PhonePermissionStatus.UNSUPPORTED,
+        phoneSupported = phoneStatus != PhonePermissionStatus.UNSUPPORTED,
         notificationReaderSupported = notificationReaderSupported || notificationAccessGranted,
     )
+
+    val coreStates = listOf(notificationsEnabled, locationGranted, cameraGranted, storageReady)
+    val readyCount = coreStates.count { it }
+    val totalCount = coreStates.size
+    val animatedProgress by animateFloatAsState(
+        targetValue = readyCount.toFloat() / totalCount.toFloat(),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
+        label = "permission_progress",
+    )
+
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { revision++ }
-    // Dedicated coarse result prevents any camera/notification grant from arming weather.
     var weatherRequestPending by rememberSaveable { mutableStateOf(false) }
     var weatherOptedIn by rememberSaveable { mutableStateOf(false) }
     val weatherLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -124,81 +191,233 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
         weatherRequestPending = false
         revision++
     }
+    val batchLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        results.keys.forEach { perm ->
+            DevicePermissionPrefs.permissionKeyFor(perm)?.let { DevicePermissionPrefs.markAttempted(context, it) }
+        }
+        if (firstLaunch && (results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                results[Manifest.permission.ACCESS_COARSE_LOCATION] == true)
+        ) {
+            WeatherAndroid.allowInitialLocation(context)
+            weatherOptedIn = true
+        }
+        DevicePermissionPrefs.markSetupReviewed(context)
+        revision++
+    }
 
-    var notificationsAttempted by rememberSaveable { mutableStateOf(false) }
-    var cameraAttempted by rememberSaveable { mutableStateOf(false) }
-    var locationAttempted by rememberSaveable { mutableStateOf(false) }
+    var notificationsAttempted by rememberSaveable {
+        mutableStateOf(DevicePermissionPrefs.hasAttempted(context, DevicePermissionPrefs.KEY_NOTIFICATIONS))
+    }
+    var cameraAttempted by rememberSaveable {
+        mutableStateOf(DevicePermissionPrefs.hasAttempted(context, DevicePermissionPrefs.KEY_CAMERA))
+    }
+    var locationAttempted by rememberSaveable {
+        mutableStateOf(DevicePermissionPrefs.hasAttempted(context, DevicePermissionPrefs.KEY_LOCATION))
+    }
     var notificationDisclosure by rememberSaveable { mutableStateOf(false) }
-    var guiding by rememberSaveable { mutableStateOf(false) }
-    var reviewedNames by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var phoneDisclosure by rememberSaveable { mutableStateOf(false) }
-    val reviewed = DeviceSetupPermission.entries.filter { it.name in reviewedNames }.toSet()
-    val next = nextDeviceSetupPermission(notificationsEnabled, phoneStatus, reviewed, cameraGranted, locationGranted, notificationAccessGranted, includeAdvanced = !firstLaunch)
-    val allPending = nextDeviceSetupPermission(notificationsEnabled, phoneStatus, emptySet(), cameraGranted, locationGranted, notificationAccessGranted, includeAdvanced = !firstLaunch)
-    fun markReviewed(step: DeviceSetupPermission) {
-        if (guiding && step.name !in reviewedNames) reviewedNames = ArrayList(reviewedNames + step.name)
+
+    val pendingBatch = remember(context, revision, notificationsAttempted, cameraAttempted, locationAttempted) {
+        DevicePermissionPrefs.pendingCoreRuntimePermissions(context, includeAlreadyAttempted = false)
     }
 
     val requestNotifications = shouldRequestDevicePermission(notificationRuntimeSupported, notificationsGranted, notificationsAttempted)
+    val requestCamera = shouldRequestDevicePermission(true, cameraGranted, cameraAttempted)
+    val requestLocation = shouldRequestDevicePermission(true, locationGranted, locationAttempted)
+
     fun setupNotifications() {
+        haptics.perform(HapticPattern.Tick)
         if (requestNotifications) {
             notificationsAttempted = true
+            DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_NOTIFICATIONS)
             runCatching { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }.onFailure {
                 openPermissionSettings(context, notifications = true)
             }
         } else openPermissionSettings(context, notifications = true)
-        markReviewed(DeviceSetupPermission.NOTIFICATIONS)
     }
-    val requestCamera = shouldRequestDevicePermission(true, cameraGranted, cameraAttempted)
-    val requestLocation = shouldRequestDevicePermission(true, locationGranted, locationAttempted)
+
     fun setupCamera() {
+        haptics.perform(HapticPattern.Tick)
         if (requestCamera) {
             cameraAttempted = true
+            DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_CAMERA)
             runCatching { launcher.launch(Manifest.permission.CAMERA) }.onFailure {
                 openPermissionSettings(context, notifications = false)
             }
         } else openPermissionSettings(context, notifications = false)
-        markReviewed(DeviceSetupPermission.CAMERA)
     }
+
     fun setupLocation() {
+        haptics.perform(HapticPattern.Tick)
         if (firstLaunch) {
-            if (context.granted(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+            if (DevicePermissionPrefs.isLocationGranted(context)) {
                 WeatherAndroid.allowInitialLocation(context)
                 weatherOptedIn = true
+                revision++
             } else if (requestLocation) {
                 locationAttempted = true
+                DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_LOCATION)
                 weatherRequestPending = true
-                runCatching { weatherLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }.onFailure {
+                runCatching { batchLauncher.launch(DevicePermissionPrefs.locationRequestPermissions()) }.onFailure {
                     weatherRequestPending = false
                     openPermissionSettings(context, notifications = false)
                 }
-            } else {
-                // Settings grants alone do not imply weather consent: return and tap again.
-                openPermissionSettings(context, notifications = false)
-            }
+            } else openPermissionSettings(context, notifications = false)
         } else if (requestLocation) {
             locationAttempted = true
-            runCatching { launcher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }.onFailure {
+            DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_LOCATION)
+            runCatching { batchLauncher.launch(DevicePermissionPrefs.locationRequestPermissions()) }.onFailure {
                 openPermissionSettings(context, notifications = false)
             }
         } else openPermissionSettings(context, notifications = false)
-        markReviewed(DeviceSetupPermission.LOCATION)
     }
 
     fun openNotificationAccess() {
-        markReviewed(DeviceSetupPermission.NOTIFICATION_ACCESS)
         runCatching {
             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure { Toast.makeText(context, R.string.device_permission_open_failed, Toast.LENGTH_LONG).show() }
     }
 
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.device_permission_title), style = MaterialTheme.typography.headlineSmall)
-        Text(stringResource(if (firstLaunch) R.string.device_permission_first_launch_explanation else R.string.device_permission_explanation), style = MaterialTheme.typography.bodyMedium)
-        // All supported permissions appear together; accessibility has its own clear rationale.
-        if (!firstLaunch || DeviceSetupPermission.PHONE_CONTROL in availableFirstLaunch)
-            PhoneAccessibilityPermissionCard(inlineDisclosure = firstLaunch)
-        DevicePermissionCard(
+    Column(
+        modifier.fillMaxWidth().animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // Premium Hero Summary Card with animated progress bar & one-tap batch button
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = AppShapes.CardLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(
+                1.dp,
+                if (readyCount == totalCount) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                else MaterialTheme.colorScheme.outlineVariant,
+            ),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                MaterialTheme.colorScheme.surfaceContainerHigh,
+                            )
+                        )
+                    )
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val badgeColor by animateColorAsState(
+                        targetValue = if (readyCount == totalCount) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.primaryContainer,
+                        animationSpec = tween(300),
+                        label = "hero_badge_color",
+                    )
+                    val iconTint by animateColorAsState(
+                        targetValue = if (readyCount == totalCount) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onPrimaryContainer,
+                        animationSpec = tween(300),
+                        label = "hero_icon_tint",
+                    )
+                    Box(
+                        modifier = Modifier.size(48.dp).clip(CircleShape).background(badgeColor),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AnimatedContent(
+                            targetState = readyCount == totalCount,
+                            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+                            label = "hero_icon",
+                        ) { allDone ->
+                            Icon(
+                                imageVector = if (allDone) Icons.Rounded.VerifiedUser else Icons.Rounded.Shield,
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.device_permission_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        AnimatedContent(
+                            targetState = readyCount == totalCount,
+                            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+                            label = "progress_label",
+                        ) { allDone ->
+                            Text(
+                                text = if (allDone) stringResource(R.string.device_permission_all_ready)
+                                else stringResource(R.string.device_permission_progress, readyCount, totalCount),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (allDone) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                LinearProgressIndicator(
+                    progress = { animatedProgress },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                    strokeCap = StrokeCap.Round,
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                )
+                Text(
+                    text = stringResource(
+                        if (firstLaunch) R.string.device_permission_first_launch_explanation
+                        else R.string.device_permission_explanation
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                AnimatedVisibility(
+                    visible = pendingBatch.isNotEmpty(),
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    Button(
+                        onClick = {
+                            haptics.perform(HapticPattern.Pop)
+                            pendingBatch.forEach { perm ->
+                                DevicePermissionPrefs.permissionKeyFor(perm)?.let { key ->
+                                    DevicePermissionPrefs.markAttempted(context, key)
+                                    when (key) {
+                                        DevicePermissionPrefs.KEY_NOTIFICATIONS -> notificationsAttempted = true
+                                        DevicePermissionPrefs.KEY_CAMERA -> cameraAttempted = true
+                                        DevicePermissionPrefs.KEY_LOCATION -> locationAttempted = true
+                                    }
+                                }
+                            }
+                            runCatching { batchLauncher.launch(pendingBatch.toTypedArray()) }.onFailure {
+                                openPermissionSettings(context, notifications = false)
+                            }
+                        },
+                        shape = AppShapes.ButtonRounded,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    ) {
+                        Icon(Icons.Rounded.VerifiedUser, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.device_permission_setup_all))
+                    }
+                }
+            }
+        }
+
+        // Core Connections Section
+        Text(
+            text = stringResource(R.string.device_permission_section_core),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+        )
+        AnimatedPermissionCard(
             icon = Icons.Rounded.Notifications,
             title = stringResource(R.string.device_permission_notifications),
             description = stringResource(R.string.device_permission_notifications_use),
@@ -207,7 +426,20 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
             showGrantedSettings = true,
             onSetup = ::setupNotifications,
         )
-        DevicePermissionCard(
+        AnimatedPermissionCard(
+            icon = Icons.Rounded.LocationOn,
+            title = stringResource(R.string.device_permission_location),
+            description = stringResource(if (firstLaunch) R.string.device_permission_initial_weather_use else R.string.device_permission_location_use),
+            granted = locationGranted,
+            request = requestLocation,
+            showGrantedSettings = !firstLaunch || !weatherOptedIn,
+            actionLabel = if (firstLaunch) stringResource(
+                if (locationGranted || requestLocation) R.string.device_permission_initial_weather_action
+                else R.string.device_permission_settings
+            ) else null,
+            onSetup = ::setupLocation,
+        )
+        AnimatedPermissionCard(
             icon = Icons.Rounded.CameraAlt,
             title = stringResource(R.string.device_permission_camera),
             description = stringResource(R.string.device_permission_camera_use),
@@ -216,101 +448,116 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
             showGrantedSettings = true,
             onSetup = ::setupCamera,
         )
-        DevicePermissionCard(
-            icon = Icons.Rounded.LocationOn,
-            title = stringResource(R.string.device_permission_location),
-            description = stringResource(if (firstLaunch) R.string.device_permission_initial_weather_use else R.string.device_permission_location_use),
-            granted = locationGranted,
-            request = requestLocation,
-            showGrantedSettings = !firstLaunch || !weatherOptedIn,
-            actionLabel = if (firstLaunch) stringResource(if (locationGranted || requestLocation)
-                R.string.device_permission_initial_weather_action else R.string.device_permission_settings) else null,
-            onSetup = ::setupLocation,
-        )
-        if (!firstLaunch || DeviceSetupPermission.NOTIFICATION_ACCESS in availableFirstLaunch) DevicePermissionCard(
-            icon = Icons.Rounded.Notifications,
-            title = stringResource(R.string.device_permission_notification_access),
-            description = stringResource(R.string.device_permission_notification_access_use),
-            granted = notificationAccessGranted,
+        // Storage & Photos (privacy-safe Photo Picker & SAF — zero broad storage prompt needed)
+        AnimatedPermissionCard(
+            icon = Icons.Rounded.FolderOpen,
+            title = stringResource(R.string.device_permission_storage),
+            description = stringResource(R.string.device_permission_storage_use),
+            granted = storageReady,
             request = false,
-            // Private notification reading remains an individual, explicitly chosen optional access.
-            // On first launch the full rationale is already visible on this card.
-            onSetup = { if (firstLaunch) openNotificationAccess() else notificationDisclosure = true },
+            showGrantedSettings = false,
+            statusOverride = stringResource(R.string.device_permission_storage_ready),
+            onSetup = {},
         )
-        // Public map network use is distinct from Android location permission or weather consent.
-        // It is explicitly opt-in here (or on Farm Map) and stays off until the user enables it.
-        Card(modifier = Modifier.fillMaxWidth(), shape = AppShapes.CardMedium,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.LocationOn, contentDescription = null)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.device_permission_public_map), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.device_permission_public_map_use), style = MaterialTheme.typography.bodyMedium)
-                }
-                Switch(checked = publicMapEnabled, onCheckedChange = { enabled ->
-                    FarmPublicMapConsent.setEnabled(context, enabled)
-                    revision++
-                }, modifier = Modifier.semantics {
-                    contentDescription = context.getString(R.string.device_permission_public_map)
-                })
-            }
-        }
-        // First launch is a single scrollable list, not a series of permission-review pages.
-        if (!firstLaunch && !guiding) {
-            Button(
-                enabled = allPending != null,
-                onClick = { guiding = true; reviewedNames = arrayListOf() },
-                modifier = Modifier.fillMaxWidth(),
-                shape = AppShapes.ButtonRounded,
-            ) { Text(stringResource(R.string.device_permission_setup_all)) }
-        } else if (!firstLaunch) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = AppShapes.CardMedium,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+
+        // Public Online Map toggle (OpenStreetMap)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = AppShapes.CardMedium,
+            color = if (publicMapEnabled) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+            else MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(
+                1.dp,
+                if (publicMapEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            ),
+        ) {
+            Row(
+                Modifier.padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(stringResource(R.string.device_permission_guided_title), style = MaterialTheme.typography.titleMedium)
-                    if (next != null) {
-                        val title = stringResource(when (next) {
-                            DeviceSetupPermission.NOTIFICATIONS -> R.string.device_permission_notifications
-                            DeviceSetupPermission.PHONE_CONTROL -> R.string.phone_permission_title
-                            DeviceSetupPermission.CAMERA -> R.string.device_permission_camera
-                            DeviceSetupPermission.LOCATION -> R.string.device_permission_location
-                            DeviceSetupPermission.NOTIFICATION_ACCESS -> R.string.device_permission_notification_access
-                        })
-                        Button(
-                            onClick = {
-                                when (next) {
-                                    DeviceSetupPermission.NOTIFICATIONS -> setupNotifications()
-                                    DeviceSetupPermission.PHONE_CONTROL -> phoneDisclosure = true
-                                    DeviceSetupPermission.CAMERA -> setupCamera()
-                                    DeviceSetupPermission.LOCATION -> setupLocation()
-                                    DeviceSetupPermission.NOTIFICATION_ACCESS -> notificationDisclosure = true
-                                }
-                            },
-                            shape = AppShapes.ButtonRounded,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(stringResource(R.string.device_permission_review_next, title)) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { markReviewed(next) }) {
-                                Text(stringResource(R.string.device_permission_skip_step))
-                            }
-                            TextButton(onClick = { guiding = false }) {
-                                Text(stringResource(R.string.device_permission_end_review))
-                            }
-                        }
-                    } else {
-                        Text(stringResource(R.string.device_permission_review_done), style = MaterialTheme.typography.bodyMedium)
-                        OutlinedButton(onClick = { guiding = false }, shape = AppShapes.ButtonRounded) {
-                            Text(stringResource(android.R.string.ok))
-                        }
-                    }
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape)
+                        .background(
+                            if (publicMapEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            else MaterialTheme.colorScheme.surfaceContainerHighest
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.Map,
+                        contentDescription = null,
+                        tint = if (publicMapEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(stringResource(R.string.device_permission_public_map), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.device_permission_public_map_use),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = publicMapEnabled,
+                    onCheckedChange = { enabled ->
+                        haptics.perform(HapticPattern.Tick)
+                        FarmPublicMapConsent.setEnabled(context, enabled)
+                        revision++
+                    },
+                    modifier = Modifier.semantics {
+                        contentDescription = context.getString(R.string.device_permission_public_map)
+                    },
+                )
             }
         }
-        if (!firstLaunch) Text(stringResource(R.string.device_permission_email_note), style = MaterialTheme.typography.bodySmall)
+
+        // Background Reliability (Battery Optimization)
+        AnimatedPermissionCard(
+            icon = Icons.Rounded.BatteryChargingFull,
+            title = stringResource(R.string.device_permission_battery),
+            description = stringResource(R.string.device_permission_battery_use),
+            granted = batteryUnrestricted,
+            request = false,
+            showGrantedSettings = true,
+            statusOverride = if (batteryUnrestricted) stringResource(R.string.wizard_bg_ready)
+                else stringResource(R.string.device_permission_battery_optimized),
+            actionLabel = stringResource(
+                if (batteryUnrestricted) R.string.device_permission_settings
+                else R.string.wizard_bg_allow_btn
+            ),
+            onSetup = { haptics.perform(HapticPattern.Tick); openBatterySettings(context) },
+        )
+
+        // Optional Advanced Access Section
+        val showPhone = !firstLaunch || DeviceSetupPermission.PHONE_CONTROL in availableFirstLaunch
+        val showReader = !firstLaunch || DeviceSetupPermission.NOTIFICATION_ACCESS in availableFirstLaunch
+        if (showPhone || showReader) {
+            Text(
+                text = stringResource(R.string.device_permission_section_advanced),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+            )
+            if (showPhone) PhoneAccessibilityPermissionCard(inlineDisclosure = firstLaunch)
+            if (showReader) AnimatedPermissionCard(
+                icon = Icons.Rounded.NotificationsActive,
+                title = stringResource(R.string.device_permission_notification_access),
+                description = stringResource(R.string.device_permission_notification_access_use),
+                granted = notificationAccessGranted,
+                request = false,
+                onSetup = { if (firstLaunch) openNotificationAccess() else notificationDisclosure = true },
+            )
+        }
+        if (!firstLaunch) {
+            Text(
+                stringResource(R.string.device_permission_email_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+            )
+        }
     }
 
     if (notificationDisclosure) AlertDialog(
@@ -324,14 +571,12 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
             }) { Text(stringResource(R.string.device_permission_settings)) }
         },
         dismissButton = {
-            TextButton(onClick = {
-                notificationDisclosure = false
-                markReviewed(DeviceSetupPermission.NOTIFICATION_ACCESS)
-            }) { Text(stringResource(R.string.device_permission_skip_step)) }
+            TextButton(onClick = { notificationDisclosure = false }) {
+                Text(stringResource(R.string.device_permission_skip_step))
+            }
         },
     )
 
-    // Display the same disclosure as the original card before opening Android Accessibility.
     if (phoneDisclosure) AlertDialog(
         onDismissRequest = { phoneDisclosure = false },
         title = { Text(stringResource(R.string.phone_permission_title)) },
@@ -345,46 +590,124 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
         confirmButton = {
             TextButton(onClick = {
                 phoneDisclosure = false
-                markReviewed(DeviceSetupPermission.PHONE_CONTROL)
                 openPhoneAccessibilitySettings(context)
             }) { Text(stringResource(R.string.phone_permission_open)) }
         },
         dismissButton = {
-            TextButton(onClick = {
-                phoneDisclosure = false
-                markReviewed(DeviceSetupPermission.PHONE_CONTROL)
-            }) { Text(stringResource(R.string.device_permission_skip_step)) }
+            TextButton(onClick = { phoneDisclosure = false }) {
+                Text(stringResource(R.string.device_permission_skip_step))
+            }
         },
     )
 }
 
 @Composable
-private fun DevicePermissionCard(
+private fun AnimatedPermissionCard(
     icon: ImageVector,
     title: String,
     description: String,
     granted: Boolean,
     request: Boolean,
     showGrantedSettings: Boolean = true,
+    statusOverride: String? = null,
     actionLabel: String? = null,
     onSetup: () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && (!granted || showGrantedSettings)) 0.98f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 450f),
+        label = "perm_card_scale",
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (granted) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+        else MaterialTheme.colorScheme.surfaceContainerHigh,
+        animationSpec = tween(260),
+        label = "perm_card_bg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (granted) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        animationSpec = tween(260),
+        label = "perm_card_border",
+    )
+    val statusText = statusOverride ?: stringResource(if (granted) R.string.device_permission_enabled else R.string.device_permission_off)
+    val canClick = !granted || showGrantedSettings
+
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        onClick = { if (canClick) onSetup() },
+        enabled = canClick,
+        interactionSource = interaction,
+        modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale },
         shape = AppShapes.CardMedium,
-        colors = CardDefaults.cardColors(
-            containerColor = if (granted) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
+        border = BorderStroke(1.dp, borderColor),
+        colors = CardDefaults.cardColors(containerColor = bgColor, disabledContainerColor = bgColor),
     ) {
-        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(icon, contentDescription = null)
+        Row(
+            modifier = Modifier.padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (granted) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        else MaterialTheme.colorScheme.surfaceContainerHighest
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (granted) Icons.Rounded.CheckCircle else icon,
+                    contentDescription = null,
+                    tint = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(if (granted) R.string.device_permission_enabled else R.string.device_permission_off),
-                    style = MaterialTheme.typography.labelLarge)
-                Text(description, style = MaterialTheme.typography.bodyMedium)
-                if (!granted || showGrantedSettings) TextButton(onClick = onSetup, modifier = Modifier.align(Alignment.End)) {
-                    Text(actionLabel ?: stringResource(if (granted || !request) R.string.device_permission_settings else R.string.device_permission_request))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (granted) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                        else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ) {
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (granted) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+                Text(
+                    description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (canClick) {
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                        OutlinedButton(
+                            onClick = onSetup,
+                            shape = AppShapes.ButtonRounded,
+                            modifier = Modifier.padding(top = 4.dp),
+                        ) {
+                            Text(
+                                actionLabel ?: stringResource(
+                                    if (granted || !request) R.string.device_permission_settings
+                                    else R.string.device_permission_request
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
                 }
             }
         }

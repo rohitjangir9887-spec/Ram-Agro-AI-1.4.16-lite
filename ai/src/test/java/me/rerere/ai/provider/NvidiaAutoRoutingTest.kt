@@ -205,4 +205,19 @@ class NvidiaAutoRoutingTest {
         assertEquals(blank, request.parts)
     }
 
+    @Test
+    fun fallbackReachesSixthCandidateOnTransientFailures() = runBlocking {
+        val models = (1..7).map { Model(modelId = "vendor$it/model-$it") }
+        val attempted = mutableListOf<String>()
+        val answer = raceNvidiaModels(models, parallelism = 1, attemptMs = 2000, totalMs = 10_000) { model ->
+            attempted.add(model.modelId)
+            if (model.modelId != "vendor6/model-6") {
+                throw me.rerere.ai.util.KeyRequestException(503, "HTTP 503 temporary")
+            }
+            "OK-6"
+        }
+        assertEquals("OK-6", answer)
+        assertEquals(6, attempted.size)
+        assertEquals("vendor6/model-6", attempted.last())
+    }
 }

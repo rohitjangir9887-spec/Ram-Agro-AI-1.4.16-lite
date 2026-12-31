@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -172,17 +173,26 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
     ) {
         AnimatedContent(
             targetState = page,
-            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+            transitionSpec = {
+                (fadeIn(tween(260)) + androidx.compose.animation.slideInHorizontally(tween(280)) { it / 8 }) togetherWith
+                    (fadeOut(tween(180)) + androidx.compose.animation.slideOutHorizontally(tween(220)) { -it / 8 })
+            },
             label = "setup_page"
         ) { currentPage ->
             when (currentPage) {
                 SetupPage.Language -> Column(
-                    modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(SetupEdgePadding),
+                    modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(SetupEdgePadding),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    Image(
+                        painter = painterResource(R.mipmap.ic_launcher_lastchat_foreground),
+                        contentDescription = stringResource(R.string.app_name),
+                        modifier = Modifier.size(92.dp).clip(RoundedCornerShape(24.dp)),
+                    )
+                    Spacer(Modifier.height(16.dp))
                     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(36.dp))
+                    Spacer(Modifier.height(28.dp))
                     Text("अपनी भाषा चुनें", style = MaterialTheme.typography.headlineMedium,
                         textAlign = TextAlign.Center)
                     Text("Choose your language", style = MaterialTheme.typography.titleMedium)
@@ -204,22 +214,15 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
                     if (languageError) Text("भाषा नहीं सहेजी गई / Could not save language",
                         color = MaterialTheme.colorScheme.error)
                 }
-                SetupPage.Permissions -> Column(
-                    Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = SetupEdgePadding),
-                ) {
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 24.dp)) {
-                        DevicePermissionSetupPanel(firstLaunch = true)
-                    }
-                    Button(
-                        onClick = { page = SetupPage.NvidiaKey },
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                        shape = AppShapes.ButtonRounded,
-                    ) {
-                        Text(androidx.compose.ui.res.stringResource(R.string.device_permission_continue))
-                    }
-                }
+                SetupPage.Permissions -> RamAgroPermissionWizard(
+                    onComplete = {
+                        DevicePermissionPrefs.markSetupReviewed(context)
+                        page = SetupPage.NvidiaKey
+                    },
+                    onBack = { page = SetupPage.Language },
+                )
                 SetupPage.NvidiaKey -> Column(
-                    modifier = Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(SetupEdgePadding),
+                    modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(SetupEdgePadding),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Column(
