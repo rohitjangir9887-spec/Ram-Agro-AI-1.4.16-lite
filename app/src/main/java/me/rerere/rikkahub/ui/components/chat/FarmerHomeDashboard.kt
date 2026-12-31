@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextOverflow
@@ -502,8 +503,12 @@ private data class HomeTile(val icon: ImageVector, val title: Int, val subtitle:
             // Strip semantics on the actual measurement-only text nodes, not just their parent:
             // Compose test/accessibility traversal may enumerate unplaced subcomposition slots.
             val textSemantics = if (probe) Modifier.clearAndSetSemantics { } else Modifier
-            Text(title, modifier = textSemantics, style = titleStyle)
-            Text(subtitle, modifier = textSemantics, style = subtitleStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Use the actual MultiParagraph text path for both natural measurement and
+            // rendering. The optimized String path reconstructs a different paragraph
+            // for GetTextLayoutResult, which can disagree about wrapped line height.
+            Text(AnnotatedString(title), modifier = textSemantics, style = titleStyle, softWrap = true)
+            Text(AnnotatedString(subtitle), modifier = textSemantics, style = subtitleStyle,
+                softWrap = true, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (stackedIcon) {

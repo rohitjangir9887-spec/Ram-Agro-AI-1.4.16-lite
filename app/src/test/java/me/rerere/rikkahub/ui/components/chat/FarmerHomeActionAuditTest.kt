@@ -118,7 +118,12 @@ class FarmerHomeActionAuditTest {
                     ui.onNodeWithText(ui.activity.getString(label), useUnmergedTree = true)
                         .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
                     assertTrue("$label has no text layout", results.isNotEmpty())
-                    assertTrue("${ui.activity.resources.getResourceEntryName(label)} ($label) must wrap without clipping: ${results.map { it.size to it.hasVisualOverflow }}", results.none { it.hasVisualOverflow })
+                    val layoutDetails = results.map {
+                        "size=${it.size}, paragraph=${it.multiParagraph.width}x${it.multiParagraph.height}, " +
+                            "lines=${it.lineCount}, widthOverflow=${it.didOverflowWidth}, heightOverflow=${it.didOverflowHeight}, " +
+                            "constraints=${it.layoutInput.constraints}, softWrap=${it.layoutInput.softWrap}, maxLines=${it.layoutInput.maxLines}"
+                    }
+                    assertTrue("${ui.activity.resources.getResourceEntryName(label)} ($label) must wrap without clipping: $layoutDetails", results.none { it.hasVisualOverflow })
                 }
             }
         }

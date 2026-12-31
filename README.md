@@ -14,7 +14,9 @@
 
 ## App UI gallery
 
-Latest native Farm Tools Android emulator screenshots from source commit [edb43075](https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/commit/edb430753956ec67e2251f8250ae5c60fe416583). Hindi test fixtures at 320 × 640 px; not live user data, host chat UI, or design mockups. [View all 19 verified captures](docs/screenshots/edb43075/README.md). Source-matched [CI run](https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/actions/runs/52977198677): 102 unit tests and 12 Android instrumentation tests passed.
+**Latest native recheck (31 Dec):** [source 9577bc68](https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/commit/9577bc682ebca8d9795c77cfdd191a894bdc4af2), [CI run 52983134285](https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/actions/runs/52983134285) passed 108 JVM and 13 Android emulator tests. All 19 captured PNGs are byte-for-byte identical to the existing `edb43075` gallery below, so no duplicate images are stored. Evidence ZIP SHA-256: `c3368edb1a969b2082bae03c58e923771b38c0ccfe8ee3c77c1e3db7dd24ec79`. This confirms native Farm Tools only; not the full host Home UI or final APK.
+
+Native Farm Tools Android emulator screenshots first captured from source commit [edb43075](https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/commit/edb430753956ec67e2251f8250ae5c60fe416583). Hindi test fixtures at 320 × 640 px; not live user data, host chat UI, or design mockups. [View all 19 verified captures](docs/screenshots/edb43075/README.md). Source-matched [CI run](https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/actions/runs/52977198677): 102 unit tests and 12 Android instrumentation tests passed.
 
 | Farm Home | Crop Scanner | Agricultural Tools |
 | --- | --- | --- |
