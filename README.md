@@ -4,7 +4,7 @@
 
 ## Highlights
 
-- **Agriculture-First Home & UI:** Farmer greeting mascot, Generical animated avatar, light & AMOLED dark themes, bilingual Hindi/English support, and 23 native Farm Tools screens.
+- **Agriculture-First Home & UI:** Farmer greeting mascot, AGRO AI profile, light & AMOLED dark themes, bilingual Hindi/English support, and consolidated native Farm Tools.
 - **NVIDIA NIM Automatic Model Router:** Masked in-app API key storage, connection-revision guarded health checks, fast catalog caching, capability-aware text/vision routing, and safe Hinglish media handling.
 - **Smart Weather & Foreground Location:** Opt-in coarse location, Open-Meteo forecasts with offline cache labeling, sunrise/sunset arc, humidity, wind, rain, and agricultural insights.
 - **Native Farm Map & Records:** OpenStreetMap online tiles with attribution, clearly labeled offline sketch fallback, geodesic area validation, plots/diary/reports persistence via Room & DataStore.
@@ -13,6 +13,14 @@
 > **Disclaimer:** Ram Agro AI is an independent community project and is **not** affiliated with or endorsed by the Government of India or any state government.
 
 ## App UI gallery
+
+Latest native Farm Tools Android emulator screenshots from source commit [6fd8b022](https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/commit/6fd8b0229f4733ef09d02db06fa337e015c19026). Hindi test fixtures at 320 × 640 px; not live user data, host chat UI, or design mockups. [View all 19 verified captures](docs/screenshots/6fd8b022/README.md). Source-matched [CI run](https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/actions/runs/52971785283): 97 unit tests and 11 Android instrumentation tests passed.
+
+| Farm Home | Crop Scanner | Agricultural Tools |
+| --- | --- | --- |
+| <img src="docs/screenshots/6fd8b022/farm/home.png" width="220" alt="Farm home emulator screenshot"> | <img src="docs/screenshots/6fd8b022/farm/scanner.png" width="220" alt="Crop scanner emulator screenshot"> | <img src="docs/screenshots/6fd8b022/farm/services.png" width="220" alt="Farm tools emulator screenshot"> |
+
+### Previous gallery
 
 Native Android test screenshots captured on source commit [32a47592](https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/commit/32a47592a90bbe3ec0883523f363d579c02ea77a). Test fixtures, not live user data. [View all 20 verified farm screens](docs/screenshots/32a47592/README.md).
 
