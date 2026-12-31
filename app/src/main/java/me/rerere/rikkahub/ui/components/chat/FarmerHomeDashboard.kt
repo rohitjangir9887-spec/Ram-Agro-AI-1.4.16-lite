@@ -286,9 +286,11 @@ internal fun FarmerHomeDashboard(
                                 assistant = assistant)
                         }
                         Text(SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEE MMM d"), locale).format(Date(now)) +
-                            "  •  " + DateFormat.getTimeFormat(context).format(Date(now)),
+                            " • " + DateFormat.getTimeFormat(context).format(Date(now)),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium)
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
                     }
                     GreetingMascot(animationEnabled, Modifier.width(130.dp).aspectRatio(344f / 280f))
                 }

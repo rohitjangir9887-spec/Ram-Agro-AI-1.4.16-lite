@@ -57,7 +57,10 @@ class OpenCodeProviderTest {
             "gpt-6-luna" to "/openai/v1/responses", "grok-4.7" to "/openai/v1/responses",
             "claude-haiku-5-5" to "/anthropic/v1/messages", "qwen3.8-max" to "/anthropic/v1/messages",
             "minimax-m3" to "/anthropic/v1/messages", "gemini-4-argon-contributor" to "/google/v1beta/models/gemini-4-argon-contributor:streamGenerateContent?alt=sse")) {
-            val result = provider.generateText(setting, listOf(UIMessage.user("Hi")), TextGenerationParams(Model(modelId = model, abilities = listOf(ModelAbility.TOOL, ModelAbility.REASONING)),
+            val testModel = if (model == "grok-4.7") Model(modelId = model, abilities = listOf(ModelAbility.TOOL, ModelAbility.REASONING),
+                reasoningConfig = ReasoningConfig(type = ReasoningModeType.EFFORT, supportedLevels = listOf("low", "medium", "high", "max")))
+                else Model(modelId = model, abilities = listOf(ModelAbility.TOOL, ModelAbility.REASONING))
+            val result = provider.generateText(setting, listOf(UIMessage.user("Hi")), TextGenerationParams(testModel,
                 thinkingBudget = 64000, temperature = 0.7f, topP = 0.9f, sessionId = "conversation-123"))
             assertTrue("model=$model, result=$result", result.choices.single().message?.toText()?.contains("OK") == true)
             assertEquals("https://opencode.ai/inference/go$path", client.last.url)

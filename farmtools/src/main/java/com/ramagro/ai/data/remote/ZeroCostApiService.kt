@@ -75,16 +75,18 @@ class ZeroCostApiService(private val weatherCacheDao: WeatherCacheDao) {
             val cacheKey = FarmWeatherRequest.cacheKey(cityIndex, language)!!
             val now = System.currentTimeMillis()
             val cached = weatherCacheDao.getCache(cacheKey)
-            val previous = cached?.let { runCatching { json.decodeFromString<WeatherData>(it.dataJson) }.getOrNull() }
-                ?.takeIf { it.status == WeatherLoadStatus.READY && it.temp != null && now - (cached?.updatedAt ?: 0L) in 0..(72 * 60 * 60 * 1000L) }
-            if (!forceRefresh && previous != null && (cached?.expiresAt ?: 0L) > now) {
+            val previous = cached?.let { entry ->
+                runCatching { json.decodeFromString<WeatherData>(entry.dataJson) }.getOrNull()
+                    ?.takeIf { it.status == WeatherLoadStatus.READY && it.temp != null && now - entry.updatedAt in 0..(72 * 60 * 60 * 1000L) }
+            }
+            if (!forceRefresh && previous != null && cached.expiresAt > now) {
                 return@withContext previous.copy(live = false, isStale = false)
             }
             val failure = when {
                 !networkValidated -> message("Internet not confirmed. Connect and retry.", "इंटरनेट कनेक्शन उपलब्ध नहीं। कनेक्ट करके दोबारा प्रयास करें।")
                 now < backoffUntil -> message("Weather service rate limit. Retry later.", "मौसम सेवा की सीमा। कुछ समय बाद प्रयास करें।")
                 else -> try {
-                    val response = get(Request.Builder().url(url).header("User-Agent", "LastChat-FarmTools/1.4.14 (Open-Meteo non-commercial)").build())
+                    val response = get(Request.Builder().url(url).header("User-Agent", "RamAgroAI/1.4.16-lite (Open-Meteo non-commercial)").build())
                     if (response.code == 429) {
                         val wait = response.retryAfter?.toLongOrNull()?.coerceIn(60, 3600) ?: 600L
                         backoffUntil = System.currentTimeMillis() + wait * 1000L
@@ -105,7 +107,7 @@ class ZeroCostApiService(private val weatherCacheDao: WeatherCacheDao) {
                   catch (_: IOException) { message("Weather service connection failed. Retry.", "मौसम सेवा कनेक्शन विफल। पुनः प्रयास करें।") }
                   catch (_: Exception) { message("Weather service returned incomplete or invalid data. Retry.", "मौसम सेवा से अधूरा या अमान्य डेटा आया। पुनः प्रयास करें।") }
             }
-            previous?.let { if ((cached?.expiresAt ?: 0L) <= now) FarmWeatherResponseParser.stale(it, language).copy(errorMessage = failure) else it.copy(live = false, isStale = false, errorMessage = failure) }
+            previous?.let { if (cached.expiresAt <= now) FarmWeatherResponseParser.stale(it, language).copy(errorMessage = failure) else it.copy(live = false, isStale = false, errorMessage = failure) }
                 ?: WeatherData(status = WeatherLoadStatus.ERROR, errorMessage = failure)
         }
 

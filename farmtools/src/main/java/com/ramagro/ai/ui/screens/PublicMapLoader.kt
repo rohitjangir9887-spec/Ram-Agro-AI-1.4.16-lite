@@ -59,7 +59,7 @@ internal object PublicMapLoader {
                 val bitmap = try {
                     response.use { reply ->
                         val body = reply.body
-                        if (!reply.isSuccessful || body == null ||
+                        if (!reply.isSuccessful ||
                             body.contentType()?.type != "image" || body.contentLength() > MAX_BYTES
                         ) null
                         else body.byteStream().use stream@{ input ->
