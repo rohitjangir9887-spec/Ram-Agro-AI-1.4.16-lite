@@ -49,7 +49,7 @@ import me.rerere.rikkahub.data.model.Skill
 import me.rerere.rikkahub.data.model.Tag
 import me.rerere.rikkahub.data.model.AssistantOverlayConfig
 import me.rerere.rikkahub.data.model.TextSelectionConfig
-import me.rerere.rikkahub.ui.theme.PresetThemes
+import me.rerere.rikkahub.ui.theme.hostThemeDefaults
 import me.rerere.rikkahub.utils.JsonInstant
 import me.rerere.rikkahub.utils.toMutableStateFlow
 import me.rerere.search.SearchCommonOptions
@@ -188,6 +188,7 @@ class SettingsStore(
             }
         }.map { preferences ->
             runCatching {
+                val appearanceDefaults = hostThemeDefaults()
                 Settings(
                     storeRevision = preferences[STORE_REVISION] ?: 0L,
                     setupCompleted = preferences[SETUP_COMPLETED] == true,
@@ -224,8 +225,8 @@ class SettingsStore(
                     assistants = decodePreferenceList<Assistant>(preferences[ASSISTANTS]) ?: emptyList(),
                     recentlyUsedAssistants = decodePreferenceList(preferences[RECENTLY_USED_ASSISTANTS])
                         ?: emptyList(),
-                    dynamicColor = preferences[DYNAMIC_COLOR] != false,
-                    themeId = preferences[THEME_ID] ?: PresetThemes[0].id,
+                    dynamicColor = appearanceDefaults.dynamicColorOrDefault(preferences[DYNAMIC_COLOR]),
+                    themeId = appearanceDefaults.presetIdOrDefault(preferences[THEME_ID]),
                     developerMode = preferences[DEVELOPER_MODE] == true,
                     enableRagLogging = preferences[ENABLE_RAG_LOGGING] == true,
                     displaySetting = decodePreferenceValue(

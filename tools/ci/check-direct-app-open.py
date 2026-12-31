@@ -96,8 +96,64 @@ def has_receipt(root, prompt, receipt):
     values = [n.get("text", "") for n in local_nodes(root)]
     return root if any(prompt in v for v in values) and any(receipt in v for v in values) else False
 
+def ime_visible():
+    # Only Back out of a confirmed on-screen keyboard. Never send Back when
+    # the app's navigation, rather than the IME, would receive it.
+    state = adb("shell", "dumpsys", "input_method")
+    return re.search(r"\b(?:mInputShown|mIsInputViewShown)\s*=\s*true\b", state) is not None
+
+def scroll_to_bottom_point(root):
+    if root is None:
+        return False
+    parents = {c: p for p in root.iter() for c in p}
+    anchors = set()
+    for n in local_nodes(root):
+        if n.get("content-desc") != "Scroll to Bottom":
+            continue
+        anchor = n
+        while anchor is not None and (anchor.get("package") != APP or anchor.get("clickable") != "true"):
+            anchor = parents.get(anchor)
+        if anchor is not None and anchor.get("enabled", "true") == "true" and center(anchor):
+            anchors.add(anchor)
+    return center(next(iter(anchors))) if len(anchors) == 1 else False
+
+def reveal_chat_receipt(prompt, receipt):
+    # The receipt is a separate assistant turn. On this small-screen emulator
+    # it can be below the composer/IME after returning from Android Settings.
+    # A user-message "Open: Settings" shortcut is NOT the action receipt.
+    def ready():
+        root = tree()
+        return root if any(prompt in n.get("text", "") and n.get("class") != "android.widget.EditText"
+                           for n in local_nodes(root)) else False
+    root = wait(ready, "Command did not appear in the foreground chat")
+    if has_receipt(root, prompt, receipt):
+        return root
+    if ime_visible() and top(APP):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait(lambda: top(APP) and not ime_visible(), "Keyboard did not close in LastChat")
+        root = wait(ready, "Command disappeared after dismissing the keyboard")
+        if has_receipt(root, prompt, receipt):
+            return root
+    # Tap only the accessible app-owned unique scroll control; never click
+    # the UI shortcut or any other action. It can appear one frame after layout.
+    def receipt_or_scroll():
+        root = tree()
+        if has_receipt(root, prompt, receipt):
+            return ("receipt", root)
+        point = scroll_to_bottom_point(root)
+        if point:
+            return ("scroll", point)
+        return False
+    kind, value = wait(receipt_or_scroll, "Neither the command receipt nor a unique Scroll to Bottom control appeared")
+    if kind == "receipt":
+        return value
+    if not top(APP):
+        raise RuntimeError("Scroll target is no longer foreground")
+    adb("shell", "input", "tap", str(value[0]), str(value[1]))
+    return wait(lambda: has_receipt(tree(), prompt, receipt), "Command and local receipt did not appear after revealing latest turn")
+
 def capture_chat(prompt, receipt, name):
-    root = wait(lambda: has_receipt(tree(), prompt, receipt), "Command and local receipt did not appear")
+    root = reveal_chat_receipt(prompt, receipt)
     (out / (name + ".xml")).write_bytes(ET.tostring(root, encoding="utf-8"))
     image = adb("exec-out", "screencap", "-p", binary=True)
     if not image.startswith(b"\x89PNG\r\n\x1a\n") or not top(APP):

@@ -30,7 +30,7 @@ import me.rerere.rikkahub.data.model.TextSelectionAction
 import me.rerere.rikkahub.data.model.AssistantOverlayConfig
 import me.rerere.rikkahub.data.model.TextSelectionConfig
 import me.rerere.rikkahub.data.sync.BackupCleanupResult
-import me.rerere.rikkahub.ui.theme.PresetThemes
+import me.rerere.rikkahub.ui.theme.hostThemeDefaults
 import me.rerere.rikkahub.ui.theme.normalizePresetThemeId
 import me.rerere.search.SearchCommonOptions
 import me.rerere.search.SearchServiceOptions
@@ -51,8 +51,8 @@ data class Settings(
     @Transient
     val storeRevision: Long = 0L,
     val setupCompleted: Boolean = false,
-    val dynamicColor: Boolean = true,
-    val themeId: String = PresetThemes[0].id,
+    val dynamicColor: Boolean = hostThemeDefaults().dynamicColor,
+    val themeId: String = hostThemeDefaults().presetId,
     val developerMode: Boolean = false,
     val enableRagLogging: Boolean = false,
     val displaySetting: DisplaySetting = DisplaySetting(),
@@ -268,7 +268,7 @@ data class DisplaySetting(
     val enableUIHaptics: Boolean = true,
     val enableBlurEffect: Boolean = false,
     val enableNotificationOnMessageGeneration: Boolean = false,
-    val keepRepliesRunningInBackground: Boolean = true,
+    val keepRepliesRunningInBackground: Boolean = false,
     val codeBlockAutoWrap: Boolean = false,
     val codeBlockAutoCollapse: Boolean = true,
     val rpStyleRules: List<RpStyleRule> = emptyList(),
@@ -281,6 +281,8 @@ data class DisplaySetting(
     val chatToolbarAtBottom: Boolean = false,
     val sttReplaceModelIcon: Boolean = false,
     val longTextPasteMode: LongTextPasteMode = LongTextPasteMode.ASK,
+    // Separate affirmative consent; never infer it from the old default-true flag.
+    val farmerBackgroundReplyOptIn: Boolean = false,
 )
 
 internal fun DisplaySetting.normalizeFontSettings(): DisplaySetting {
@@ -741,7 +743,7 @@ internal fun Settings.normalizeLiteAgricultureCapabilities(): Settings {
         nvidiaMediaAccountId = consented,
         ttsAutoplayMode = TtsAutoplayMode.OFF,
         sttModelId = null,
-        displaySetting = displaySetting.copy(keepRepliesRunningInBackground = false, sttReplaceModelIcon = false),
+        displaySetting = displaySetting.copy(keepRepliesRunningInBackground = displaySetting.farmerBackgroundReplyOptIn, sttReplaceModelIcon = false),
         assistants = assistants.map { assistant -> assistant.copy(
             chatModelId = auto, backgroundModelId = auto, summarizerModelId = auto,
             workspaceId = null,

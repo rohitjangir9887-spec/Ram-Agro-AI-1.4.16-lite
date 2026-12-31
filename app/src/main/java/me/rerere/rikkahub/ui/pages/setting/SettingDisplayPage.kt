@@ -45,6 +45,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -112,6 +114,15 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
         ) else emptySet(),
     )
     PermissionManager(permissionState = permissionState)
+    val lifecycleState by rememberAppLifecycleState()
+    val notificationGrant = permissionState.allPermissionsGranted
+    var visibleReplyNotification by remember { mutableStateOf(false) }
+    LaunchedEffect(lifecycleState, notificationGrant, displaySetting.farmerBackgroundReplyOptIn) {
+        visibleReplyNotification = lifecycleState == Lifecycle.State.RESUMED &&
+            displaySetting.farmerBackgroundReplyOptIn &&
+            ChatReplyForegroundService.notificationsVisible(context)
+    }
+    val replyReadiness = backgroundReplyAvailability(displaySetting.farmerBackgroundReplyOptIn, visibleReplyNotification)
 
     Scaffold(
         topBar = {
@@ -253,6 +264,39 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                                 }
                             )
                         }
+                    )
+                    val backgroundReplyLabel = stringResource(R.string.background_reply_setting)
+                    SettingGroupItem(
+                        title = backgroundReplyLabel,
+                        subtitle = stringResource(R.string.background_reply_setting_desc),
+                        trailing = {
+                            HapticSwitch(
+                                checked = displaySetting.farmerBackgroundReplyOptIn,
+                                modifier = Modifier.semantics { contentDescription = backgroundReplyLabel },
+                                onCheckedChange = { enabled ->
+                                    updateDisplaySetting(displaySetting.copy(
+                                        farmerBackgroundReplyOptIn = enabled,
+                                        keepRepliesRunningInBackground = enabled,
+                                    ))
+                                    if (enabled && !permissionState.allPermissionsGranted) permissionState.requestPermissions()
+                                },
+                            )
+                        },
+                    )
+                    SettingGroupItem(
+                        title = stringResource(R.string.background_reply_status),
+                        subtitle = stringResource(when (replyReadiness) {
+                            BackgroundReplyAvailability.DISABLED -> R.string.background_reply_status_disabled
+                            BackgroundReplyAvailability.NOTIFICATIONS_BLOCKED -> R.string.background_reply_status_blocked
+                            BackgroundReplyAvailability.READY -> R.string.background_reply_status_ready
+                        }),
+                        onClick = if (replyReadiness == BackgroundReplyAvailability.NOTIFICATIONS_BLOCKED) {
+                            {
+                                if (!ChatReplyForegroundService.openNotificationSettings(context)) {
+                                    toaster.show(context.getString(R.string.background_reply_status_settings_unavailable), type = ToastType.Error)
+                                }
+                            }
+                        } else null,
                     )
                     SettingGroupItem(
                         title = stringResource(R.string.setting_display_check_updates_title),

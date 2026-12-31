@@ -140,11 +140,13 @@ def find(root,p,labels):
             if all(has(t) for t in ("AI connection details","NVIDIA NIM account","Manage key and diagnostics")): return True
         elif l=="@lite_provider":
             if has("NVIDIA NIM") and has("Automatic · NVIDIA") and has("Manage key and connection diagnostics"): return True
-        elif l=="@background_replies":
+        elif l in ("@background_replies","@background_replies_off"):
             title="Keep replies running when minimized"
             detail="With notifications allowed, keep user-started replies active for up to 10 minutes. No background microphone."
             vals=[v for e in root.iter("node") if local(e,p) for v in (e.get("text",""),e.get("content-desc",""))]
-            if any(title in v for v in vals) and any(detail in v for v in vals): return True
+            if any(title in v for v in vals) and any(detail in v for v in vals):
+                if l=="@background_replies": return True
+                if any(local(e,p) and e.get("content-desc")==title and e.get("checkable")=="true" and e.get("checked")=="false" and e.get("enabled","true")=="true" for e in root.iter("node")): return True
         elif has(l): return True
     return False
 def signature(root,p):
@@ -306,6 +308,12 @@ if cmd=="self-test":
     assert find(fixture(bg_title,bg_desc),p,["@background_replies"])
     assert find(fixture(bg_title+"\n"+bg_desc),p,["@background_replies"])
     assert not find(fixture(bg_title),p,["@background_replies"])
+    bg_off=fixture(bg_title,bg_desc)
+    bg_switch=ET.SubElement(bg_off,"node",{"content-desc":bg_title,"package":p,"bounds":"[240,0][280,40]","checkable":"true","checked":"false","enabled":"true"})
+    assert find(bg_off,p,["@background_replies_off"])
+    bg_switch.set("checked","true")
+    assert not find(bg_off,p,["@background_replies_off"])
+    assert not find(fixture(bg_title,bg_desc),p,["@background_replies_off"])
     card=fixture("Accessibility permission","Ram Agro AI Phone Control · Off")
     assert find(card,p,["@phone_card"])
     assert not find(fixture("Accessibility permission","Not connected"),p,["@phone_card"])
@@ -507,14 +515,15 @@ capture_named_scroll_section() {
   return 1
 }
 capture_background_replies() {
-  local i p a b c d
+  local i p a b c d marker="@background_replies"
+  if [[ "$flavor" == stable ]]; then marker="@background_replies_off"; fi
   # Only inspect the actual Advanced Settings LazyColumn. Do not click this
   # switch: doing so may change app policy and request notification permission.
   for i in 0 1 2 3; do
     budget || break
     observe && ui find "$LAST" "$app" "Advanced Settings" || break
-    if ui find "$LAST" "$app" @background_replies; then
-      if show background-replies @background_replies; then return 0; fi
+    if ui find "$LAST" "$app" "$marker"; then
+      if show background-replies "$marker"; then return 0; fi
       break
     fi
     [[ "$i" == 3 ]] && break
@@ -522,6 +531,9 @@ capture_background_replies() {
     read -r a b c d <<< "$p"
     ad shell input swipe "$a" "$b" "$c" "$d" 350 >/dev/null || break
   done
+  if [[ "$flavor" == stable ]]; then
+    die background-replies "Fresh farmer install must expose the named, enabled, unchecked consent switch and help text; no toggle changed"
+  fi
   skip background-replies "The named switch and help text were not both verified; no toggle changed"
 }
 # Capture passive proof. Never tap 'Open accessibility settings', grant service access,

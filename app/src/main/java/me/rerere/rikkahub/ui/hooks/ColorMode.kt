@@ -4,14 +4,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.remember
 import me.rerere.rikkahub.ui.theme.ColorMode
+import me.rerere.rikkahub.ui.theme.hostThemeDefaults
 
 @Composable
 fun rememberColorMode(): MutableState<ColorMode> {
-    val preference = rememberSharedPreferenceString("colorMode", "SYSTEM")
-    return remember(preference) {
+    val defaults = remember { hostThemeDefaults() }
+    val preference = rememberSharedPreferenceString("colorMode", defaults.colorMode.name)
+    return remember(preference, defaults) {
         object : MutableState<ColorMode> {
             override var value: ColorMode
-                get() = ColorMode.entries.firstOrNull { it.name == preference.value } ?: ColorMode.SYSTEM
+                get() = defaults.colorModeOrDefault(preference.value)
                 set(value) { preference.value = value.name }
             override fun component1(): ColorMode = value
             override fun component2(): (ColorMode) -> Unit = { value = it }

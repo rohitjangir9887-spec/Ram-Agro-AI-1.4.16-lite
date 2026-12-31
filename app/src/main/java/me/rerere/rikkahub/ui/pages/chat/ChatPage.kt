@@ -2256,6 +2256,8 @@ private fun ChatPageContent(
                                 // Only here, on a fresh user Send. Suggestions, edits, regenerations,
                                 // generated widgets, attachments and background jobs cannot launch apps.
                                 if (!conversationInitialized || loadingJob != null) return@MinimalChatInput
+                                // The IME should not cover the local receipt when returning from the launched app.
+                                softwareKeyboardController?.hide()
                                 val result = ForegroundAppLauncher.open(context.getActivity(), localTarget) {
                                     localPhotoPicker.launch(androidx.activity.result.PickVisualMediaRequest(
                                         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
