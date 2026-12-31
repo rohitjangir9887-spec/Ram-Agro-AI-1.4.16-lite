@@ -12,6 +12,14 @@
 
 > **Disclaimer:** Ram Agro AI is an independent community project and is **not** affiliated with or endorsed by the Government of India or any state government.
 
+## App UI gallery
+
+Native Android test screenshots captured on source commit [32a47592](https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/commit/32a47592a90bbe3ec0883523f363d579c02ea77a). Test fixtures, not live user data. [View all 20 verified farm screens](docs/screenshots/32a47592/README.md).
+
+| Farm Home | Crop Scanner | Agricultural Tools |
+| --- | --- | --- |
+| <img src="docs/screenshots/32a47592/farm/home.png" width="220" alt="Farm home emulator screenshot"> | <img src="docs/screenshots/32a47592/farm/scanner.png" width="220" alt="Crop scanner emulator screenshot"> | <img src="docs/screenshots/32a47592/farm/services.png" width="220" alt="Farm tools emulator screenshot"> |
+
 ## Build & Validation
 
 ```bash
