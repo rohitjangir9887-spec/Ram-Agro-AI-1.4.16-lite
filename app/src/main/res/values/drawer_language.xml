@@ -1,4 +1,10 @@
 <resources>
     <string name="drawer_app_language">App language</string>
     <string name="drawer_app_language_save_failed">Could not save language</string>
+    <string name="drawer_farm_profile">My Profile</string>
+    <string name="drawer_farmer_default_name">Farmer</string>
+    <string name="drawer_name_save_failed">Could not save name</string>
+    <string name="settings_active_character">Default character for new chats</string>
+    <string name="settings_edit_active_character">Edit active character</string>
+    <string name="settings_character_save_failed">Could not save character</string>
 </resources>

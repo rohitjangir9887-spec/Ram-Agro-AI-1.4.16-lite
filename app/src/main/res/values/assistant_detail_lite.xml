@@ -1,6 +1,6 @@
 <resources>
-    <string name="assistant_detail_models_simple_desc">Automatic AI settings and response style</string>
-    <string name="assistant_detail_memory_simple_desc">Saved memories and recent chat reference</string>
+    <string name="assistant_detail_models_simple_desc">Automatic NVIDIA AI and response style; no manual model selection needed</string>
+    <string name="assistant_detail_memory_simple_desc">Optional saved memory and recent chats; control what the AI remembers</string>
     <string name="assistant_detail_active_access">Active character access</string>
     <string name="assistant_detail_active_messages">Automatic messages enabled</string>
     <string name="assistant_detail_active_messages_desc">Stop future automatic messages. Existing chats remain saved.</string>
@@ -8,4 +8,7 @@
     <string name="assistant_detail_active_tools">Extra tool access enabled</string>
     <string name="assistant_detail_active_tools_desc">Disable local and MCP tools for this character. Provider setup and records stay saved.</string>
     <string name="assistant_detail_disable_tools">Disable access</string>
+    <string name="agro_ai_automatic_title">Automatic · NVIDIA</string>
+    <string name="agro_ai_automatic_explanation">Once your NVIDIA key is saved, Ram Agro AI automatically selects a compatible model for each request. Choose your reply style here; change global AI Power or key in AI settings.</string>
+    <string name="agro_ai_open_settings">Open AI settings</string>
 </resources>

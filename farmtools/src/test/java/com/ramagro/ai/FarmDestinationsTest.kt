@@ -16,6 +16,7 @@ class FarmDestinationsTest {
         assertFalse("diary" in FarmDestinations.pages)
         assertEquals(listOf("home", "farms", "farms"), FarmDestinations.restore(listOf("map", "diary")))
         assertEquals(FarmEntry.MyFarms, FarmEntry.parse("MyCrops"))
+        assertEquals("profile", FarmEntry.parse("Profile").route)
         assertTrue(FarmEntry.entries.all { FarmDestinations.canonical(it.route) in FarmDestinations.pages })
     }
     @Test fun farmHomeHasEightDifferentToolDestinations() {

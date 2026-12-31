@@ -10,6 +10,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import me.rerere.rikkahub.R
 import androidx.compose.ui.unit.dp
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.rikkahub.Screen
@@ -29,9 +31,9 @@ fun AssistantModelSubPage(
 ) {
     val nav = LocalNavController.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Automatic · NVIDIA")
-        Text("All compatible tasks share one automatic model route and global AI Power.")
-        TextButton(onClick = { nav.navigate(Screen.SettingModels) }) { Text("Open AI settings") }
+        Text(stringResource(R.string.agro_ai_automatic_title))
+        Text(stringResource(R.string.agro_ai_automatic_explanation))
+        TextButton(onClick = { nav.navigate(Screen.SettingModels) }) { Text(stringResource(R.string.agro_ai_open_settings)) }
         ReplyStylePicker(selected = assistant.replyStyle, onSelected = onReplyStyleChanged)
     }
 }

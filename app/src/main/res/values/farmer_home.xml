@@ -48,4 +48,5 @@
     <string name="fh_refresh_failed">Could not refresh the forecast. Check your connection and try again.</string>
     <string name="fh_refresh_done">Forecast refreshed.</string>
     <string name="fh_refresh_recent">The saved forecast was updated just now.</string>
+    <string name="fh_scan_open_failed">Could not open the crop scanner. Try again.</string>
 </resources>

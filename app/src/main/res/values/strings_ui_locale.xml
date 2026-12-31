@@ -54,7 +54,7 @@
     <string name="assistant_detail_group_capabilities">Capabilities</string>
     <string name="assistant_detail_group_other">Other</string>
     <string name="assistant_detail_profile">Profile</string>
-    <string name="assistant_detail_profile_desc">Name, avatar, tags, appearance</string>
+    <string name="assistant_detail_profile_desc">AI name, photo, and appearance</string>
     <string name="assistant_detail_prompts_desc">System prompts, quick messages, presets</string>
     <string name="assistant_detail_models">Models</string>
     <string name="assistant_detail_models_desc">Chat model, background model, generation settings</string>

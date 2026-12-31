@@ -36,8 +36,13 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Spacer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.rikkahub.ui.activity.PrepareAssistantDialog
-import me.rerere.rikkahub.ui.components.ui.SearchProviderIcon
-import me.rerere.search.SearchServiceOptions
+import com.ramagro.ai.FarmEntry
+import me.rerere.rikkahub.ui.pages.chat.openFarmTools
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import coil3.compose.AsyncImage
 import me.rerere.ai.ui.UIMessagePart
 import androidx.compose.foundation.horizontalScroll
@@ -1532,12 +1537,9 @@ fun MinimalChatInput(
                 assistant = assistant,
                 currentChatModel = currentChatModel,
                 cameraPermission = cameraPermission,
-                enableSearch = enableSearch,
-                onToggleSearch = onToggleSearch,
                 onUpdateChatModel = onUpdateChatModel,
                 onUpdateConversation = onUpdateConversation,
                 onUpdateAssistant = onUpdateAssistant,
-                onUpdateSearchService = onUpdateSearchService,
                 onNavigateToLorebook = onNavigateToLorebook,
                 onNavigateToAdditionalContext = onNavigateToAdditionalContext,
                 onManageContext = {
@@ -1874,12 +1876,9 @@ private fun MinimalPickerContent(
     assistant: Assistant,
     currentChatModel: Model?,
     cameraPermission: me.rerere.rikkahub.ui.components.ui.permission.PermissionState,
-    enableSearch: Boolean,
-    onToggleSearch: (Boolean) -> Unit,
     onUpdateChatModel: (Model) -> Unit,
     onUpdateConversation: (Conversation) -> Unit,
     onUpdateAssistant: (Assistant) -> Unit,
-    onUpdateSearchService: (Int) -> Unit,
     onNavigateToLorebook: (String) -> Unit,
     onNavigateToAdditionalContext: (String) -> Unit,
     onManageContext: () -> Unit,
@@ -1908,34 +1907,6 @@ private fun MinimalPickerContent(
     var showReasoningPicker by remember { mutableStateOf(false) }
     var showLorebooksPicker by remember { mutableStateOf(false) }
     var showPluginsPicker by remember { mutableStateOf(false) }
-    var showSearchPicker by remember { mutableStateOf(false) }
-    val modelCatalogService: ModelCatalogService = koinInject()
-    val catalogSnapshot by modelCatalogService.snapshotFlow.collectAsStateWithLifecycle()
-    // Track the last valid search provider index so selection persists when search is disabled
-    // Initialize from assistant's searchMode if available, otherwise use global setting
-    val initialProviderIndex = when (val mode = assistant.searchMode) {
-        is me.rerere.rikkahub.data.model.AssistantSearchMode.Provider -> mode.index
-        else -> settings.searchServiceSelected.coerceAtLeast(0)
-    }
-    var lastValidProviderIndex by rememberSaveable(initialProviderIndex) { mutableStateOf(initialProviderIndex) }
-
-    // Update lastValidProviderIndex when a valid external index is set
-    val currentProviderIndex = when (val mode = assistant.searchMode) {
-        is me.rerere.rikkahub.data.model.AssistantSearchMode.Provider -> mode.index
-        else -> -1
-    }
-    // Sync immediately when currentProviderIndex changes (no LaunchedEffect delay to prevent flickering)
-    if (currentProviderIndex >= 0 && currentProviderIndex < settings.searchServices.size && currentProviderIndex != lastValidProviderIndex) {
-        lastValidProviderIndex = currentProviderIndex
-    }
-
-    // Calculate effective provider index (use tracked value when current is invalid)
-    val effectiveProviderIndex = if (currentProviderIndex >= 0 && currentProviderIndex < settings.searchServices.size) {
-        currentProviderIndex
-    } else {
-        lastValidProviderIndex.coerceIn(0, (settings.searchServices.size - 1).coerceAtLeast(0))
-    }
-
     // Button shapes for grouped appearance (24dp outer corners, 10dp inner, matches floating toolbar)
     val leftButtonShape = RoundedCornerShape(topStart = 24.dp, topEnd = 10.dp, bottomStart = 24.dp, bottomEnd = 10.dp)
     val middleButtonShape = RoundedCornerShape(10.dp)
@@ -2157,38 +2128,13 @@ private fun MinimalPickerContent(
             )
         }
 
-        // Search picker - show selected provider if enabled (use effectiveProviderIndex to track current selection)
-        val searchService = settings.searchServices.getOrNull(effectiveProviderIndex)
-        val searchProviderName = if (searchService != null) {
-            SearchServiceOptions.TYPES[searchService::class]
-        } else null
-
-        // Show provider icon when search is enabled and a provider is configured
-        MinimalPickerItem(
-            icon = {
-                // Only show provider icon when search is actually enabled
-                if (enableSearch && searchProviderName != null) {
-                    SearchProviderIcon(
-                        name = searchProviderName,
-                        service = searchService,
-                        catalogSnapshot = catalogSnapshot,
-                        modifier = Modifier.size(24.dp)
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                        tint = if (enableSearch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            title = if (enableSearch && searchProviderName != null) searchProviderName else stringResource(R.string.minimal_input_search),
-            subtitle = if (enableSearch) stringResource(R.string.web_search_enabled) else stringResource(R.string.minimal_input_search_desc),
-            onClick = {
-                showSearchPicker = true
+        // Farm scanner is a deliberate local navigation; no search setting or API request changes.
+        AttachmentScannerShortcut {
+            onDismiss()
+            runCatching { openFarmTools(context, FarmEntry.CropObservation) }.onFailure {
+                android.widget.Toast.makeText(context, R.string.fh_scan_open_failed, android.widget.Toast.LENGTH_SHORT).show()
             }
-        )
+        }
 
         AdditionalContextPickerItem(
             settings = settings,
@@ -2359,58 +2305,7 @@ private fun MinimalPickerContent(
         )
     }
 
-    if (showSearchPicker) {
-        val chatModel = currentChatModel
 
-        ModalBottomSheet(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            onDismissRequest = { showSearchPicker = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ) {
-            PrepareAssistantDialog()
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-                    .padding(bottom = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.search_picker_title),
-                    style = MaterialTheme.typography.titleLarge
-                )
-
-                // Direct SearchPicker content
-                SearchPicker(
-                    enableSearch = enableSearch,
-                    settings = settings,
-                    model = chatModel,
-                    onToggleSearch = { enabled ->
-                        me.rerere.rikkahub.ui.components.avatar.animated.AvatarStage.Global
-                            .emit(me.rerere.rikkahub.ui.components.avatar.animated.AvatarStage.EventKind.SettingToggled, direction = if (enabled) 1 else -1)
-                        if (enabled) {
-                            // When turning on, restore the last known valid provider index
-                            onUpdateSearchService(effectiveProviderIndex)
-                        }
-                        onToggleSearch(enabled)
-                    },
-                    onUpdateSearchService = { index ->
-                        // Track this selection
-                        lastValidProviderIndex = index
-                        onUpdateSearchService(index)
-                    },
-                    selectedProviderIndex = effectiveProviderIndex,  // Use effective index so selection persists when off
-                    preferBuiltInSearch = assistant.preferBuiltInSearch,
-                    onTogglePreferBuiltInSearch = { enabled ->
-                        onUpdateAssistant(assistant.copy(preferBuiltInSearch = enabled))
-                    },
-                    onDismiss = { showSearchPicker = false },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-    }
 }
 
 @Composable
@@ -2598,6 +2493,26 @@ private fun MinimalFileButtonGroupedIconOnly(
                 modifier = Modifier.size(28.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+/** Explicit attachment-sheet navigation. The scanner owns its permissions and photo consent. */
+@Composable
+internal fun AttachmentScannerShortcut(onClick: () -> Unit) {
+    val accent = if (MaterialTheme.colorScheme.surface.luminance() < .5f) Color(0xFF99E77F) else Color(0xFF357638)
+    Surface(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("attachment_scan_field"),
+        shape = RoundedCornerShape(18.dp), color = accent.copy(alpha = .08f),
+        border = BorderStroke(1.dp, accent.copy(alpha = .7f))) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Rounded.CenterFocusStrong, contentDescription = null, tint = accent, modifier = Modifier.size(32.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(R.string.fh_crop), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.fh_crop_sub), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
         }
     }
 }

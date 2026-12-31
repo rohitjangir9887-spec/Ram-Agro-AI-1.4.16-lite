@@ -245,7 +245,7 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
                             else {
                                 saving = true
                                 nameSaveError = false
-                                vm.saveOnboardingDisplayName(displayName) { saved ->
+                                vm.saveOnboardingDisplayName(displayName, context) { saved ->
                                     saving = false
                                     if (saved) page = SetupPage.Permissions else nameSaveError = true
                                 }

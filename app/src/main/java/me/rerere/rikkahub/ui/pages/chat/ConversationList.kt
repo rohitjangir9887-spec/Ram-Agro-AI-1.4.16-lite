@@ -113,6 +113,7 @@ fun ColumnScope.ConversationList(
     onPin: (Conversation) -> Unit = {},
     quickActions: (@Composable () -> Unit)? = null,
     bottomContent: (@Composable BoxScope.() -> Unit)? = null,
+    bottomContentPadding: androidx.compose.ui.unit.Dp = 58.dp,
 ) {
     val navController = LocalNavController.current
     Box(modifier = modifier) {
@@ -130,7 +131,7 @@ fun ColumnScope.ConversationList(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
                 top = if (isSearchExpanded || searchQuery.isNotBlank()) 88.dp else 64.dp,
-                bottom = if (bottomContent != null) 58.dp else 8.dp,
+                bottom = if (bottomContent != null) bottomContentPadding else 8.dp,
             ),
         ) {
             item {

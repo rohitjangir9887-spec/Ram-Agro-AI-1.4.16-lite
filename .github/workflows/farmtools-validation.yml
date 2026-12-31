@@ -136,18 +136,18 @@ jobs:
                   pending.unlink(missing_ok=True)
                   print(f'Invalid or missing screenshot {route}: {error}', file=sys.stderr)
           actual = {path.stem for path in folder.glob('*.png')}
-          assert not invalid and actual == set(routes), f'Need all 20 fresh PNG frames; got {len(actual)}: {invalid}'
-          assert len(hashes) == 20, 'Expected 20 unique PNG content hashes'
-          print('Verified all 20 genuine instrumented route PNGs with unique SHA-256 hashes.')
+          assert not invalid and actual == set(routes), f'Need all 19 fresh PNG frames; got {len(actual)}: {invalid}'
+          assert len(hashes) == 19, 'Expected 19 unique PNG content hashes'
+          print('Verified all 19 genuine instrumented route PNGs with unique SHA-256 hashes.')
           PYPNG
           # am instrument may exit with code 0 despite assertion failures, so
           # require its explicit successful JUnit result as well as all PNGs.
           result="$evidence/navigation-instrumentation.txt"
           if [[ "$test_rc" != 0 || "$collect_rc" != 0 || "$png_rc" != 0 ]] || \
-             ! grep -Eq '^[[:space:]]*OK \(8 tests\)[[:space:]]*$' "$result" || \
+             ! grep -Eq '^[[:space:]]*OK \(11 tests\)[[:space:]]*$' "$result" || \
              ! grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*$' "$result" || \
              grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: -[12]' "$result"; then
-            echo '::error::Farm navigation tests or the 20 required screenshots failed.'
+            echo '::error::Farm navigation tests or the 19 required screenshots failed.'
             exit 1
           fi
           BASH

@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "ram_agro_prefs")
 
+/** A display-only value shared by host drawer and native Farm Profile. */
+fun normalizeFarmerDisplayName(value: String): String = value.filterNot { it.isISOControl() }.trim().take(80)
+
 class UserPrefsStore(private val context: Context) {
     private object Keys {
         val ONBOARDED = booleanPreferencesKey("onboarded")
@@ -41,7 +44,7 @@ class UserPrefsStore(private val context: Context) {
         UserPrefs(
             onboarded = p[Keys.ONBOARDED] ?: false,
             lang = p[Keys.LANG] ?: "hi",
-            farmerName = p[Keys.FARMER_NAME] ?: "",
+            farmerName = normalizeFarmerDisplayName(p[Keys.FARMER_NAME].orEmpty()),
             themeMode = theme,
             weatherAlert = p[Keys.WEATHER_ALERT] ?: false,
             diseaseAlert = p[Keys.DISEASE_ALERT] ?: false,
@@ -76,8 +79,20 @@ class UserPrefsStore(private val context: Context) {
         context.dataStore.edit { it[Keys.LANG] = value }
     }
 
+    // Null means no prior decision; an explicitly cleared name is not a migration trigger.
+    val displayNameFlow: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[Keys.FARMER_NAME]?.let(::normalizeFarmerDisplayName)
+    }
+
+    suspend fun seedFarmerNameIfAbsent(value: String) {
+        val name = normalizeFarmerDisplayName(value)
+        if (name.isNotBlank()) context.dataStore.edit {
+            if (it[Keys.FARMER_NAME] == null) it[Keys.FARMER_NAME] = name
+        }
+    }
+
     suspend fun setFarmerName(value: String) {
-        context.dataStore.edit { it[Keys.FARMER_NAME] = value }
+        context.dataStore.edit { it[Keys.FARMER_NAME] = normalizeFarmerDisplayName(value) }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {

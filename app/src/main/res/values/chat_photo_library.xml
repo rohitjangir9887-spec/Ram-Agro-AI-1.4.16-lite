@@ -1,0 +1,17 @@
+<resources>
+    <string name="chat_library_title">Chat Library</string>
+    <string name="chat_library_local_only">Photos from saved chats only · stored on this device</string>
+    <string name="chat_library_photos">All photos</string>
+    <string name="chat_library_chats">Saved chats</string>
+    <string name="chat_library_search">Search chat titles</string>
+    <string name="chat_library_no_photos">No saved chat photos found</string>
+    <string name="chat_library_no_chats">No saved chats found</string>
+    <string name="chat_library_untitled">Untitled chat</string>
+    <string name="chat_library_open_chat">Open chat</string>
+    <string name="chat_library_photo">Saved chat photo</string>
+    <string name="chat_library_close">Close</string>
+    <string name="chat_library_back">Back</string>
+    <string name="chat_library_error">Could not load your library</string>
+    <string name="chat_library_retry">Retry</string>
+    <string name="chat_library_unavailable">This saved item is no longer available</string>
+</resources>

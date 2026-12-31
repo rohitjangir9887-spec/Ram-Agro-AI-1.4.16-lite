@@ -394,8 +394,8 @@ class SettingsStore(
             migrated.normalizeFontSettings()
         }
         .map { settings ->
-            val migrated = settings.migrateGenericalDefaultAvatar()
-            if (!hasPersistedGenericalAvatarMigration) {
+            val migrated = settings.migrateStockAgroAssistant()
+            if (!settings.init && !hasPersistedGenericalAvatarMigration) {
                 hasPersistedGenericalAvatarMigration = true
                 if (migrated != settings) {
                     scope.launch(Dispatchers.IO) {
@@ -696,6 +696,7 @@ class SettingsStore(
             .normalizeMemorySettings().normalizeContextManagement()
             .clearMissingModelReferences()
             .normalizeLiteAgricultureCapabilities()
+            .migrateStockAgroAssistant()
 
         // Stage every mutation in one encrypted transaction. Use the original normalized values
         // to distinguish explicit deletion from migration clearing plaintext.

@@ -16,6 +16,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.Role
+import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -88,6 +97,43 @@ fun SettingPage(
     val settings by vm.settings.collectAsStateWithLifecycle()
     val lazyListState = rememberLazyListState()
     val mainSettingItemPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)
+    val activeAssistant = settings.getCurrentAssistant()
+    val defaultAssistantName = stringResource(R.string.assistant_page_default_assistant)
+    var showAssistantSelection by remember { mutableStateOf(false) }
+    if (showAssistantSelection) {
+        // Selecting the default never changes an existing conversation or its unsent draft.
+        AlertDialog(
+            onDismissRequest = { showAssistantSelection = false },
+            title = { Text(stringResource(R.string.settings_active_character)) },
+            text = {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                    items(settings.assistants, key = { it.id.toString() }) { assistant ->
+                        val selected = activeAssistant.id == assistant.id
+                        ListItem(
+                            headlineContent = { Text(assistant.name.ifBlank { defaultAssistantName }) },
+                            trailingContent = { RadioButton(selected = selected, onClick = null) },
+                            modifier = Modifier.selectable(selected = selected, role = Role.RadioButton,
+                                onClick = {
+                                    vm.updateSettings(
+                                        afterPersist = { showAssistantSelection = false },
+                                        onError = {
+                                            android.widget.Toast.makeText(context,
+                                                context.getString(R.string.settings_character_save_failed),
+                                                android.widget.Toast.LENGTH_SHORT).show()
+                                        },
+                                    ) { latest ->
+                                        if (latest.assistants.any { it.id == assistant.id }) latest.copy(assistantId = assistant.id)
+                                        else latest
+                                    }
+                                })
+                        )
+                    }
+                }
+            },
+            dismissButton = { TextButton(onClick = { showAssistantSelection = false }) { Text(stringResource(R.string.cancel)) } },
+            confirmButton = {},
+        )
+    }
 
     var permRevision by remember { mutableIntStateOf(0) }
     DisposableEffect(lifecycleOwner) {
@@ -184,6 +230,20 @@ fun SettingPage(
             // Models, AI & Assistants Section
             item("models_services") {
                 SettingsGroup(title = stringResource(R.string.setting_page_model_and_services)) {
+                    SettingGroupItem(
+                        title = stringResource(R.string.settings_active_character),
+                        subtitle = activeAssistant.name.ifBlank { defaultAssistantName },
+                        icon = { Icon(Icons.Rounded.Group, null, modifier = Modifier.size(20.dp)) },
+                        contentPadding = mainSettingItemPadding,
+                        onClick = { showAssistantSelection = true },
+                    )
+                    SettingGroupItem(
+                        title = stringResource(R.string.settings_edit_active_character),
+                        subtitle = activeAssistant.name.ifBlank { defaultAssistantName },
+                        icon = { Icon(Icons.Rounded.Tune, null, modifier = Modifier.size(20.dp)) },
+                        contentPadding = mainSettingItemPadding,
+                        onClick = { navController.navigate(Screen.AssistantDetail(id = activeAssistant.id.toString())) },
+                    )
                     SettingGroupItem(
                         title = stringResource(R.string.setting_page_default_model),
                         icon = { Icon(Icons.Rounded.AccountTree, null, modifier = Modifier.size(20.dp)) },

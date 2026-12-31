@@ -1,0 +1,17 @@
+<resources>
+    <string name="chat_library_title">चैट लाइब्रेरी</string>
+    <string name="chat_library_local_only">केवल सहेजी गई चैट की फ़ोटो · इसी फ़ोन पर</string>
+    <string name="chat_library_photos">सभी फ़ोटो</string>
+    <string name="chat_library_chats">सहेजी चैट</string>
+    <string name="chat_library_search">चैट शीर्षक खोजें</string>
+    <string name="chat_library_no_photos">कोई सहेजी चैट फ़ोटो नहीं मिली</string>
+    <string name="chat_library_no_chats">कोई सहेजी चैट नहीं मिली</string>
+    <string name="chat_library_untitled">बिना शीर्षक की चैट</string>
+    <string name="chat_library_open_chat">चैट खोलें</string>
+    <string name="chat_library_photo">सहेजी चैट फ़ोटो</string>
+    <string name="chat_library_close">बंद करें</string>
+    <string name="chat_library_back">वापस</string>
+    <string name="chat_library_error">लाइब्रेरी नहीं खुली</string>
+    <string name="chat_library_retry">फिर कोशिश करें</string>
+    <string name="chat_library_unavailable">यह सहेजा आइटम अब उपलब्ध नहीं है</string>
+</resources>

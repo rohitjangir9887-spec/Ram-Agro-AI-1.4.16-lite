@@ -7,6 +7,9 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.RadioButton
 import androidx.compose.material.icons.rounded.Language
 import com.ramagro.ai.FarmHostSetup
+import com.ramagro.ai.FarmEntry
+import com.ramagro.ai.data.local.UserPrefsStore
+import com.ramagro.ai.data.local.normalizeFarmerDisplayName
 import me.rerere.rikkahub.utils.getActivity
 import androidx.core.net.toUri
 import androidx.compose.animation.core.spring
@@ -69,6 +72,8 @@ import androidx.navigation.NavHostController
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.rounded.Agriculture
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Home
@@ -134,6 +139,20 @@ fun ChatDrawerContent(
     val toaster = me.rerere.rikkahub.ui.context.LocalToaster.current
     val isPlayStore = rememberIsPlayStoreVersion()
     val currentAssistant = settings.getAssistantById(current.assistantId) ?: settings.getCurrentAssistant()
+    val farmerPrefs = remember(context.applicationContext) { UserPrefsStore(context.applicationContext) }
+    val savedFarmerName by farmerPrefs.displayNameFlow.collectAsStateWithLifecycle(initialValue = null)
+    val hostNickname = normalizeFarmerDisplayName(settings.displaySetting.userNickname)
+    val displayName = savedFarmerName ?: hostNickname
+    // Migrate a legacy host name once; never overwrite or reinsert a name cleared in Farm Profile.
+    LaunchedEffect(hostNickname) {
+        try {
+            farmerPrefs.seedFarmerNameIfAbsent(hostNickname)
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            // The existing host display name remains visible if optional migration cannot be stored.
+        }
+    }
 
     // Search expansion state - hoisted here so drawer width can animate
     var showLanguagePicker by remember { mutableStateOf(false) }
@@ -188,11 +207,17 @@ fun ChatDrawerContent(
 
     // 昵称编辑状态
     val nicknameEditState = useEditState<String> { newNickname ->
-        vm.updateSettings { settings -> settings.copy(
-                displaySetting = settings.displaySetting.copy(
-                    userNickname = newNickname
-                )
-            ) }
+        val name = normalizeFarmerDisplayName(newNickname)
+        scope.launch {
+            try {
+                farmerPrefs.setFarmerName(name)
+                vm.updateSettings { latest -> latest.copy(displaySetting = latest.displaySetting.copy(userNickname = name)) }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                Toast.makeText(context, context.getString(R.string.drawer_name_save_failed), Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     val drawerContent: @Composable () -> Unit = {
@@ -210,7 +235,7 @@ fun ChatDrawerContent(
             ) {
                 val headerActionColor = MaterialTheme.colorScheme.surfaceContainerHighest
                 UIAvatar(
-                    name = settings.displaySetting.userNickname.ifBlank { stringResource(R.string.user_default_name) },
+                    name = displayName.ifBlank { stringResource(R.string.drawer_farmer_default_name) },
                     value = settings.displaySetting.userAvatar,
                     onUpdate = { newAvatar ->
                         vm.updateSettings { settings -> settings.copy(
@@ -231,14 +256,14 @@ fun ChatDrawerContent(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = settings.displaySetting.userNickname.ifBlank { stringResource(R.string.user_default_name) },
+                            text = displayName.ifBlank { stringResource(R.string.drawer_farmer_default_name) },
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clickable {
-                                nicknameEditState.open(settings.displaySetting.userNickname)
+                            modifier = Modifier.testTag("drawer_farmer_name").clickable {
+                                nicknameEditState.open(displayName)
                             }
                     )
                     }
@@ -262,31 +287,6 @@ fun ChatDrawerContent(
                     )
                 }
             }
-
-            fun navigateToAssistantConversation(assistant: me.rerere.rikkahub.data.model.Assistant) {
-                scope.launch {
-                    val draft = inputState.toDraft()
-                    val newConversation = vm.createConversationForAssistant(assistant.id)
-                    ChatSessionDraftStore.moveDraft(
-                        fromConversationId = current.id,
-                        toConversationId = newConversation.id,
-                        draft = draft,
-                    )
-                    val draftNavigation = buildAssistantSwitchNavigation(
-                        persistenceMode = activePersistenceMode,
-                    )
-                    navigateToChatPage(
-                        navController = navController,
-                        chatId = newConversation.id,
-                        initText = draftNavigation.initText,
-                        initFiles = draftNavigation.initFiles.map(String::toUri),
-                        persistenceMode = draftNavigation.persistenceMode,
-                    )
-                    dismissDrawerAfterSelection()
-                }
-            }
-            val defaultAssistantName = stringResource(R.string.assistant_page_default_assistant)
-            var showCharacterPicker by remember { mutableStateOf(false) }
 
             ConversationList(
                 current = current,
@@ -369,68 +369,60 @@ fun ChatDrawerContent(
                             icon = { Icon(Icons.Rounded.Agriculture, null, modifier = Modifier.size(24.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                         )
+                        LastChatDrawerQuickAction(
+                            label = stringResource(R.string.chat_library_title),
+                            onClick = {
+                                navController.navigate(Screen.ChatPhotoLibrary) { launchSingleTop = true }
+                                dismissDrawerAfterSelection()
+                            },
+                            onHaptic = { haptics.perform(HapticPattern.Tick) },
+                            icon = { Icon(Icons.Rounded.Image, null, modifier = Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        )
                     }
                 },
+                bottomContentPadding = 138.dp,
                 bottomContent = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp)
-                            .zIndex(1f),
+                    Column(
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 8.dp).zIndex(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        val actionButtonSize = 42.dp
-                        val assistantAvatarSize = 30.dp
-                        val itemColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                        val haptics = rememberPremiumHaptics()
-                        val assistantName = currentAssistant.name.ifEmpty { defaultAssistantName }
-
-                        DrawerAssistantPill(
-                            assistantName = assistantName,
-                            avatar = currentAssistant.avatar,
-                            containerColor = itemColor,
-                            avatarSize = assistantAvatarSize,
-                            onNameClick = {
-                                haptics.perform(HapticPattern.Pop)
-                                if (settings.assistants.size > 1) {
-                                    showCharacterPicker = true
-                                }
-                            },
-                            onAvatarClick = {
-                                haptics.perform(HapticPattern.Pop)
-                                navController.navigate(Screen.AssistantDetail(id = currentAssistant.id.toString()))
-                                dismissDrawerAfterSelection()
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(actionButtonSize),
+                        val profileHaptics = rememberPremiumHaptics()
+                        LastChatDrawerQuickAction(
+                            label = stringResource(R.string.drawer_farm_profile),
+                            onClick = { openFarmTools(context, FarmEntry.Profile); dismissDrawerAfterSelection() },
+                            onHaptic = { profileHaptics.perform(HapticPattern.Tick) },
+                            icon = { Icon(Icons.Rounded.Person, null, modifier = Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                            modifier = Modifier.testTag("drawer_farm_profile"),
                         )
-
-                        DrawerAction(
-                            icon = { Icon(Icons.Rounded.Language, contentDescription = null) },
-                            label = stringResource(R.string.drawer_app_language),
-                            onClick = {
-                                pendingLanguage = FarmHostSetup.language(context) ?: "en"
-                                showLanguagePicker = true
-                            },
-                            containerColor = itemColor,
-                            size = actionButtonSize,
-                        )
-
-                        DrawerAction(
-                            icon = {
-                                LastChatSettingsIcon(contentDescription = null)
-                            },
-                            label = stringResource(R.string.settings),
-                            onClick = {
-                                navController.navigate(Screen.Setting)
-                                dismissDrawerAfterSelection()
-                            },
-                            containerColor = itemColor,
-                            size = actionButtonSize,
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            val itemColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                            LastChatDrawerQuickAction(
+                                label = stringResource(R.string.settings),
+                                onClick = {
+                                    navController.navigate(Screen.Setting) { launchSingleTop = true }
+                                    dismissDrawerAfterSelection()
+                                },
+                                onHaptic = { profileHaptics.perform(HapticPattern.Tick) },
+                                icon = { LastChatSettingsIcon(contentDescription = null) },
+                                modifier = Modifier.weight(1f).testTag("drawer_settings"),
+                            )
+                            DrawerAction(
+                                icon = { Icon(Icons.Rounded.Language, contentDescription = null) },
+                                label = stringResource(R.string.drawer_app_language),
+                                onClick = {
+                                    pendingLanguage = FarmHostSetup.language(context) ?: "en"
+                                    showLanguagePicker = true
+                                },
+                                containerColor = itemColor,
+                                size = 42.dp,
+                            )
+                        }
                     }
                 },
             )
@@ -469,23 +461,6 @@ fun ChatDrawerContent(
                 )
             }
 
-            // Character picker sheet
-            if (showCharacterPicker) {
-                me.rerere.rikkahub.ui.components.ai.AssistantPickerSheet(
-                    settings = settings,
-                    currentAssistant = currentAssistant,
-                    onAssistantSelected = { assistant ->
-                        vm.setSelectedAssistant(assistant.id)
-                    },
-                    onNavigate = { assistant ->
-                        showCharacterPicker = false
-                        navigateToAssistantConversation(assistant)
-                    },
-                    onDismiss = {
-                        showCharacterPicker = false
-                    }
-                )
-            }
         }
     }
 
@@ -627,12 +602,13 @@ fun CollapsedChatSideRail(
 
             Spacer(Modifier.weight(1f))
 
-            DrawerRailAssistantButton(
-                assistantName = assistantName,
-                avatar = currentAssistant.avatar,
-                onClick = onOpenAssistant,
+            DrawerAction(
+                icon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                label = stringResource(R.string.drawer_farm_profile),
+                onClick = { openFarmTools(railContext, FarmEntry.Profile) },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                size = 48.dp
             )
-
             DrawerAction(
                 icon = { LastChatSettingsIcon(contentDescription = null) },
                 label = stringResource(R.string.settings),

@@ -368,7 +368,7 @@ class A2uiEngineTest {
 
     @Test
     fun genericalHasGenerativeUiEnabledByDefaultAndEditorialTreesAreAutoBorderless() {
-        val generical = me.rerere.rikkahub.data.datastore.DEFAULT_ASSISTANTS.first { it.name == "Generical" }
+        val generical = me.rerere.rikkahub.data.datastore.DEFAULT_ASSISTANTS.first { it.id == me.rerere.rikkahub.data.datastore.DEFAULT_ASSISTANT_ID }
         assertTrue(generical.enableGenerativeUi)
 
         // Side-by-side ShowcaseCards in a Row -> auto-borderless

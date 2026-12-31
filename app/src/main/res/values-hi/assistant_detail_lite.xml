@@ -1,6 +1,6 @@
 <resources>
-    <string name="assistant_detail_models_simple_desc">ऑटोमेटिक AI सेटिंग और जवाब का तरीका</string>
-    <string name="assistant_detail_memory_simple_desc">सेव की गई यादें और पिछली चैट का संदर्भ</string>
+    <string name="assistant_detail_models_simple_desc">NVIDIA AI अपने आप मॉडल चुनेगा; जवाब का तरीका बदलें</string>
+    <string name="assistant_detail_memory_simple_desc">वैकल्पिक यादें और पिछली चैट; AI क्या याद रखे, आपके नियंत्रण में</string>
     <string name="assistant_detail_active_access">चालू चरित्र अनुमतियाँ</string>
     <string name="assistant_detail_active_messages">ऑटोमेटिक संदेश चालू हैं</string>
     <string name="assistant_detail_active_messages_desc">आगे के ऑटोमेटिक संदेश बंद करें। पुरानी चैट सेव रहेगी।</string>
@@ -8,4 +8,11 @@
     <string name="assistant_detail_active_tools">अतिरिक्त टूल की अनुमति चालू है</string>
     <string name="assistant_detail_active_tools_desc">इस चरित्र के लोकल और MCP टूल बंद करें। प्रोवाइडर सेटिंग और रिकॉर्ड सुरक्षित रहेंगे।</string>
     <string name="assistant_detail_disable_tools">अनुमति बंद करें</string>
+    <string name="assistant_detail_profile">AI प्रोफ़ाइल</string>
+    <string name="assistant_detail_profile_desc">AI का नाम, फोटो और पहचान बदलें</string>
+    <string name="assistant_detail_models">AI मॉडल</string>
+    <string name="assistant_page_tab_memory">यादें</string>
+    <string name="agro_ai_automatic_title">ऑटोमेटिक · NVIDIA</string>
+    <string name="agro_ai_automatic_explanation">NVIDIA key सहेजने के बाद Ram Agro AI हर सवाल के लिए उपयुक्त मॉडल खुद चुनता है। यहाँ जवाब का तरीका बदलें; AI सेटिंग में पावर या key बदलें।</string>
+    <string name="agro_ai_open_settings">AI सेटिंग खोलें</string>
 </resources>

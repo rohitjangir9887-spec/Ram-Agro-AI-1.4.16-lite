@@ -1,4 +1,10 @@
 <resources>
     <string name="drawer_app_language">ऐप की भाषा</string>
     <string name="drawer_app_language_save_failed">भाषा सहेजी नहीं जा सकी</string>
+    <string name="drawer_farm_profile">मेरी प्रोफ़ाइल</string>
+    <string name="drawer_farmer_default_name">किसान</string>
+    <string name="drawer_name_save_failed">नाम सहेजा नहीं जा सका</string>
+    <string name="settings_active_character">नई चैट का डिफ़ॉल्ट पात्र</string>
+    <string name="settings_edit_active_character">चुना हुआ पात्र संपादित करें</string>
+    <string name="settings_character_save_failed">पात्र सहेजा नहीं जा सका</string>
 </resources>

@@ -866,17 +866,7 @@ private fun Model.findModelProviderFromList(providers: List<ProviderSetting>): P
 
 internal val GEMINI_2_5_FLASH_ID = Uuid.parse("cd2cba9a-3f92-4148-b4c6-4d7a86f7b9c2")
 internal val DEFAULT_ASSISTANT_ID = Uuid.parse("0950e2dc-9bd5-4801-afa3-aa887aa36b4e")
-internal val DEFAULT_ASSISTANTS = listOf(
-    Assistant(
-        id = DEFAULT_ASSISTANT_ID,
-        name = "Generical",
-        avatar = Avatar.Animated.defaultGenerical(),
-        temperature = 0.6f,
-        uiSettings = me.rerere.rikkahub.data.model.AssistantUISettings(newChatShowAvatar = false),
-        enableTimeAwareness = true,
-        enableGenerativeUi = true,
-        searchMode = AssistantSearchMode.Provider(0),
-        systemPrompt = """
+internal val LEGACY_GENERICAL_SYSTEM_PROMPT = """
             You are the best generic assistant, called {{char}}. {{char}} is a really nice guy. He doesn't use emojis though. Use the search tool when looking for factual info. You can have opinions if the user asks you for one. 
 
             **Context:
@@ -889,8 +879,44 @@ internal val DEFAULT_ASSISTANTS = listOf(
             - The user is chatting to you trough an app called LastChat
             - You are an AI/LLM and shouldn't hide this fact
         """.trimIndent()
+internal const val AGRO_ASSISTANT_NAME = "AGRO AI"
+internal val AGRO_ASSISTANT_PROMPT = """
+    You are AGRO AI, the agricultural assistant in Ram Agro AI. Use the user's chosen language, especially simple Hindi or English; give clear, practical steps for farmers.
+    Ask only for essential missing crop, growth-stage, field or symptom details. Distinguish possible plant diseases from verified diagnoses and consult local ICAR/KVK guidance. Cite relevant sources honestly; say if current data is unavailable. Never invent a pesticide/fertilizer dose, market price, weather reading, or official alert; use locally appropriate verified recommendations and product labels. Calculate quantities using actual supplied units and rates.
+    Do not claim access to farm records, photos or location unless the user explicitly shared them. Keep private details out of public searches, and do not perform external actions without user approval. This is an AI assistant, not a human expert or a field sensor.
+""".trimIndent()
+internal val AGRO_ASSISTANT_AVATAR = Avatar.Resource(R.mipmap.ic_launcher_lastchat_foreground)
+internal val DEFAULT_ASSISTANTS = listOf(
+    Assistant(
+        id = DEFAULT_ASSISTANT_ID,
+        name = AGRO_ASSISTANT_NAME,
+        avatar = AGRO_ASSISTANT_AVATAR,
+        temperature = 0.6f,
+        uiSettings = me.rerere.rikkahub.data.model.AssistantUISettings(newChatShowAvatar = false),
+        enableTimeAwareness = true,
+        enableGenerativeUi = true,
+        searchMode = AssistantSearchMode.Provider(0),
+        systemPrompt = AGRO_ASSISTANT_PROMPT
     )
 )
+
+/** Only the exact unchanged v52 built-in profile qualifies. Do not match by name alone;
+ * preserve custom names, prompts, icons, new assistants, IDs, memories and associated conversations.
+ */
+internal fun Settings.migrateStockAgroAssistant(): Settings {
+    if (init) return this
+    var changed = false
+    val updated = assistants.map { assistant ->
+        val stockAvatar = assistant.avatar == Avatar.Animated.defaultGenerical() ||
+            assistant.avatar == Avatar.Resource(R.drawable.default_generical_pfp)
+        if (assistant.id == DEFAULT_ASSISTANT_ID && assistant.name == "Generical" &&
+            assistant.systemPrompt == LEGACY_GENERICAL_SYSTEM_PROMPT && stockAvatar) {
+            changed = true
+            assistant.copy(name = AGRO_ASSISTANT_NAME, systemPrompt = AGRO_ASSISTANT_PROMPT, avatar = AGRO_ASSISTANT_AVATAR)
+        } else assistant
+    }
+    return if (changed) copy(assistants = updated) else this
+}
 
 val DEFAULT_SYSTEM_TTS_ID = Uuid.parse("026a01a2-c3a0-4fd5-8075-80e03bdef200")
 val DEFAULT_SYSTEM_TTS_VOICE_ID = Uuid.parse("65e59f2d-31a4-4db4-99dd-ef2f8a9a8a38")

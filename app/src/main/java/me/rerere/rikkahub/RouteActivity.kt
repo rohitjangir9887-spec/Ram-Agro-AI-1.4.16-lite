@@ -930,6 +930,12 @@ class RouteActivity : ComponentActivity() {
                         }
                     }
 
+                    composable<Screen.ChatPhotoLibrary> {
+                        me.rerere.rikkahub.ui.pages.chat.ChatPhotoLibraryPage(
+                            onBack = { navBackStack.popBackStack(); Unit },
+                            onOpenChat = { id -> navigateToChatPage(navBackStack, chatId = id) },
+                        )
+                    }
                     composable<Screen.Weather> {
                         me.rerere.rikkahub.ui.pages.weather.WeatherPage(onClose = { navBackStack.popBackStack(); Unit })
                     }
@@ -1384,6 +1390,9 @@ sealed interface Screen {
 
     @Serializable
     data object Weather : Screen
+
+    @Serializable
+    data object ChatPhotoLibrary : Screen
 
     @Serializable
     data object Setting : Screen

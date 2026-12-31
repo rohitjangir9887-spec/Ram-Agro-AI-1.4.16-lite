@@ -48,4 +48,5 @@
     <string name="fh_refresh_failed">मौसम अपडेट नहीं हुआ। इंटरनेट जाँचकर फिर कोशिश करें।</string>
     <string name="fh_refresh_done">मौसम अपडेट हो गया।</string>
     <string name="fh_refresh_recent">सहेजा गया मौसम अभी ताज़ा है।</string>
+    <string name="fh_scan_open_failed">फ़सल स्कैनर नहीं खुला। दोबारा प्रयास करें।</string>
 </resources>

@@ -28,7 +28,7 @@ enum class FarmEntry(val route: String) {
     Home("home"), CropObservation("scanner"), FieldMap("map"), MyFarms("farms"),
     CropCalendar("calendar"), RainIrrigation("weather"), Fertilizer("calculator"),
     SeedWater("graincalc"), FarmDiary("diary"), GovtSchemes("schemes"),
-    CropAdvice("agrigpt"), SavedRecords("reports");
+    CropAdvice("agrigpt"), SavedRecords("reports"), Profile("profile");
     companion object {
         const val EXTRA = "com.ramagro.ai.FARM_ENTRY"
         fun parse(value: String?): FarmEntry = when (value) { "PestObservation" -> SavedRecords; "MyCrops" -> MyFarms; else -> entries.firstOrNull { it.name == value } ?: Home }

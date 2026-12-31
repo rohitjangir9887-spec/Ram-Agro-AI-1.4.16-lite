@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -22,6 +23,7 @@ import me.rerere.rikkahub.data.ai.transformers.OcrStatus
 import me.rerere.rikkahub.data.ai.transformers.OcrTransformer
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.db.dao.ChatAttachmentDao
+import me.rerere.rikkahub.data.db.dao.SavedChatPhotoRow
 import me.rerere.rikkahub.data.db.dao.ConversationAttachmentRefDao
 import me.rerere.rikkahub.data.db.dao.ConversationDAO
 import me.rerere.rikkahub.data.db.entity.ChatAttachmentEntity
@@ -114,6 +116,36 @@ class ChatAttachmentRepository(
     private val registrationLock = Mutex()
     private val storageSyncCount = MutableStateFlow(0)
     private val initialStorageSyncStarted = AtomicBoolean(false)
+
+    /** Actual persisted photo references only. Do not index, fetch, or inspect the device gallery. */
+    internal fun observeSavedChatLibraryPhotos(): Flow<List<ChatLibraryPhoto>> =
+        chatAttachmentDao.observeSavedChatPhotos()
+            .map { rows -> rows.mapNotNull(::toLibraryPhoto) }
+            .flowOn(Dispatchers.IO)
+
+    internal fun observeSavedChatLibraryChats(): Flow<List<ChatLibraryChat>> =
+        conversationDao.getAllLight().map { rows ->
+            rows.mapNotNull { row ->
+                val id = runCatching { Uuid.parse(row.id) }.getOrNull() ?: return@mapNotNull null
+                ChatLibraryChat(id, row.title, row.updateAt)
+            }
+        }.flowOn(Dispatchers.IO)
+
+    /** Recheck the exact joined database row and the local file before opening a chat. */
+    internal suspend fun canOpenChatLibraryPhoto(photo: ChatLibraryPhoto): Boolean = withContext(Dispatchers.IO) {
+        chatAttachmentDao.getSavedChatPhoto(photo.attachmentId, photo.chatId.toString())
+            ?.let(::toLibraryPhoto)?.file == photo.file
+    }
+
+    internal suspend fun canOpenChatLibraryChat(id: Uuid): Boolean = withContext(Dispatchers.IO) {
+        conversationDao.getConversationMetaById(id.toString()) != null
+    }
+
+    private fun toLibraryPhoto(row: SavedChatPhotoRow): ChatLibraryPhoto? {
+        val id = runCatching { Uuid.parse(row.chatId) }.getOrNull() ?: return null
+        val file = resolveChatLibraryFile(context.filesDir.resolve("upload"), row.filePath) ?: return null
+        return ChatLibraryPhoto(row.attachmentId, id, row.chatTitle, file, row.updatedAt)
+    }
 
     fun observeAttachmentUsage(): Flow<List<ChatAttachmentUsage>> {
         return combine(

@@ -61,9 +61,11 @@ class OnboardingVM(
     }
 
     /** Local display setting used by the existing chat drawer; no signup or provider call. */
-    fun saveOnboardingDisplayName(input: String, onDone: (Boolean) -> Unit) {
+    fun saveOnboardingDisplayName(input: String, context: android.content.Context, onDone: (Boolean) -> Unit) {
         viewModelScope.launch {
             try {
+                val name = input.filterNot { it.isISOControl() }.trim().take(ONBOARDING_NAME_MAX_LENGTH)
+                if (name.isNotBlank()) com.ramagro.ai.data.local.UserPrefsStore(context.applicationContext).setFarmerName(name)
                 settingsStore.update { it.withOnboardingDisplayName(input) }
                 onDone(true)
             } catch (cancel: CancellationException) {
