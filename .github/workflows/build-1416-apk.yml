@@ -6,7 +6,7 @@ on:
       release_tag:
         description: 'GitHub release tag to attach APK to'
         required: false
-        default: 'v1.4.16-lite-v51'
+        default: 'v1.4.16-lite-v52'
         type: string
 
 permissions:
@@ -95,18 +95,18 @@ jobs:
       - name: Upload ARM64 APK as Actions artifact
         uses: actions/upload-artifact@v4
         with:
-          name: RamAgroAI-1.4.16-lite-v51-arm64-apk
+          name: RamAgroAI-1.4.16-lite-v52-arm64-apk
           path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
 
       - name: Upload ARM64 APK to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.release_tag || 'v1.4.16-lite-v51' }}
+          TAG: ${{ inputs.release_tag || 'v1.4.16-lite-v52' }}
           APK_PATH: ${{ steps.apk.outputs.path }}
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --title "Ram Agro AI $TAG" --notes "ARM64 R8-minified release APK."
           fi
-          gh release upload "$TAG" "$APK_PATH" --clobber
+          gh release upload "$TAG" "$APK_PATH"
           echo "Uploaded $(basename "$APK_PATH") to release $TAG"

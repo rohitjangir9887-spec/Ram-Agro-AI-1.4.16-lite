@@ -75,9 +75,21 @@ private enum class MapStyleMode(val labelHi: String, val labelEn: String) {
 }
 
 // Session-only draft, never used for public tile requests.
-private data class PausedFieldDraft(val center: GeoPoint, val zoom: Int, val pan: Offset,
+internal data class PausedFieldDraft(val center: GeoPoint, val zoom: Int, val pan: Offset,
     val corners: List<GeoPoint>, val locallyAnchored: Boolean)
 
+/** Local session state owned by the combined Farms page, surviving lazy item disposal. */
+internal class FieldMapSession(initialCenter: GeoPoint) {
+    val center = mutableStateOf(initialCenter)
+    val zoom = mutableIntStateOf(11)
+    val pan = mutableStateOf(Offset.Zero)
+    val publicPan = mutableStateOf(Offset.Zero)
+    val measureMode = mutableStateOf(false)
+    val polygonPoints = mutableStateOf<List<GeoPoint>>(emptyList())
+    val pausedDraft = mutableStateOf<PausedFieldDraft?>(null)
+    val localAnchor = mutableStateOf(false)
+    var measureRequested by mutableStateOf(false)
+}
 private fun latLngToWorld(lat: Double, lng: Double, zoom: Int): Pair<Double, Double> {
     val n = (1 shl zoom).toDouble()
     val x = (lng + 180.0) / 360.0 * n * 256.0
@@ -95,11 +107,10 @@ private fun worldToLatLng(wx: Double, wy: Double, zoom: Int): GeoPoint {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LiveMapScreen(
+internal fun FieldMapSection(
     vm: MainViewModel,
     lang: String,
-    startMeasure: Boolean,
-    onBack: () -> Unit,
+    session: FieldMapSession,
     onRequestGps: () -> Unit,
     onUseAreaInCalc: (Double) -> Unit
 ) {
@@ -114,10 +125,10 @@ fun LiveMapScreen(
     val locationName by vm.locationName.collectAsState()
     val prefs by vm.prefs.collectAsState()
 
-    var center by remember { mutableStateOf(coords) }
-    var zoom by remember { mutableIntStateOf(if (startMeasure) 16 else 11) }
-    var panOffset by remember { mutableStateOf(Offset.Zero) }
-    var publicPanOffset by remember { mutableStateOf(Offset.Zero) }
+    var center by session.center
+    var zoom by session.zoom
+    var panOffset by session.pan
+    var publicPanOffset by session.publicPan
     var mapSize by remember { mutableStateOf(IntSize(1, 1)) }
 
     var mapStyle by remember { mutableStateOf(MapStyleMode.NORMAL) }
@@ -126,12 +137,12 @@ fun LiveMapScreen(
     var showGeoJsonDialog by remember { mutableStateOf(false) }
     var geoJsonInput by remember { mutableStateOf("") }
 
-    var measureMode by remember { mutableStateOf(startMeasure) }
+    var measureMode by session.measureMode
     var walkRecordMode by remember { mutableStateOf(false) }
 
-    var polygonPoints by remember { mutableStateOf<List<GeoPoint>>(emptyList()) }
-    var pausedFieldDraft by remember { mutableStateOf<PausedFieldDraft?>(null) }
-    var localAnchor by remember { mutableStateOf(false) }
+    var polygonPoints by session.polygonPoints
+    var pausedFieldDraft by session.pausedDraft
+    var localAnchor by session.localAnchor
     var searchQuery by remember { mutableStateOf("") }
     var onlineOptIn by remember(context) { mutableStateOf(FarmPublicMapConsent.enabled(context)) }
     var tileRetry by remember { mutableIntStateOf(0) }
@@ -218,6 +229,12 @@ fun LiveMapScreen(
             publicPanOffset = Offset.Zero; zoom = zoom.coerceAtMost(PublicMapViewport.MAX_ZOOM)
         }
     }
+    LaunchedEffect(session.measureRequested) {
+        if (session.measureRequested) {
+            if (!measureMode) setMeasurementMode(true)
+            session.measureRequested = false
+        }
+    }
     LaunchedEffect(coords) {
         if (!measureMode || !localAnchor) center = coords
         if (onlineOptIn) publicPanOffset = Offset.Zero
@@ -281,14 +298,11 @@ fun LiveMapScreen(
             } while (walkRecordMode && isActive)
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
-        val mapPanelHeight = (maxHeight * .72f).coerceIn(260.dp, 520.dp)
-            .coerceAtMost((maxHeight - 48.dp).coerceAtLeast(120.dp))
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    val mapPanelHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * .60f).coerceIn(260.dp, 460.dp)
+    Column(modifier = Modifier.fillMaxWidth().background(c.bg)) {
         Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             AppHeader(
-                title = if (en) "Advanced Farm Map" else "एडवांस खेत नक्शा",
-                onBack = onBack,
+                title = if (en) "Field map & measurement" else "खेत का नक्शा और माप",
                 right = {
                     IconButton(onClick = { searchQuery = ""; showRegionSheet = true }) {
                         Icon(Icons.Default.LocationCity, contentDescription = if (en) "Change public map area" else "सार्वजनिक नक्शे का इलाका बदलें", tint = c.primary)
@@ -591,7 +605,6 @@ fun LiveMapScreen(
                     }
                 }
             }
-        }
         }
     }
 

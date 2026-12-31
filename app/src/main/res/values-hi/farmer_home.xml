@@ -10,8 +10,8 @@
     <string name="fh_weather_set_location">स्थान चुनें</string>
     <string name="fh_crop">खेत स्कैन करें / AI से पूछें</string>
     <string name="fh_crop_sub">फसल फोटो, नोट्स और वैकल्पिक AI सलाह</string>
-    <string name="fh_map">खेत का नक्शा</string>
-    <string name="fh_map_sub">खेत नापें</string>
+    <string name="fh_map">मेरे खेत और फसलें</string>
+    <string name="fh_map_sub">नक्शा, फसल और डायरी</string>
     <string name="fh_farm_tools">कृषि उपकरण</string>
     <string name="fh_farm_sub">खेती की सुविधाएँ</string>
     <string name="fh_image_sub">चित्र बनाएँ</string>

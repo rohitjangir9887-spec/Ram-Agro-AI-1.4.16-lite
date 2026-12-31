@@ -124,7 +124,7 @@ fun HomeScreen(
     val wxFg = if (hour >= 20 || hour < 5) c.wxNightFg else c.text
 
     val services = listOf(
-        ServiceTile("farms", "मेरा खेत", "My Farms", Icons.Default.Agriculture, c.greenTint, c.primary) { onNavigate("farms") },
+        ServiceTile("farms", "मेरे खेत और फसलें", "My Farms & Crops", Icons.Default.Agriculture, c.greenTint, c.primary) { onNavigate("farms") },
         ServiceTile("calc", "खाद गणना", "Fertilizer", Icons.Default.Calculate, c.yellowCard, c.warning) { onNavigate("calculator") },
         ServiceTile("grain", "दाना हिसाब", "Seed Calc", Icons.Default.Grass, c.greenTint, c.primary) { onNavigate("graincalc") },
         ServiceTile("weather", "मौसम", "Weather", Icons.Default.WbSunny, c.skyCard, c.info) { onNavigate("weather") },
@@ -464,45 +464,21 @@ fun HomeScreen(
             }
         }
 
-        // 4. My Farms & My Crops cards
+        // 4. One real combined farm/crop record destination.
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                RaCard(
-                    modifier = Modifier.weight(1f),
-                    containerColor = c.sageCard,
-                    onClick = { onNavigate("farms") }
-                ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Icon(Icons.Default.Agriculture, contentDescription = null, tint = c.primary, modifier = Modifier.size(22.dp))
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = c.text2, modifier = Modifier.size(18.dp))
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(t("मेरा खेत", "My Farms"), style = MaterialTheme.typography.titleMedium, color = c.text)
-                    Text(
-                        text = if (savedFarms.isNotEmpty()) "${savedFarms.size} ${t("खेत", "farms")} · ${"%.2f".format(Locale.US, totalAreaBigha)} ${t("बीघा", "Bigha")}" else t("खेत जोड़ें व मापें", "Add & measure farm"),
-                        fontSize = 12.sp,
-                        color = c.text2
-                    )
+            RaCard(containerColor = c.sageCard, onClick = { onNavigate("farms") }) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Icon(Icons.Default.Agriculture, contentDescription = null, tint = c.primary, modifier = Modifier.size(22.dp))
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = c.text2, modifier = Modifier.size(18.dp))
                 }
-                RaCard(
-                    modifier = Modifier.weight(1f),
-                    containerColor = c.yellowCard,
-                    onClick = { onNavigate("farms") }
-                ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Icon(Icons.Default.Grass, contentDescription = null, tint = c.warning, modifier = Modifier.size(22.dp))
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = c.text2, modifier = Modifier.size(18.dp))
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(t("मेरी फसलें", "My Crops"), style = MaterialTheme.typography.titleMedium, color = c.text)
-                    Text(
-                        text = primaryFarm?.let { "${it.crop}${if (daysSinceSowing != null) " · $daysSinceSowing ${t("दिन", "days")}" else ""}" } ?: t("फ़सल जोड़ें", "Add your crop"),
-                        fontSize = 12.sp,
-                        color = c.text2,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                Text(t("मेरे खेत और फसलें", "My Farms & Crops"), style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text(if (savedFarms.isNotEmpty()) "${savedFarms.size} ${t("खेत", "farms")} · ${"%.2f".format(Locale.US, totalAreaBigha)} ${t("बीघा", "Bigha")}"
+                    else t("खेत और फसल जोड़ें", "Add farms and crops"), fontSize = 12.sp, color = c.text2)
+                primaryFarm?.let {
+                    Text("${it.crop}${if (daysSinceSowing != null) " · $daysSinceSowing ${t("दिन", "days")}" else ""}",
+                        fontSize = 12.sp, color = c.text2)
                 }
+                Text(t("नक्शा, बुवाई तिथि और डायरी", "Field map, sowing dates and diary"), fontSize = 12.sp, color = c.textMuted)
             }
         }
 

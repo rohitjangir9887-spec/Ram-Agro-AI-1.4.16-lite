@@ -2,11 +2,16 @@ package com.ramagro.ai
 
 /** Native destinations; onboarding is the first-run gate. No URL handlers or exported route shortcuts. */
 internal object FarmDestinations {
-    val pages = setOf("home", "weather", "scanner", "report", "reports", "farms", "map",
+    val pages = setOf("home", "weather", "scanner", "report", "reports", "farms",
         "calculator", "graincalc", "token", "natural", "community", "agrigpt",
-        "schemes", "articles", "profile", "notifications", "search", "services", "calendar", "diary")
+        "schemes", "articles", "profile", "notifications", "search", "services", "calendar")
+    fun canonical(route: String): String = when (route) {
+        "map", "diary", "crops" -> "farms"
+        "radar" -> "reports"
+        else -> route
+    }
     fun restore(saved: List<String>): List<String> =
-        listOf("home") + saved.map { if (it == "radar") "reports" else it }.filter { it in pages && it != "home" }.takeLast(63)
+        listOf("home") + saved.map(::canonical).filter { it in pages && it != "home" }.takeLast(63)
 
     /** Direct host launches exit the Farm activity when its initial native page is popped. */
     fun backAction(stack: List<String>, directHostEntry: Boolean): FarmBackAction = when {
@@ -20,12 +25,12 @@ internal enum class FarmBackAction { Home, ExitHost, Pop }
 
 /** Explicit internal launch targets shared by host Home and the non-exported Farm activity. */
 enum class FarmEntry(val route: String) {
-    Home("home"), CropObservation("scanner"), FieldMap("map"),
+    Home("home"), CropObservation("scanner"), FieldMap("map"), MyFarms("farms"),
     CropCalendar("calendar"), RainIrrigation("weather"), Fertilizer("calculator"),
     SeedWater("graincalc"), FarmDiary("diary"), GovtSchemes("schemes"),
     CropAdvice("agrigpt"), SavedRecords("reports");
     companion object {
         const val EXTRA = "com.ramagro.ai.FARM_ENTRY"
-        fun parse(value: String?): FarmEntry = if (value == "PestObservation") SavedRecords else entries.firstOrNull { it.name == value } ?: Home
+        fun parse(value: String?): FarmEntry = when (value) { "PestObservation" -> SavedRecords; "MyCrops" -> MyFarms; else -> entries.firstOrNull { it.name == value } ?: Home }
     }
 }

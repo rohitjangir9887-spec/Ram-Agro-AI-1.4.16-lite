@@ -26,6 +26,6 @@ internal object FarmPageAsk {
     )
     // Calendar/scheme have contextual buttons; scanner has separately reviewed vision; home,
     // report, profile, offline guide and directory already have explicit Ask AI controls.
-    val footerRoutes = setOf("weather", "map", "farms", "diary", "calculator", "reports", "token", "natural", "community", "articles", "notifications")
+    val footerRoutes = setOf("weather", "farms", "calculator", "reports", "token", "natural", "community", "articles", "notifications")
     fun question(route: String, english: Boolean): String? = topics[route]?.let { if (english) it.first else it.second }
 }

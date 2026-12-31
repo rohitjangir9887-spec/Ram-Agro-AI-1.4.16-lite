@@ -513,6 +513,20 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
         }
     }
 
+    suspend fun updateFarmCrop(id: Long, crop: String, sowing: String): Boolean = try {
+        val value = crop.trim()
+        val date = sowing.trim()
+        require(value.isNotBlank() && value.length <= 100)
+        require(date.isEmpty() || runCatching { java.time.LocalDate.parse(date) }.isSuccess)
+        check(repo.updateFarmCrop(id, value, date))
+        showToast(if (prefs.value.lang == "en") "Crop saved offline" else "फसल सेव हो गई")
+        true
+    } catch (cancelled: CancellationException) { throw cancelled }
+    catch (_: Exception) {
+        showToast(if (prefs.value.lang == "en") "Crop not saved. Check the name and date." else "फसल सेव नहीं हुई। नाम और तारीख जाँचें।")
+        false
+    }
+
     fun deleteFarm(id: Long) = viewModelScope.launch {
         repo.deleteFarm(id)
         showToast(if (prefs.value.lang == "en") "Farm deleted" else "खेत हटाया गया")

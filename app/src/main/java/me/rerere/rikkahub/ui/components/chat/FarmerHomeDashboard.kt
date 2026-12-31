@@ -233,12 +233,11 @@ internal fun FarmerHomeDashboard(
         }
         Text(stringResource(R.string.fh_farm_heading), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         HomeTileGrid(listOf(
-            HomeTile(Icons.Rounded.Map, R.string.fh_map, R.string.fh_map_sub, Color(0xFF8FBCFB)) { onFarmEntry(FarmEntry.FieldMap) },
+            HomeTile(Icons.Rounded.Map, R.string.fh_map, R.string.fh_map_sub, Color(0xFF8FBCFB)) { onFarmEntry(FarmEntry.MyFarms) },
             HomeTile(Icons.Rounded.DateRange, R.string.fh_calendar, R.string.fh_calendar_sub, Color(0xFF91D7A0)) { onFarmEntry(FarmEntry.CropCalendar) },
             HomeTile(Icons.Rounded.WaterDrop, R.string.fh_irrigation, R.string.fh_irrigation_sub, Color(0xFF80C6E7)) { onFarmEntry(FarmEntry.RainIrrigation) },
             HomeTile(Icons.Rounded.Calculate, R.string.fh_fertilizer, R.string.fh_fertilizer_sub, Color(0xFFECD777)) { onFarmEntry(FarmEntry.Fertilizer) },
             HomeTile(Icons.Rounded.Grass, R.string.fh_seed, R.string.fh_seed_sub, Color(0xFFD9B770)) { onFarmEntry(FarmEntry.SeedWater) },
-            HomeTile(Icons.Rounded.EditNote, R.string.fh_diary, R.string.fh_diary_sub, Color(0xFFD5B8F5)) { onFarmEntry(FarmEntry.FarmDiary) },
             HomeTile(Icons.Rounded.AccountBalance, R.string.fh_schemes, R.string.fh_schemes_sub, Color(0xFF8FBCFB)) { onFarmEntry(FarmEntry.GovtSchemes) },
             HomeTile(Icons.Rounded.Eco, R.string.fh_advice, R.string.fh_advice_sub, Color(0xFF92D78D), onCropAdvice),
             HomeTile(Icons.Rounded.Folder, R.string.fh_records, R.string.fh_records_sub, Color(0xFFD1AEFF)) { onFarmEntry(FarmEntry.SavedRecords) },

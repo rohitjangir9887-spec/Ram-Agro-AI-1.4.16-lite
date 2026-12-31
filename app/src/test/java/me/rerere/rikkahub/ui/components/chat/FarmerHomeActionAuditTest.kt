@@ -57,12 +57,11 @@ class FarmerHomeActionAuditTest {
     @Test fun everyFarmCardOnSmallPhoneOpensItsExplicitRouteAndAdviceUsesOnlyMainDraft() {
         val routes = linkedMapOf(
             R.string.fh_crop to FarmEntry.CropObservation,
-            R.string.fh_map to FarmEntry.FieldMap,
+            R.string.fh_map to FarmEntry.MyFarms,
             R.string.fh_calendar to FarmEntry.CropCalendar,
             R.string.fh_irrigation to FarmEntry.RainIrrigation,
             R.string.fh_fertilizer to FarmEntry.Fertilizer,
             R.string.fh_seed to FarmEntry.SeedWater,
-            R.string.fh_diary to FarmEntry.FarmDiary,
             R.string.fh_schemes to FarmEntry.GovtSchemes,
             R.string.fh_records to FarmEntry.SavedRecords,
         )
@@ -97,7 +96,6 @@ class FarmerHomeActionAuditTest {
             R.string.fh_irrigation to R.string.fh_irrigation_sub,
             R.string.fh_fertilizer to R.string.fh_fertilizer_sub,
             R.string.fh_seed to R.string.fh_seed_sub,
-            R.string.fh_diary to R.string.fh_diary_sub,
             R.string.fh_schemes to R.string.fh_schemes_sub,
             R.string.fh_advice to R.string.fh_advice_sub,
             R.string.fh_records to R.string.fh_records_sub,

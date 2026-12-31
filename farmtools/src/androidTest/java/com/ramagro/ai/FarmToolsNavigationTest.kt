@@ -154,7 +154,7 @@ class FarmToolsNavigationTest {
         screenshot("services", homeBeforeServices)
         val destinations = listOf("farms", "weather", "calculator", "graincalc", "token",
             "natural", "community", "agrigpt", "schemes", "articles", "notifications",
-            "reports", "profile", "search", "map", "scanner")
+            "reports", "profile", "search", "scanner")
         for (target in destinations) {
             val entry = hasTestTag("farm_open_$target")
             ui.onNodeWithTag("farm_tools_directory").performScrollToNode(entry)
@@ -168,13 +168,11 @@ class FarmToolsNavigationTest {
                     ui.onNodeWithTag("farm_records_section_$section").assertExists()
                 }
             }
-            if (target == "map") {
-                val screen = ui.onNodeWithTag("farm_route_map").getUnclippedBoundsInRoot().height.value
-                val panel = ui.onNodeWithTag("farm_map_panel").assertExists()
-                val expected = (screen * .72f).coerceIn(260f, 520f)
-                    .coerceAtMost((screen - 48f).coerceAtLeast(120f))
-                org.junit.Assert.assertEquals("Map panel must not collapse between controls", expected,
-                    panel.getUnclippedBoundsInRoot().height.value, 1.0f)
+            if (target == "farms") {
+                ui.onNodeWithTag("farm_diary_list").performScrollToNode(hasTestTag("farm_inline_map_section"))
+                ui.onNodeWithTag("farm_inline_map_section").assertExists()
+                ui.onNodeWithTag("farm_map_panel").assertExists()
+                org.junit.Assert.assertTrue(ui.onNodeWithTag("farm_map_panel").getUnclippedBoundsInRoot().height.value >= 260f)
                 ui.onNodeWithTag("map_online_toggle").assertHasClickAction()
                 ui.onNodeWithContentDescription("Zoom in").assertHasClickAction()
                 ui.onNodeWithContentDescription("Zoom out").assertHasClickAction()
@@ -221,7 +219,7 @@ class FarmToolsNavigationTest {
         val before = permissions.map { ContextCompat.checkSelfPermission(context, it) }
         val intent = Intent(context, FarmToolsActivity::class.java).putExtra(FarmEntry.EXTRA, entry.name)
         ActivityScenario.launch<FarmToolsActivity>(intent).use { scenario ->
-            val route = hasTestTag("farm_route_${entry.route}")
+            val route = hasTestTag("farm_route_${FarmDestinations.canonical(entry.route)}")
             val skip = hasTestTag("onboarding_skip_button")
             ui.waitUntil(20_000) { ui.onAllNodes(route or skip).fetchSemanticsNodes().isNotEmpty() }
             if (ui.onAllNodes(skip).fetchSemanticsNodes().isNotEmpty()) ui.onNode(skip).performClick()

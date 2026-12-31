@@ -48,6 +48,7 @@ class AgriRepository(
     }
 
     suspend fun saveFarm(farm: FarmEntity): Long = db.farmDao().insertFarm(farm)
+    suspend fun updateFarmCrop(id: Long, crop: String, sowingDate: String): Boolean = db.farmDao().updateCrop(id, crop, sowingDate) == 1
     suspend fun deleteFarm(id: Long) = db.farmDao().deleteFarm(id)
 
     suspend fun saveDiary(entry: DiaryEntity): Long = db.diaryDao().insertEntry(entry)

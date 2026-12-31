@@ -17,6 +17,9 @@ interface FarmDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFarm(farm: FarmEntity): Long
 
+    @Query("UPDATE farms SET crop = :crop, sowingDate = :sowingDate WHERE id = :id")
+    suspend fun updateCrop(id: Long, crop: String, sowingDate: String): Int
+
     @Query("DELETE FROM farms WHERE id = :id")
     suspend fun deleteFarm(id: Long)
 }

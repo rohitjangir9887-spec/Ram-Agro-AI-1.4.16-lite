@@ -92,7 +92,7 @@ jobs:
           # Collect partial frames on failures too, for real debugging evidence.
           routes=(onboarding home services farms weather calculator graincalc token
                   natural community agrigpt schemes articles notifications reports profile
-                  search map scanner report)
+                  search scanner report)
           collect_rc=0
           for route in "${routes[@]}"; do
             adb exec-out run-as "$package" cat "cache/lastchat-farm-previews/$route.png" \
@@ -103,7 +103,7 @@ jobs:
           import hashlib, pathlib, struct, sys, zlib
           folder, *routes = sys.argv[1:]
           folder = pathlib.Path(folder)
-          assert len(routes) == len(set(routes)) == 20
+          assert len(routes) == len(set(routes)) == 19
           def validate_png(data):
               assert data[:8] == b'\x89PNG\r\n\x1a\n', 'missing PNG signature'
               pos, seen_idat = 8, False

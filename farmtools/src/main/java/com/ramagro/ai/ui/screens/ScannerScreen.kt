@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -32,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -167,13 +170,14 @@ fun ScannerScreen(
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     val scroll = rememberScrollState()
+    val density = LocalDensity.current
     Column(
         modifier = Modifier.fillMaxSize().background(c.bg).verticalScroll(scroll)
             .navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FarmChromeButton(Icons.AutoMirrored.Rounded.ArrowBack, t("वापस", "Back"), onClose,
                 modifier = Modifier.testTag("scanner_back_button"))
             Text(t("फ़सल स्कैनर", "Crop Scanner"), color = c.text, style = MaterialTheme.typography.titleLarge,
@@ -194,9 +198,11 @@ fun ScannerScreen(
         }
 
         // One large live viewfinder. Below it all controls can scroll at large font sizes.
-        Box(Modifier.fillMaxWidth().heightIn(min = 248.dp, max = 420.dp).aspectRatio(1.16f)
-            .clip(RoundedCornerShape(24.dp)).background(c.surface)
-            .border(1.dp, c.border, RoundedCornerShape(24.dp))) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val viewfinderHeight = scannerViewfinderHeight(maxWidth.value, density.fontScale).dp
+            Box(Modifier.fillMaxWidth().height(viewfinderHeight)
+                .clip(RoundedCornerShape(24.dp)).background(c.surface)
+                .border(1.dp, c.border, RoundedCornerShape(24.dp))) {
             when {
                 review && photo.isNotEmpty() -> AsyncImage(
                     model = com.ramagro.ai.localFarmPhoto(photo), contentDescription = t("आपकी चुनी हुई फ़ोटो", "Your selected field photo"),
@@ -252,7 +258,7 @@ fun ScannerScreen(
                     if (loadFailed) PreviewNotice(t("कैमरा उपलब्ध नहीं", "Camera unavailable"),
                         t("गैलरी से फ़ोटो चुनें या बिना फ़ोटो जारी रखें।", "Choose a photo or continue without one."))
                     else if (bound != null) {
-                        ViewfinderCorners(Modifier.align(Alignment.Center).fillMaxSize(.64f))
+                        ViewfinderCorners(Modifier.align(Alignment.Center).fillMaxSize(.64f), capturing)
                     } else PreviewNotice(t("कैमरा शुरू हो रहा है", "Starting camera"), "")
                 }
                 else -> PreviewNotice(
@@ -294,14 +300,16 @@ fun ScannerScreen(
                     }
                 }
             }
+            }
         }
 
         if (!review) {
             val aiPhoto = onVisionDraft != null && !offlineExpanded
             if (aiPhoto) DirectFarmVisionNotice(en, ocrOnly, !capturing && !visionBusy && !visionDispatched) { ocrOnly = it }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PrimaryButton(text = if (aiPhoto) t("AI गैलरी", "AI gallery") else t("गैलरी", "Gallery"), icon = Icons.Rounded.PhotoLibrary,
-                    variant = ButtonVariant.OUTLINE, enabled = !capturing && !visionBusy && !visionDispatched, modifier = Modifier.weight(1f),
+            ScannerActionPair {
+                actionModifier ->
+                PrimaryButton(text = if (aiPhoto) t("AI गैलरी से चुनें", "AI gallery photo") else t("गैलरी से चुनें", "Choose gallery photo"), icon = Icons.Rounded.PhotoLibrary,
+                    variant = ButtonVariant.OUTLINE, enabled = !capturing && !visionBusy && !visionDispatched, modifier = actionModifier.testTag("scanner_gallery_button"), compact = true,
                     onClick = { choosePhoto(aiPhoto) })
                 val actionLabel = when {
                     capturing -> t("सेव हो रहा है", "Saving photo")
@@ -310,9 +318,10 @@ fun ScannerScreen(
                     loadFailed -> t("फिर कोशिश करें", "Retry camera")
                     else -> if (aiPhoto) t("AI स्कैन", "Scan with AI") else t("फ़ोटो लें", "Take photo")
                 }
-                PrimaryButton(text = actionLabel, icon = Icons.Rounded.PhotoCamera,
+                PrimaryButton(text = actionLabel, icon = if (aiPhoto) Icons.Rounded.CenterFocusStrong else Icons.Rounded.PhotoCamera,
+                    compact = true,
                     enabled = !capturing && !visionBusy && !visionDispatched && (!hasCamera || loadFailed || capture != null),
-                    modifier = Modifier.weight(1f).testTag("scanner_capture_button"), onClick = {
+                    modifier = actionModifier.testTag("scanner_capture_button"), onClick = {
                         when {
                             !hasCamera -> {
                                 when (farmPermissionAction(false, permissionsInHostSettings, asked)) {
@@ -472,14 +481,39 @@ fun ScannerScreen(
     }
 }
 
+/** Fixed, bounded preview height on phones/tablets and room for enlarged labels. */
+internal fun scannerViewfinderHeight(widthDp: Float, fontScale: Float): Float =
+    (widthDp * 0.86f + ((fontScale - 1f).coerceIn(0f, 2f) * 48f)).coerceIn(236f, 420f)
+
+internal fun stackScannerActions(widthDp: Float, fontScale: Float): Boolean =
+    widthDp / fontScale.coerceAtLeast(1f) < 320f
+
+@Composable
+internal fun ScannerActionPair(content: @Composable (Modifier) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val density = LocalDensity.current
+        if (stackScannerActions(maxWidth.value, density.fontScale)) {
+            Column(Modifier.fillMaxWidth().testTag("scanner_action_stack"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                content(Modifier.fillMaxWidth().heightIn(min = 56.dp))
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag("scanner_action_row"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                content(Modifier.weight(1f).fillMaxHeight().heightIn(min = 56.dp))
+            }
+        }
+    }
+}
+
 @Composable
 private fun PreviewNotice(title: String, detail: String) {
     val c = AgroTheme.colors
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 32.dp),
+    Column(Modifier.fillMaxSize().padding(top = 52.dp, bottom = 12.dp, start = 16.dp, end = 16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(72.dp).clip(CircleShape).background(c.surface2)
+        Box(Modifier.size(60.dp).clip(CircleShape).background(c.surface2)
             .border(1.dp, c.border, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.CenterFocusStrong, null, tint = c.text, modifier = Modifier.size(36.dp))
+            Icon(Icons.Rounded.CenterFocusStrong, null, tint = c.primary, modifier = Modifier.size(32.dp))
         }
         Spacer(Modifier.height(12.dp))
         Text(title, color = c.text, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge)
@@ -491,14 +525,17 @@ private fun PreviewNotice(title: String, detail: String) {
 }
 
 @Composable
-private fun ViewfinderCorners(modifier: Modifier) {
+private fun ViewfinderCorners(modifier: Modifier, capturing: Boolean) {
+    // Animation follows the actual shutter state; never restarts or binds the camera.
+    val color by animateColorAsState(if (capturing) Color(0xFF9DE38A) else Color.White,
+        animationSpec = tween(160), label = "scannerCaptureCorners")
     Canvas(modifier) {
         val edge = 20.dp.toPx().coerceAtMost(minOf(size.width, size.height)/4)
         val thick = 2.dp.toPx()
         for (x in listOf(0f, size.width)) for (y in listOf(0f, size.height)) {
             val sx = if (x == 0f) 1 else -1; val sy = if (y == 0f) 1 else -1
-            drawLine(Color.White, Offset(x, y), Offset(x + sx*edge, y), thick, StrokeCap.Round)
-            drawLine(Color.White, Offset(x, y), Offset(x, y + sy*edge), thick, StrokeCap.Round)
+            drawLine(color, Offset(x, y), Offset(x + sx*edge, y), thick, StrokeCap.Round)
+            drawLine(color, Offset(x, y), Offset(x, y + sy*edge), thick, StrokeCap.Round)
         }
     }
 }

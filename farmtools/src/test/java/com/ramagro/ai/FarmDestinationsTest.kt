@@ -12,18 +12,22 @@ class FarmDestinationsTest {
         assertEquals(FarmEntry.SavedRecords, FarmEntry.parse("PestObservation"))
         assertEquals(listOf("home", "reports"), FarmDestinations.restore(listOf("home", "radar")))
         assertFalse("radar" in FarmDestinations.pages)
-        assertTrue(FarmEntry.entries.all { it.route in FarmDestinations.pages })
+        assertFalse("map" in FarmDestinations.pages)
+        assertFalse("diary" in FarmDestinations.pages)
+        assertEquals(listOf("home", "farms", "farms"), FarmDestinations.restore(listOf("map", "diary")))
+        assertEquals(FarmEntry.MyFarms, FarmEntry.parse("MyCrops"))
+        assertTrue(FarmEntry.entries.all { FarmDestinations.canonical(it.route) in FarmDestinations.pages })
     }
-    @Test fun farmHomeHasNineDifferentToolDestinations() {
-        val tools = listOf(FarmEntry.FieldMap, FarmEntry.CropCalendar, FarmEntry.RainIrrigation,
+    @Test fun farmHomeHasEightDifferentToolDestinations() {
+        val tools = listOf(FarmEntry.MyFarms, FarmEntry.CropCalendar, FarmEntry.RainIrrigation,
             FarmEntry.Fertilizer, FarmEntry.SeedWater,
-            FarmEntry.FarmDiary, FarmEntry.GovtSchemes, FarmEntry.CropAdvice, FarmEntry.SavedRecords)
-        assertEquals(9, tools.map { it.route }.distinct().size)
+            FarmEntry.GovtSchemes, FarmEntry.CropAdvice, FarmEntry.SavedRecords)
+        assertEquals(8, tools.map { it.route }.distinct().size)
         assertTrue(tools.all { it.route in FarmDestinations.pages })
         assertFalse(tools.any { it.route == FarmEntry.CropObservation.route })
     }
     @Test fun nativeDirectoryIncludesAllRoutesNotJustMenuMocks() {
-        assertEquals(21, FarmDestinations.pages.size)
+        assertEquals(19, FarmDestinations.pages.size)
         assertFalse(FarmDestinations.pages.any { it in setOf("bazaar", "dealers") })
         assertTrue(FarmDestinations.pages.containsAll(listOf("home","scanner","services","report","reports","profile")))
     }

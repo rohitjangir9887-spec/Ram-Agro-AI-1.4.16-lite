@@ -109,6 +109,8 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
     var farmAskCalendarSummary by remember { mutableStateOf<String?>(null) }
     var farmAskGrainSummary by remember { mutableStateOf<String?>(null) }
     var addFarmRequested by remember { mutableStateOf(false) }
+    var mapFocusRequested by rememberSaveable { mutableStateOf(initialRoute == "map") }
+    var farmStartOnDiary by rememberSaveable { mutableStateOf(initialRoute == "diary") }
     val askWithQuestion: ((String) -> Unit)? = if (hostAskAvailable) ({ question -> farmAskQuestion = question; farmAskCalendarSummary = null; farmAskGrainSummary = null; showFarmAsk = true }) else null
     val askCallback: (() -> Unit)? = askWithQuestion?.let { ask -> { ask("") } }
 
@@ -117,17 +119,20 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
         restore = { mutableStateListOf<String>().apply { addAll(FarmDestinations.restore(it)) } }
     )) { mutableStateListOf<String>().apply { addAll(FarmDestinations.restore(listOf(initialRoute))) } }
     val currentRoute = backStack.lastOrNull() ?: "home"
-    var directHostEntry by rememberSaveable { mutableStateOf(initialRoute in FarmDestinations.pages && initialRoute != "home") }
+    var directHostEntry by rememberSaveable { mutableStateOf(FarmDestinations.canonical(initialRoute) in FarmDestinations.pages && initialRoute != "home") }
 
     fun navigateFarmRoute(route: String) {
-        if (route !in FarmDestinations.pages) return
-        if (route == "home") {
+        val target = FarmDestinations.canonical(route)
+        if (target !in FarmDestinations.pages) return
+        if (route == "map") mapFocusRequested = true
+        if (target == "farms" && currentRoute != "farms") farmStartOnDiary = route == "diary"
+        if (target == "home") {
             // A deliberate tap of the native Farm Home starts its own navigation path.
             directHostEntry = false
             backStack.clear()
             backStack.add("home")
-        } else if (currentRoute != route) {
-            backStack.add(route)
+        } else if (currentRoute != target) {
+            backStack.add(target)
         }
     }
 
@@ -542,35 +547,19 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
                             onChooseTown = { navigateFarmRoute("weather") }
                         )
 
-                        "farms", "diary" -> MyFarmsScreen(
+                        "farms" -> MyFarmsScreen(
                             vm = vm,
                             lang = lang,
                             onBack = { goBack() },
-                            startOnDiary = currentRoute == "diary",
+                            startOnDiary = farmStartOnDiary,
+                            startOnMap = mapFocusRequested,
+                            startMapMeasurement = vm.mapStartMeasure,
+                            onMapFocusConsumed = { mapFocusRequested = false; vm.mapStartMeasure = false },
+                            onRequestMapGps = { requestGps() },
                             startWithAddFarm = addFarmRequested,
                             onInitialAddFormConsumed = { addFarmRequested = false },
-                            onOpenMapMeasure = {
-                                vm.mapStartMeasure = true
-                                navigate("map")
-                            },
                             onOpenCalculatorWithArea = { area ->
                                 vm.calcInitialArea = area
-                                navigate("calculator")
-                            }
-                        )
-
-                        "map" -> LiveMapScreen(
-                            vm = vm,
-                            lang = lang,
-                            startMeasure = vm.mapStartMeasure,
-                            onBack = {
-                                vm.mapStartMeasure = false
-                                goBack()
-                            },
-                            onRequestGps = { requestGps() },
-                            onUseAreaInCalc = { area ->
-                                vm.calcInitialArea = area
-                                vm.mapStartMeasure = false
                                 navigate("calculator")
                             }
                         )

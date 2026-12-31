@@ -38,9 +38,12 @@ fun MyFarmsScreen(
     vm: MainViewModel,
     lang: String,
     onBack: () -> Unit,
-    onOpenMapMeasure: () -> Unit,
+    onRequestMapGps: () -> Unit,
     onOpenCalculatorWithArea: (Double) -> Unit,
     startOnDiary: Boolean = false,
+    startOnMap: Boolean = false,
+    startMapMeasurement: Boolean = false,
+    onMapFocusConsumed: () -> Unit = {},
     startWithAddFarm: Boolean = false,
     onInitialAddFormConsumed: () -> Unit = {}
 ) {
@@ -65,6 +68,11 @@ fun MyFarmsScreen(
     val chosenDiaryFarm = farms.firstOrNull { it.id == diaryFarmId }
     val diaryTargetReady = diaryFarmId == 0L || chosenDiaryFarm != null || (diaryFarmId == null && farms.isEmpty())
     var activityMenuOpen by remember { mutableStateOf(false) }
+    var editCropTarget by remember { mutableStateOf<FarmEntity?>(null) }
+    var editedCrop by remember { mutableStateOf("") }
+    var editedSowing by remember { mutableStateOf("") }
+    var savingCrop by remember { mutableStateOf(false) }
+    var cropSaveFailed by remember { mutableStateOf(false) }
     var deleteConfirmFarm by remember { mutableStateOf<FarmEntity?>(null) }
     var deleteConfirmDiary by remember { mutableStateOf<DiaryEntity?>(null) }
 
@@ -73,12 +81,22 @@ fun MyFarmsScreen(
     // Both sections remain mounted in one list; direct diary entry orders diary first.
     val farmStart = if (startOnDiary) 1 + 2 + maxOf(diary.size, 1) else 1
     val diaryStart = if (startOnDiary) 1 else 1 + 3 + maxOf(farms.size, 1)
+    val mapStart = 1 + 3 + maxOf(farms.size, 1) + 2 + maxOf(diary.size, 1)
+    val mapSession = remember { FieldMapSession(vm.coords.value) }
     fun jumpTo(index: Int) { scope.launch { listState.animateScrollToItem(index) } }
+    fun openMapMeasure() { mapSession.measureRequested = true; jumpTo(mapStart) }
+    LaunchedEffect(startOnMap) {
+        if (startOnMap) {
+            if (startMapMeasurement) mapSession.measureRequested = true
+            listState.scrollToItem(mapStart)
+            onMapFocusConsumed()
+        }
+    }
     var savingFarm by remember { mutableStateOf(false) }
     var savingDiary by remember { mutableStateOf(false) }
     var farmSaveFailed by remember { mutableStateOf(false) }
     var diarySaveFailed by remember { mutableStateOf(false) }
-    val saving = savingFarm || savingDiary
+    val saving = savingFarm || savingDiary || savingCrop
     fun waitForSave() = vm.showToast(if (en) "Wait for the save to finish." else "सेव पूरा होने दें।")
     BackHandler(enabled = saving) { waitForSave() }
 
@@ -93,7 +111,7 @@ fun MyFarmsScreen(
 
     val farmsSection: LazyListScope.() -> Unit = {
         item(key = "farms_heading") {
-            Text(if (en) "My farms" else "मेरे खेत", style = MaterialTheme.typography.titleLarge, color = c.text,
+            Text(if (en) "My Farms & Crops" else "मेरे खेत और फसलें", style = MaterialTheme.typography.titleLarge, color = c.text,
                 modifier = Modifier.testTag("farms_section_heading"))
         }
         item {
@@ -219,7 +237,7 @@ fun MyFarmsScreen(
                             text = if (en) "GPS Measure" else "GPS माप",
                             icon = Icons.Default.Map,
                             variant = ButtonVariant.SOFT,
-                            onClick = onOpenMapMeasure,
+                            onClick = { openMapMeasure() },
                             enabled = !saving,
                             modifier = Modifier.weight(1f)
                         )
@@ -241,7 +259,7 @@ fun MyFarmsScreen(
                         icon = Icons.Default.SatelliteAlt,
                         variant = ButtonVariant.SOFT,
                         compact = true,
-                        onClick = onOpenMapMeasure,
+                        onClick = { openMapMeasure() },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -255,7 +273,7 @@ fun MyFarmsScreen(
                     desc = if (en) "Add a farm plot manually or measure its boundary on the GPS map." else "अपना खेत जोड़ें या GPS नक्शे से सीमा नापें।",
                     icon = Icons.Default.Grass,
                     actionLabel = if (en) "Measure with GPS" else "GPS से नापें",
-                    onAction = onOpenMapMeasure
+                    onAction = { openMapMeasure() }
                 )
             }
         } else {
@@ -264,6 +282,9 @@ fun MyFarmsScreen(
                     farm = farm,
                     en = en,
                     onCalc = { onOpenCalculatorWithArea(farm.areaSqm / 4046.8564) },
+                    onEditCrop = {
+                        editCropTarget = farm; editedCrop = farm.crop; editedSowing = farm.sowingDate; cropSaveFailed = false
+                    },
                     onDelete = { deleteConfirmFarm = farm }
                 )
             }
@@ -436,7 +457,7 @@ fun MyFarmsScreen(
     ) {
         Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             AppHeader(
-                title = if (en) "My Farms & Diary" else "मेरे खेत व डायरी",
+                title = if (en) "My Farms & Crops" else "मेरे खेत और फसलें",
                 onBack = { if (saving) waitForSave() else onBack() },
                 right = {
                     IconButton(
@@ -469,12 +490,52 @@ fun MyFarmsScreen(
                         Text(if (en) "My Farms (${farms.size})" else "मेरे खेत (${farms.size})")
                     }
                     OutlinedButton(onClick = { jumpTo(diaryStart) }, enabled = !saving, modifier = Modifier.weight(1f)) {
-                        Text(if (en) "Farm Diary (${diary.size})" else "खेत डायरी (${diary.size})")
+                        Text(if (en) "Diary (${diary.size})" else "डायरी (${diary.size})")
+                    }
+                    OutlinedButton(onClick = { jumpTo(mapStart) }, enabled = !saving, modifier = Modifier.weight(1f).testTag("farm_inline_map_jump")) {
+                        Text(if (en) "Map" else "नक्शा")
                     }
                 }
             }
             if (startOnDiary) { diarySection(); farmsSection() } else { farmsSection(); diarySection() }
+            item(key = "farm_inline_map") {
+                Box(Modifier.fillMaxWidth().testTag("farm_inline_map_section")) {
+                    FieldMapSection(vm = vm, lang = lang, session = mapSession,
+                        onRequestGps = onRequestMapGps, onUseAreaInCalc = onOpenCalculatorWithArea)
+                }
+            }
         }
+    }
+
+    editCropTarget?.let { target ->
+        val valid = editedCrop.trim().isNotBlank() && editedCrop.trim().length <= 100 &&
+            (editedSowing.isBlank() || runCatching { java.time.LocalDate.parse(editedSowing.trim()) }.isSuccess)
+        AlertDialog(
+            onDismissRequest = { if (!savingCrop) editCropTarget = null },
+            title = { Text(if (en) "Edit crop and sowing date" else "फसल और बुवाई तिथि बदलें") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(target.name)
+                    OutlinedTextField(editedCrop, { editedCrop = it }, enabled = !savingCrop, singleLine = true,
+                        label = { Text(if (en) "Crop" else "फसल") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(editedSowing, { editedSowing = it }, enabled = !savingCrop, singleLine = true,
+                        label = { Text(if (en) "Sowing date (YYYY-MM-DD)" else "बुवाई तिथि (YYYY-MM-DD)") }, modifier = Modifier.fillMaxWidth())
+                    if (cropSaveFailed) Text(if (en) "Not saved. Try again." else "सेव नहीं हुआ। फिर कोशिश करें।", color = c.error)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = valid && !savingCrop, onClick = {
+                    savingCrop = true; cropSaveFailed = false
+                    scope.launch {
+                        try {
+                            if (vm.updateFarmCrop(target.id, editedCrop, editedSowing)) editCropTarget = null
+                            else cropSaveFailed = true
+                        } finally { savingCrop = false }
+                    }
+                }) { Text(if (en) "Save" else "सेव करें") }
+            },
+            dismissButton = { TextButton(enabled = !savingCrop, onClick = { editCropTarget = null }) { Text(if (en) "Cancel" else "रद्द करें") } }
+        )
     }
 
     deleteConfirmFarm?.let { target ->
@@ -511,6 +572,7 @@ private fun FarmCard(
     farm: FarmEntity,
     en: Boolean,
     onCalc: () -> Unit,
+    onEditCrop: () -> Unit,
     onDelete: () -> Unit
 ) {
     val c = AgroTheme.colors
@@ -558,6 +620,9 @@ private fun FarmCard(
                         )
                     }
                 }
+            }
+            IconButton(onClick = onEditCrop) {
+                Icon(Icons.Default.Edit, contentDescription = if (en) "Edit crop" else "फसल बदलें", tint = c.primary)
             }
             IconButton(onClick = onDelete) {
                 Icon(Icons.Default.DeleteOutline, contentDescription = if (en) "Delete" else "हटाएँ", tint = c.textMuted)

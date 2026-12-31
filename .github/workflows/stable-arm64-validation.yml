@@ -221,7 +221,7 @@ jobs:
               raise SystemExit("ARM64 APK exceeds the requested 110 MB maximum")
           tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0"
           badging = subprocess.check_output([str(tools / "aapt"), "dump", "badging", str(apk)], text=True)
-          if not re.search(r"package: name='lastchat\.rikkafork\.cocolal' versionCode='50' versionName='1\.4\.16-lite'", badging):
+          if not re.search(r"package: name='lastchat\.rikkafork\.cocolal' versionCode='52' versionName='1\.4\.16-lite'", badging):
               raise SystemExit("Unexpected package, APK version or variant")
           if "application-label:'Ram Agro AI'" not in badging:
               raise SystemExit("Unexpected stable launcher application label")
@@ -239,7 +239,7 @@ jobs:
                   raise SystemExit("Expected ARM64-only native libraries")
           signer = subprocess.check_output([str(tools / "apksigner"), "verify", "--print-certs", str(apk)], text=True)
           provenance = {"commit": os.environ["GITHUB_SHA"], "apk": apk.name, "bytes": size,
-                        "sha256": digest.hexdigest(), "version": "1.4.16-lite", "version_code": 50,
+                        "sha256": digest.hexdigest(), "version": "1.4.16-lite", "version_code": 52,
                         "app_label": "Ram Agro AI",
                         "native_libs": libs}
           Path("apk-provenance/manifest.json").write_text(json.dumps(provenance, indent=2) + "\n")
