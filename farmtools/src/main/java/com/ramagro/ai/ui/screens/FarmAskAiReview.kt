@@ -43,7 +43,7 @@ internal fun FarmAskAiReview(lang: String, weather: String?, observation: String
                     FarmAskOption(t("हाल का सहेजा अवलोकन", "Recent saved observation"), observation != null, useReport, { useReport = it })
                     FarmAskOption(t("खेतों का कुल क्षेत्रफलों वाला सारांश", "Aggregate saved farm areas"), farms != null, useFarms, { useFarms = it })
                     FarmAskOption(t("डायरी का केवल कुल रिकॉर्ड और फ़सल सारांश", "Aggregate diary count and crops only"), diary != null, useDiary, { useDiary = it })
-                    if (pageSummary != null) FarmAskOption(t("इस पेज का चुना सहेजा सारांश", "This page's selected saved summary"), true, usePage, { usePage = it })
+                    if (pageSummary != null) FarmAskOption(t("इस पेज का चुना सारांश", "This page's selected summary"), true, usePage, { usePage = it })
                     if (regionSummary != null) FarmAskOption(t("फसल सलाह के लिए चुना सार्वजनिक नगर", "Selected public town for crop advice"), true, useRegion, { useRegion = it })
                     Text(t("फ़ोटो, निजी GPS, खेत का नाम, सीमा, API key व पूरी डायरी नहीं जोड़ी जाती।", "Photos, exact GPS, farm names, boundaries, API keys and full diaries are never attached."), style = MaterialTheme.typography.bodySmall)
                 } else {

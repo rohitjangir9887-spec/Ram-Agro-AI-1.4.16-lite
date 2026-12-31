@@ -24,4 +24,17 @@ class FarmPublicReferenceTest {
         assertTrue(text.contains("https://www.gbif.org/species/2767031"))
         assertTrue(text.contains("does not confirm"))
     }
+
+    @Test fun publicPhotoRequiresExactNameOfficialUrlsLicenseAndAuthor() {
+        val sample = """{"query":{"pages":{"1":{"title":"File:Agave americana flower.jpg","imageinfo":[{"mime":"image/jpeg","thumburl":"https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Agave.jpg/640px-Agave.jpg?utm_source=test","descriptionurl":"https://commons.wikimedia.org/wiki/File:Agave.jpg","extmetadata":{"LicenseShortName":{"value":"CC BY-SA 4.0"},"Artist":{"value":"<a>Example Author</a>"}}}]}}}}"""
+        val photo = checkNotNull(FarmPublicReference.exactCommonsPhoto("Agave americana", sample))
+        assertEquals("Example Author", photo.author)
+        assertFalse(photo.thumbnail.contains("utm_source"))
+        assertNull(FarmPublicReference.exactCommonsPhoto("Aloe vera", sample))
+        assertNull(FarmPublicReference.exactCommonsPhoto("Agave americana", sample.replace("upload.wikimedia.org", "example.com")))
+        assertNull(FarmPublicReference.exactCommonsPhoto("Agave americana", sample.replace("CC BY-SA 4.0", "unknown")))
+        assertNull(FarmPublicReference.exactCommonsPhoto("Agave americana", sample.replace("<a>Example Author</a>", "")))
+        assertFalse(checkNotNull(FarmPublicReference.render("Agave americana", null, false, photo)).contains("![" ))
+        assertTrue(checkNotNull(FarmPublicReference.render("Agave americana", "123", false, photo)).contains("![Agave americana]("))
+    }
 }

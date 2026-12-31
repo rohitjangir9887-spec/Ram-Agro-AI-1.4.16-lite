@@ -60,6 +60,20 @@ class OnboardingVM(
         }
     }
 
+    /** Local display setting used by the existing chat drawer; no signup or provider call. */
+    fun saveOnboardingDisplayName(input: String, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            try {
+                settingsStore.update { it.withOnboardingDisplayName(input) }
+                onDone(true)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                onDone(false)
+            }
+        }
+    }
+
     /** Local persistence only. NVIDIA validates and discovers available models at actual use. */
     fun saveNvidiaKeyDirect(input: String, onDone: (Boolean) -> Unit) {
         viewModelScope.launch {
@@ -196,4 +210,12 @@ internal fun Settings.withOnboardingNvidiaKey(key: String): Settings {
         titleModelId = automatic.id,
         assistants = assistants.map { if (it.id == assistantId) it.copy(chatModelId = automatic.id) else it },
     )
+}
+
+/** The optional setup step never replaces any unrelated setting or erases a name on blank/skip. */
+internal const val ONBOARDING_NAME_MAX_LENGTH = 64
+internal fun Settings.withOnboardingDisplayName(input: String): Settings {
+    val name = input.filterNot { it.isISOControl() }.trim().take(ONBOARDING_NAME_MAX_LENGTH)
+    if (name.isBlank()) return this
+    return copy(displaySetting = displaySetting.copy(userNickname = name))
 }

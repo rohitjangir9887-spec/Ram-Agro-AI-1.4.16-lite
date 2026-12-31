@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.ramagro.ai.FarmEntry
 import me.rerere.rikkahub.R
@@ -60,7 +62,6 @@ class FarmerHomeActionAuditTest {
             R.string.fh_irrigation to FarmEntry.RainIrrigation,
             R.string.fh_fertilizer to FarmEntry.Fertilizer,
             R.string.fh_seed to FarmEntry.SeedWater,
-            R.string.fh_pest to FarmEntry.PestObservation,
             R.string.fh_diary to FarmEntry.FarmDiary,
             R.string.fh_schemes to FarmEntry.GovtSchemes,
             R.string.fh_records to FarmEntry.SavedRecords,
@@ -80,12 +81,48 @@ class FarmerHomeActionAuditTest {
 
     @Test fun unsetWeatherOffersSeparateLocationConsentAndManualEntry() {
         ui.onNodeWithTag("home_weather_hero").assertExists()
+        ui.onNodeWithTag("home_weather_refresh").assertIsNotEnabled()
         ui.onNodeWithTag("home_weather_use_location").performScrollTo().assertHasClickAction()
         ui.onNodeWithTag("home_weather_manual_location").performScrollTo().assertHasClickAction().performClick()
         ui.runOnIdle {
             assertEquals(1, weatherOpened)
             assertTrue(opened.isEmpty())
             assertNull(draft)
+        }
+    }
+    @Test fun farmToolPairsMatchSizeAndAllLabelsFitOnSmallPhone() {
+        val tiles = listOf(
+            R.string.fh_map to R.string.fh_map_sub,
+            R.string.fh_calendar to R.string.fh_calendar_sub,
+            R.string.fh_irrigation to R.string.fh_irrigation_sub,
+            R.string.fh_fertilizer to R.string.fh_fertilizer_sub,
+            R.string.fh_seed to R.string.fh_seed_sub,
+            R.string.fh_diary to R.string.fh_diary_sub,
+            R.string.fh_schemes to R.string.fh_schemes_sub,
+            R.string.fh_advice to R.string.fh_advice_sub,
+            R.string.fh_records to R.string.fh_records_sub,
+        )
+        tiles.chunked(2).forEach { pair ->
+            val a = ui.onNodeWithTag("farm_home_tile_${pair[0].first}")
+            a.performScrollTo().assertHasClickAction()
+            if (pair.size == 2) {
+                val b = ui.onNodeWithTag("farm_home_tile_${pair[1].first}")
+                b.assertHasClickAction()
+                val left = a.getUnclippedBoundsInRoot()
+                val right = b.getUnclippedBoundsInRoot()
+                assertEquals(left.width.value, right.width.value, 0.5f)
+                assertEquals(left.height.value, right.height.value, 0.5f)
+                assertEquals(left.top.value, right.top.value, 0.5f)
+            }
+            pair.forEach { (title, subtitle) ->
+                listOf(title, subtitle).forEach { label ->
+                    val results = mutableListOf<TextLayoutResult>()
+                    ui.onNodeWithText(ui.activity.getString(label), useUnmergedTree = true)
+                        .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+                    assertTrue("$label has no text layout", results.isNotEmpty())
+                    assertTrue("$label must wrap without clipping", results.none { it.hasVisualOverflow })
+                }
+            }
         }
     }
 }

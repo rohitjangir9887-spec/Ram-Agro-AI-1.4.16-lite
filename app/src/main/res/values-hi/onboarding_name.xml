@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wizard_name_title">हम आपको किस नाम से बुलाएँ?</string>
+    <string name="wizard_name_label">आपका नाम (वैकल्पिक)</string>
+    <string name="wizard_name_privacy">अपने स्थानीय प्रोफ़ाइल और चैट मेनू के लिए कोई नाम या उपनाम चुनें। इस चरण में कोई खाता नहीं बनता और नेटवर्क अनुरोध नहीं होता। आप इसे छोड़ सकते हैं या बाद में नाम बदल सकते हैं।</string>
+    <string name="wizard_name_save_error">नाम सहेजा नहीं गया। फिर कोशिश करें या छोड़ें।</string>
+</resources>

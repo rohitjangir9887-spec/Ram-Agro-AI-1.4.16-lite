@@ -124,4 +124,5 @@
     <string name="wx_rename_hint">यह नाम केवल फ़ोन पर बदलेगा; मौसम का इलाका नहीं बदलेगा।</string>
     <string name="wx_village_label">गाँव या इलाके का नाम</string>
     <string name="wx_save_area">नाम सेव करें</string>
+    <string name="wx_farm_weather_details">कृषि मौसम विवरण</string>
 </resources>

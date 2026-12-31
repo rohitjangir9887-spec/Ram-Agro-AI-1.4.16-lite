@@ -14,6 +14,19 @@ internal fun savedSowingDate(raw: String): LocalDate? =
 internal fun cropAge(sown: LocalDate, today: LocalDate): Long? =
     ChronoUnit.DAYS.between(sown, today).takeIf { it >= 0 }
 
+/** This bar represents elapsed days, never a maturity estimate or harvest progress percentage. */
+internal data class CropAgeSample(val crop: String, val sowing: LocalDate, val ageDays: Long)
+
+internal fun cropAgeSamples(records: List<Pair<String, String>>, today: LocalDate, limit: Int = 6): List<CropAgeSample> =
+    records.mapNotNull { (crop, rawDate) ->
+        val sowing = savedSowingDate(rawDate) ?: return@mapNotNull null
+        val age = cropAge(sowing, today) ?: return@mapNotNull null
+        CropAgeSample(crop.trim().take(80), sowing, age)
+    }.sortedByDescending { it.ageDays }.take(limit.coerceIn(1, 12))
+
+internal fun cropAgeFraction(ageDays: Long, maxDays: Long): Float =
+    if (ageDays <= 0 || maxDays <= 0) 0f else (ageDays.toDouble() / maxDays.toDouble()).coerceIn(0.0, 1.0).toFloat()
+
 /** Monday-first calendar: empty leading/trailing cells are deliberately not dates. */
 internal fun monthGrid(month: YearMonth): List<LocalDate?> {
     val offset = month.atDay(1).dayOfWeek.value - 1

@@ -1,7 +1,6 @@
 package com.ramagro.ai
 
 import com.ramagro.ai.data.model.GeoPoint
-import com.ramagro.ai.data.model.PestReportCategory
 import com.ramagro.ai.data.model.WeatherData
 import com.ramagro.ai.data.model.WeatherLoadStatus
 import com.ramagro.ai.util.GeoMath
@@ -146,22 +145,4 @@ class AgriCoreLogicTest {
         assertTrue("Expected fuzz offset <= 1.2 km, got $dist", dist!! <= 1.2)
     }
 
-    @Test
-    fun computeWeatherPestRisks_tagsAsWeatherRiskOnly() {
-        val coolHumid = WeatherData(
-            status = WeatherLoadStatus.READY,
-            temp = 17,
-            humidity = 78,
-            rainMm = 0.0,
-            source = "Open-Meteo",
-            updatedAtIst = "25 Dec, 10:00 AM IST"
-        )
-        val risks = GeoMath.computeWeatherPestRisks(coolHumid, "Jaipur", "2026-12-25")
-        assertTrue(risks.isNotEmpty())
-        assertTrue(risks.all { it.category == PestReportCategory.WEATHER_RISK })
-        assertTrue(risks.all { it.isDistrictLevelOnly })
-
-        val dryHot = WeatherData(status = WeatherLoadStatus.READY, temp = 38, humidity = 22)
-        assertTrue(GeoMath.computeWeatherPestRisks(dryHot, "Jodhpur", "2026-12-25").isEmpty())
-    }
 }

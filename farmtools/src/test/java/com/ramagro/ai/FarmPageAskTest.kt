@@ -2,6 +2,7 @@ package com.ramagro.ai
 
 import com.ramagro.ai.data.local.CalculationEntity
 import com.ramagro.ai.data.local.GrainLogEntity
+import com.ramagro.ai.util.GrainNumbers
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -15,6 +16,7 @@ class FarmPageAskTest {
         }
         assertNull(FarmPageAsk.question("private://gps/secret", true))
         assertFalse("scanner" in FarmPageAsk.footerRoutes)
+        assertFalse("graincalc" in FarmPageAsk.footerRoutes)
         assertTrue(FarmPageAsk.footerRoutes.all { it in FarmDestinations.pages })
     }
 
@@ -44,6 +46,22 @@ class FarmPageAskTest {
         assertFalse(FarmAskDraftContract.containsReviewedLocalSummary("Explain the text Local farm summary:"))
         assertFalse(FarmAskDraftContract.containsReviewedLocalSummary("Farm question: " + "x".repeat(4000)))
     }
+    @Test fun boundedCropCalendarContextHasRecordedDatesAndActualAgeWithoutPrivateLabels() {
+        val today = java.time.LocalDate.of(2026, 12, 31)
+        val summary = requireNotNull(FarmAskDraft.calendarRecordsSummary(listOf(
+            "गेहूँ" to java.time.LocalDate.of(2026, 12, 1),
+            "PRIVATE LABEL" to java.time.LocalDate.of(2027, 1, 2)
+        ), today))
+        assertTrue(summary.contains("30 days since sowing"))
+        assertTrue(summary.contains("future planned sowing"))
+        assertTrue(summary.contains("गेहूँ"))
+        assertFalse(summary.contains("PRIVATE LABEL"))
+        assertNull(FarmAskDraft.calendarRecordsSummary(emptyList(), today))
+        val explicit = requireNotNull(FarmAskDraft.build("Plan my crops", null, null, null, page = summary))
+        assertTrue(FarmAskDraftContract.containsReviewedLocalSummary(explicit))
+        assertFalse(FarmAskDraft.build("Plan my crops", null, null, null)!!.contains("Local crop calendar summary"))
+    }
+
     @Test fun calendarAndRegionSummariesOnlyAppearWhenExplicitlySelected() {
         val date = java.time.LocalDate.of(2026, 12, 3)
         assertNull(FarmAskDraft.calendarSummary(null, listOf("गेहूँ")))
@@ -59,4 +77,26 @@ class FarmPageAskTest {
         assertTrue(FarmAskDraftContract.containsReviewedLocalSummary(FarmAskDraft.build("Question",null,null,null,region=region)!!))
         assertFalse(FarmAskDraftContract.containsReviewedLocalSummary("Explain Selected public town for crop advice"))
     }
+    @Test fun currentGrainSummaryUsesOnlyValidatedCurrentInputsAndMustBeSelected() {
+        val unit = 2529.285
+        val seed = GrainNumbers.seed(2.0, 40.0, 25.0, 85.0, unit)
+        val water = GrainNumbers.water(2.0, 12.0, unit)
+        val area = GrainNumbers.area(2.0, unit)
+        val summary = requireNotNull(FarmAskDraft.currentGrainSummary("PRIVATE-FARM", seed, water, area, 6.7, unit))
+        assertFalse(summary.contains("PRIVATE-FARM"))
+        assertTrue(summary.contains("Current on-device grain calculator, NOT a recommendation:"))
+        assertTrue(summary.contains("chosen rate 40.00 kg/acre"))
+        assertTrue(summary.contains("calculated 60702.84 L"))
+        assertTrue(summary.contains("entered laboratory pH 6.70"))
+        assertFalse(FarmAskDraft.build("Question", null, null, null)!!.contains("Current on-device grain calculator"))
+        val reviewed = requireNotNull(FarmAskDraft.build("Question", null, null, null, page = summary))
+        assertTrue(FarmAskDraftContract.containsReviewedLocalSummary(reviewed))
+        // Caller outputs cannot spoof calculated values.
+        val forged = seed.copy(kg = 99999.0, seeds = 99999)
+        assertEquals(summary, FarmAskDraft.currentGrainSummary("PRIVATE-FARM", forged, water, area, 6.7, unit))
+        assertNull(FarmAskDraft.currentGrainSummary("गेहूँ", GrainNumbers.seed(null, null, null, null, unit),
+            GrainNumbers.water(null, null, unit), GrainNumbers.area(null, unit), Double.NaN, unit))
+        assertNull(FarmAskDraft.currentGrainSummary("गेहूँ", seed, water, area, 6.7, Double.NaN))
+    }
+
 }

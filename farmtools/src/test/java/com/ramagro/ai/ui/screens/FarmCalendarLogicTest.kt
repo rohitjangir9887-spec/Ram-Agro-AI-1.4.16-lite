@@ -16,6 +16,22 @@ class FarmCalendarLogicTest {
         assertEquals(25L, cropAge(today.minusDays(25), today))
         assertNull(cropAge(today.plusDays(1), today))
     }
+    @Test fun cropAgeGraphUsesOnlyActualPastOrCurrentSavedSowingDates() {
+        val today = LocalDate.of(2026, 12, 30)
+        val samples = cropAgeSamples(listOf(
+            "wheat" to "2026-12-05", "future" to "2027-01-02",
+            "broken" to "2026-11-31", "mustard" to "30/12/2026",
+            "other" to ""
+        ), today)
+        assertEquals(listOf("wheat", "mustard"), samples.map { it.crop })
+        assertEquals(listOf(25L, 0L), samples.map { it.ageDays })
+        assertEquals(1f, cropAgeFraction(25L, 25L), 0f)
+        assertEquals(.5f, cropAgeFraction(10L, 20L), 0f)
+        assertEquals(0f, cropAgeFraction(0L, 25L), 0f)
+        assertEquals(0f, cropAgeFraction(0L, 0L), 0f)
+        assertEquals(1, cropAgeSamples(listOf("x" to "2026-12-01", "y" to "2026-12-02"), today, limit = 1).size)
+    }
+
     @Test fun monthGridOnlyContainsRealDatesAndMondayFirst() {
         val feb = monthGrid(java.time.YearMonth.of(2024, 2))
         assertEquals(0, feb.size % 7)

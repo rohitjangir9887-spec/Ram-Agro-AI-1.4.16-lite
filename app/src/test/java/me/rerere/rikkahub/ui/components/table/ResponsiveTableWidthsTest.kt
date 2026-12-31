@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.components.table
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,5 +28,12 @@ class ResponsiveTableWidthsTest {
     @Test fun unboundedOuterLayoutAndSingleColumnAreSafe() {
         assertEquals(200, responsiveTableColumnCap(Int.MAX_VALUE, 2, 80, 200))
         assertEquals(160, responsiveTableColumnCap(160, 1, 80, 200))
+    }
+    @Test fun mobileAndLargeTextTablesStackWithoutHidingColumns() {
+        assertTrue(shouldStackTable(280f, 4, 1f))
+        assertTrue(shouldStackTable(180f, 2, 1f))
+        assertTrue(shouldStackTable(300f, 2, 1.6f))
+        assertFalse(shouldStackTable(280f, 2, 1f))
+        assertFalse(shouldStackTable(720f, 4, 1f))
     }
 }

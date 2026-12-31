@@ -3,7 +3,6 @@ package me.rerere.rikkahub.ui.pages.chat
 import me.rerere.rikkahub.data.datastore.withGlobalNvidiaPower
 import me.rerere.rikkahub.ui.context.LocalChatAnimationsEnabled
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
@@ -129,7 +128,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.HistoryToggleOff
 
@@ -1336,7 +1334,6 @@ private fun ChatPageContent(
     val isTemporaryChat = activePersistenceMode == ChatPersistenceMode.TEMPORARY
 
     // State for user message regeneration confirmation dialog
-    var showTaskScheduler by rememberSaveable(conversation.id) { mutableStateOf(false) }
     var showAiPower by rememberSaveable(conversation.id) { mutableStateOf(false) }
     var showUserRegenerateConfirmDialog by rememberSaveable { mutableStateOf(false) }
     var pendingUserRegenerateMessage by rememberSaveable { mutableStateOf<me.rerere.ai.ui.UIMessage?>(null) }
@@ -1543,13 +1540,6 @@ private fun ChatPageContent(
 
     LaunchedEffect(conversation.id, initialSearchQuery) {
         chatSearchQuery = initialSearchQuery.orEmpty()
-    }
-
-    fun startChatShareSelection() {
-        showToolbarOverflowMenu = false
-        previewMode = false
-        selectedChatShareItems = conversation.messageNodes.map { it.id }.toSet()
-        isChatShareSelecting = true
     }
 
     fun cancelChatShareSelection() {
@@ -2258,21 +2248,6 @@ private fun ChatPageContent(
                 )
             }
 
-            if (showTaskScheduler && activePersistenceMode == ChatPersistenceMode.NORMAL) {
-                ScheduledTasksSheet(
-                    conversationId = conversation.id.toString(),
-                    modelId = currentChatModel?.id?.toString(), modelName = currentChatModel?.let { it.displayName.ifBlank { it.modelId } },
-                    needsNetwork = currentChatModel?.findProvider(setting.providers) !is me.rerere.ai.provider.ProviderSetting.LiteRtLocal,
-                    canPrepare = inputState.isEmpty() && !inputState.isEditing(),
-                    onPrepare = { task ->
-                        // Prepare a draft only; the user decides when to send and grant screen access.
-                        inputState.setMessageTextAndFocus(task, scope)
-                        showTaskScheduler = false
-                    },
-                    onDismiss = { showTaskScheduler = false },
-                )
-            }
-
             contextMeterUsage?.let { usage ->
                 ContextUsageMenu(
                     visible = showContextUsagePopup,
@@ -2332,14 +2307,8 @@ private fun ChatPageContent(
                     placement = toolbarPlacement,
                     menuScale = menuScale,
                     previewMode = previewMode,
-                    hasConversationContent = conversation.messageNodes.isNotEmpty(),
                     chatListState = chatListState,
                     onDismissRequest = { showToolbarOverflowMenu = false },
-                    onScheduleClick = if (featureAccess.scheduleBlock == null) ({
-                        showToolbarOverflowMenu = false
-                        showTaskScheduler = true
-                    }) else null,
-                    scheduleHint = featureAccess.scheduleBlock?.let { stringResource(it.hintRes) },
                     onAiPowerClick = {
                         showToolbarOverflowMenu = false
                         showAiPower = true
@@ -2348,7 +2317,6 @@ private fun ChatPageContent(
                         showToolbarOverflowMenu = false
                         previewMode = !previewMode
                     },
-                    onShareClick = { startChatShareSelection() },
                     canStartVoice = featureAccess.voiceBlock == null,
                     voiceHint = featureAccess.voiceBlock?.let { stringResource(it.hintRes) },
                     onVoiceClick = {
@@ -2628,14 +2596,10 @@ private fun ChatToolbarOverflowMenu(
     placement: ChatToolbarPlacement,
     menuScale: Float,
     previewMode: Boolean,
-    hasConversationContent: Boolean,
     chatListState: LazyListState,
     onDismissRequest: () -> Unit,
-    onScheduleClick: (() -> Unit)?,
-    scheduleHint: String?,
     onAiPowerClick: () -> Unit,
     onSearchClick: () -> Unit,
-    onShareClick: () -> Unit,
     canStartVoice: Boolean,
     voiceHint: String?,
     onVoiceClick: () -> Unit,
@@ -2726,13 +2690,6 @@ private fun ChatToolbarOverflowMenu(
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp)
                 ) {
                     ChatToolbarOverflowMenuItem(
-                        label = stringResource(R.string.task_scheduler_title),
-                        icon = Icons.Rounded.Schedule,
-                        enabled = onScheduleClick != null,
-                        subtitle = scheduleHint,
-                        onClick = { onScheduleClick?.invoke() },
-                    )
-                    ChatToolbarOverflowMenuItem(
                         label = stringResource(R.string.ai_power_title),
                         icon = Icons.Rounded.Lightbulb,
                         onClick = onAiPowerClick,
@@ -2741,12 +2698,6 @@ private fun ChatToolbarOverflowMenu(
                         label = stringResource(R.string.search_ability_search),
                         icon = if (previewMode) Icons.Rounded.Close else Icons.Rounded.Search,
                         onClick = onSearchClick
-                    )
-                    ChatToolbarOverflowMenuItem(
-                        label = stringResource(R.string.share),
-                        icon = Icons.Rounded.Share,
-                        enabled = hasConversationContent,
-                        onClick = onShareClick
                     )
                 }
             }

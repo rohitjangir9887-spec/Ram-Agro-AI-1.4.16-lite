@@ -59,7 +59,7 @@ class MarkdownTableResponsiveUiTest {
         rule.onNodeWithTag("markdown_table_scroll_hint", useUnmergedTree = true).assertDoesNotExist()
     }
 
-    @Test fun wideTableShowsHintAndAllowsLastColumnToScrollIntoView() {
+    @Test fun wideTableStacksEveryColumnOnSmallPhone() {
         rule.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalSettings provides Settings()) {
@@ -70,11 +70,9 @@ class MarkdownTableResponsiveUiTest {
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("markdown_table_scroll_hint", useUnmergedTree = true).assertIsDisplayed()
-        val viewport = rule.onNodeWithTag("markdown_table_scroll", useUnmergedTree = true)
-        viewport.performSemanticsAction(SemanticsActions.ScrollBy) { it(10000f, 0f) }
-        rule.waitForIdle()
+        rule.onNodeWithTag("markdown_table_stacked", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("markdown_table_scroll_hint", useUnmergedTree = true).assertDoesNotExist()
         rule.onNode(hasText("अंतिम संदर्भ") and hasAnyAncestor(hasTestTag("markdown_table_body_0_3")),
-            useUnmergedTree = true).assertIsDisplayed()
+            useUnmergedTree = true).assertExists()
     }
 }

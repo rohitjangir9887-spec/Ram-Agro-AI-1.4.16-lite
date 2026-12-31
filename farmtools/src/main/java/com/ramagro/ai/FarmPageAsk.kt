@@ -9,7 +9,6 @@ internal object FarmPageAsk {
         "calendar" to ("Help plan crop activities from my actual sowing date." to "असली बुवाई तिथि से फसल के कामों की योजना बनाइए।"),
         "calculator" to ("Help review a fertilizer calculation using crop, area and soil-test inputs." to "फसल, क्षेत्रफल और मिट्टी जाँच के आधार पर खाद की गणना समझाइए।"),
         "graincalc" to ("Help calculate seed and water needs using my crop, area and chosen rates." to "फसल, क्षेत्रफल और चुनी दर से बीज व पानी की गणना समझाइए।"),
-        "radar" to ("Help identify possible pest problems and what I should observe next." to "कीट की संभावित समस्या और आगे क्या देखना चाहिए, समझाइए।"),
         "scanner" to ("Help me inspect crop symptoms." to "फसल के लक्षण समझने में मदद करें।"),
         "farms" to ("Help organize and plan farming activities." to "खेती के काम व्यवस्थित करने और योजना बनाने में मदद करें।"),
         "diary" to ("Help organize my farm diary and plan next activities." to "खेती की डायरी और आगे के कामों की योजना में मदद करें।"),
@@ -27,6 +26,6 @@ internal object FarmPageAsk {
     )
     // Calendar/scheme have contextual buttons; scanner has separately reviewed vision; home,
     // report, profile, offline guide and directory already have explicit Ask AI controls.
-    val footerRoutes = setOf("weather", "map", "farms", "diary", "calculator", "graincalc", "radar", "reports", "token", "natural", "community", "articles", "notifications")
+    val footerRoutes = setOf("weather", "map", "farms", "diary", "calculator", "reports", "token", "natural", "community", "articles", "notifications")
     fun question(route: String, english: Boolean): String? = topics[route]?.let { if (english) it.first else it.second }
 }

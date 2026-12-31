@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fh_rain_chance_today">वर्षा की संभावना (आज की अधिकतम)</string>
+    <string name="fh_surface_soil">ऊपरी मिट्टी की नमी (0–1 सेमी)</string>
+    <string name="fh_recent_precipitation">हाल की वर्षा</string>
+    <string name="fh_day_phase">स्थानीय दिन/रात</string>
+    <string name="fh_day_phase_day">दिन</string>
+    <string name="fh_day_phase_night">रात</string>
+    <string name="fh_metric_unavailable">उपलब्ध नहीं</string>
+    <string name="fh_weather_estimate_note">Open-Meteo के क्षेत्रीय अनुमान; मिट्टी की नमी खेत के सेंसर का माप नहीं है। सिंचाई या छिड़काव से पहले खेत की जाँच करें।</string>
+</resources>

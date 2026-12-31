@@ -1,0 +1,4 @@
+<resources>
+    <string name="drawer_app_language">App language</string>
+    <string name="drawer_app_language_save_failed">Could not save language</string>
+</resources>

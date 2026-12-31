@@ -1,20 +1,16 @@
 package me.rerere.rikkahub.ui.components.chat
 
 import android.animation.ValueAnimator
-import android.graphics.ImageDecoder
-import android.graphics.drawable.AnimatedImageDrawable
-import android.widget.ImageView
-import android.view.View
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import me.rerere.rikkahub.ui.pages.weather.WeatherUseLocationDialog
 import me.rerere.rikkahub.ui.pages.weather.displayWeatherPlace
 import me.rerere.rikkahub.weather.WeatherOrigin
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.core.os.ConfigurationCompat
 import com.ramagro.ai.FarmEntry
 import java.util.Locale
@@ -56,7 +52,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.data.datastore.NewChatHeaderStyle
@@ -75,6 +72,7 @@ import me.rerere.rikkahub.weather.WeatherSnapshot
 import me.rerere.rikkahub.weather.WeatherPlace
 import android.os.SystemClock
 import me.rerere.rikkahub.weather.homeDaylight
+import me.rerere.rikkahub.weather.homeRainChance
 import java.util.Date
 import kotlin.math.roundToInt
 
@@ -98,11 +96,15 @@ internal fun FarmerHomeDashboard(
     // location tracking or background transport. Retry failed refreshes at most once per 5 minutes.
     var previousPlace by remember { mutableStateOf<WeatherPlace?>(null) }
     var lastAttemptAt by remember { mutableLongStateOf(-1L) }
+    var refreshing by remember { mutableStateOf(false) }
+    var refreshMessage by remember { mutableStateOf<Int?>(null) }
+    val refreshRequests = remember { Channel<Unit>(Channel.CONFLATED) }
     LaunchedEffect(lifecycle, context) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             resumed = true
             try {
                 val source = AndroidWeatherLocation(context.applicationContext)
+                var manual = false
                 while (true) {
                     val claimed = withContext(Dispatchers.IO) {
                         WeatherAndroid.claimInitialLocation(context, source.hasPermission())
@@ -122,19 +124,46 @@ internal fun FarmerHomeDashboard(
                     now = System.currentTimeMillis()
                     val repository = WeatherAndroid.repository(context)
                     val place = withContext(Dispatchers.IO) { repository.selectedPlace() }
-                    if (place != previousPlace) { previousPlace = place; lastAttemptAt = -1L; weather = null }
+                    if (place != previousPlace) { previousPlace = place; lastAttemptAt = -1L; weather = null; refreshMessage = null }
                     hasPlace = place != null
                     if (hasPlace) initialLocationIssue = null
                     val cached = withContext(Dispatchers.IO) { repository.cachedHomeSnapshot() }
                     val tick = SystemClock.elapsedRealtime()
                     weather = cached
-                    if (place != null && (cached == null || cached.origin == WeatherOrigin.OfflineCache) && (lastAttemptAt < 0L || tick - lastAttemptAt >= 300_000L)) {
-                        lastAttemptAt = tick
-                        weather = withContext(Dispatchers.IO) { repository.refreshSelectedHome() } ?: cached
+                    val automatic = (cached == null || cached.origin == WeatherOrigin.OfflineCache) &&
+                        (lastAttemptAt < 0L || tick - lastAttemptAt >= 300_000L)
+                    if (place != null && (manual || automatic)) {
+                        if (manual && lastAttemptAt >= 0L && tick - lastAttemptAt < 30_000L) {
+                            refreshMessage = R.string.fh_refresh_wait
+                        } else {
+                            lastAttemptAt = tick
+                            refreshing = true
+                            refreshMessage = null
+                            try {
+                                val result = withContext(Dispatchers.IO) { repository.refreshSelectedHome(forceRefresh = manual) }
+                                val stillSelected = withContext(Dispatchers.IO) { repository.selectedPlace() == place }
+                                if (stillSelected) {
+                                    weather = result ?: cached
+                                    if (manual) refreshMessage = when {
+                                        result == null -> R.string.fh_refresh_failed
+                                        result.origin == WeatherOrigin.OfflineCache -> result.refreshIssue?.label() ?: R.string.fh_refresh_failed
+                                        result.origin == WeatherOrigin.Network -> R.string.fh_refresh_done
+                                        else -> R.string.fh_refresh_recent
+                                    }
+                                } else { weather = null; refreshMessage = null }
+                            } finally { refreshing = false }
+                        }
                     }
-                    delay((60_000L - System.currentTimeMillis() % 60_000L).coerceAtLeast(100L))
+                    manual = withTimeoutOrNull((60_000L - System.currentTimeMillis() % 60_000L).coerceAtLeast(100L)) {
+                        refreshRequests.receive()
+                        true
+                    } ?: false
                 }
-            } finally { resumed = false }
+            } finally {
+                resumed = false
+                refreshing = false
+                refreshRequests.tryReceive()
+            }
         }
     }
     val animationEnabled = LocalChatAnimationsEnabled.current && resumed && ValueAnimator.areAnimatorsEnabled() &&
@@ -144,7 +173,20 @@ internal fun FarmerHomeDashboard(
         modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.app_name), Modifier.weight(1f),
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            IconButton(onClick = {
+                if (resumed && hasPlace && !refreshing) refreshRequests.trySend(Unit)
+            }, enabled = resumed && hasPlace && !refreshing,
+                modifier = Modifier.testTag("home_weather_refresh")) {
+                if (refreshing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                else Icon(Icons.Rounded.Refresh, stringResource(R.string.wx_refresh))
+            }
+        }
+        if (refreshing) Text(stringResource(R.string.wx_refreshing), style = MaterialTheme.typography.bodySmall)
+        else refreshMessage?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (initialLocating) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(stringResource(R.string.wx_locating), style = MaterialTheme.typography.bodySmall)
@@ -196,7 +238,6 @@ internal fun FarmerHomeDashboard(
             HomeTile(Icons.Rounded.WaterDrop, R.string.fh_irrigation, R.string.fh_irrigation_sub, Color(0xFF80C6E7)) { onFarmEntry(FarmEntry.RainIrrigation) },
             HomeTile(Icons.Rounded.Calculate, R.string.fh_fertilizer, R.string.fh_fertilizer_sub, Color(0xFFECD777)) { onFarmEntry(FarmEntry.Fertilizer) },
             HomeTile(Icons.Rounded.Grass, R.string.fh_seed, R.string.fh_seed_sub, Color(0xFFD9B770)) { onFarmEntry(FarmEntry.SeedWater) },
-            HomeTile(Icons.Rounded.BugReport, R.string.fh_pest, R.string.fh_pest_sub, Color(0xFFF0A3AC)) { onFarmEntry(FarmEntry.PestObservation) },
             HomeTile(Icons.Rounded.EditNote, R.string.fh_diary, R.string.fh_diary_sub, Color(0xFFD5B8F5)) { onFarmEntry(FarmEntry.FarmDiary) },
             HomeTile(Icons.Rounded.AccountBalance, R.string.fh_schemes, R.string.fh_schemes_sub, Color(0xFF8FBCFB)) { onFarmEntry(FarmEntry.GovtSchemes) },
             HomeTile(Icons.Rounded.Eco, R.string.fh_advice, R.string.fh_advice_sub, Color(0xFF92D78D), onCropAdvice),
@@ -219,45 +260,28 @@ internal fun FarmerHomeDashboard(
     }
 }
 
-/** Actual 3-second same-face animation; plays once on entry or tap, stops when paused/disposed. */
+/** The clean, existing FarmTools mascot; motion is local and independent of the weather refresh. */
 @Composable private fun GreetingMascot(enabled: Boolean, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
     var replay by remember { mutableIntStateOf(0) }
-    val drawable = remember(context, enabled, replay) {
-        if (enabled) runCatching {
-            ImageDecoder.decodeDrawable(ImageDecoder.createSource(context.resources, R.drawable.farmer_greeting))
-        }.getOrNull() else null
+    val scale = remember { Animatable(1f) }
+    LaunchedEffect(enabled, replay) {
+        scale.snapTo(1f)
+        if (enabled) {
+            scale.animateTo(0.94f, tween(180))
+            scale.animateTo(1f, tween(260))
+        }
     }
     val label = stringResource(R.string.fh_mascot)
-    if (drawable is AnimatedImageDrawable) {
-        DisposableEffect(drawable) {
-            drawable.repeatCount = 0
-            onDispose { drawable.stop() }
-        }
-        Box(modifier) {
-            AndroidView(factory = { ImageView(it).apply {
-                scaleType = ImageView.ScaleType.FIT_END
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                imageTintList = null
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                isClickable = false
-            } }, modifier = Modifier.matchParentSize(),
-                update = { view ->
-                    if (view.drawable !== drawable) {
-                        (view.drawable as? AnimatedImageDrawable)?.stop()
-                        view.setImageDrawable(drawable)
-                        drawable.repeatCount = 0
-                        drawable.start()
-                    }
-                })
-            // The Compose overlay owns the tap (not the embedded native View) and announces replay.
-            Box(Modifier.matchParentSize().testTag("home_farmer_replay")
-                .semantics { contentDescription = label }
-                .clickable(role = Role.Button, onClickLabel = label) { replay++ })
-        }
-    } else {
-        Image(painterResource(R.drawable.farmer_greeting_still), label, modifier,
-            alignment = Alignment.BottomEnd, contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+    Box(modifier) {
+        Image(painterResource(com.ramagro.ai.R.drawable.farmer_mascot), null,
+            Modifier.matchParentSize().graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }, alignment = Alignment.BottomEnd,
+            contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+        if (enabled) Box(Modifier.matchParentSize().testTag("home_farmer_replay")
+            .semantics { contentDescription = label }
+            .clickable(role = Role.Button, onClickLabel = label) { replay++ })
     }
 }
 
@@ -310,7 +334,10 @@ internal fun FarmerHomeDashboard(
                                 infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "weather-drift")
                             value
                         } else 0f
-                        WeatherGlyph(condition, snapshot.report.now.isDay, Modifier.size(48.dp).graphicsLayer {
+                        // The forecast observation's cached is_day may describe an earlier hour.
+                        // Use today's verified local sunrise/sunset and avoid a fake sun if unavailable.
+                        val glyphKind = if (daylight.isDay == null && condition in setOf(WeatherKind.Clear, WeatherKind.MainlyClear, WeatherKind.PartlyCloudy)) WeatherKind.Unknown else condition
+                        WeatherGlyph(glyphKind, daylight.isDay, Modifier.size(48.dp).graphicsLayer {
                             translationY = offset.dp.toPx()
                         })
                         Column(Modifier.weight(1f)) {
@@ -332,23 +359,24 @@ internal fun FarmerHomeDashboard(
                     }
                     Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (snapshot != null) {
-                    val metrics = snapshot.report.now
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.fh_humidity), style = MaterialTheme.typography.labelSmall)
-                            Text(metrics.humidityPercent?.let { "$it%" } ?: "—", style = MaterialTheme.typography.labelLarge)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.fh_wind), style = MaterialTheme.typography.labelSmall)
-                            Text(metrics.windKmh?.let { "${number(it, locale)} km/h" } ?: "—", style = MaterialTheme.typography.labelLarge)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.fh_rain), style = MaterialTheme.typography.labelSmall)
-                            Text(metrics.precipitationMm?.let { "${number(it, locale)} mm" } ?: "—", style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
+                // Two equally wide columns, allowing localized labels to wrap on compact phones.
+                val metrics = snapshot?.report?.now
+                val rainChance = homeRainChance(snapshot?.report, now)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HomeWeatherMetric(stringResource(R.string.fh_humidity), metrics?.humidityPercent?.let { "$it%" }, Modifier.weight(1f))
+                    HomeWeatherMetric(stringResource(R.string.fh_wind), metrics?.windKmh?.let { "${number(it, locale)} km/h" }, Modifier.weight(1f))
                 }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HomeWeatherMetric(stringResource(R.string.fh_rain_chance_today), rainChance?.let { "$it%" }, Modifier.weight(1f))
+                    HomeWeatherMetric(stringResource(R.string.fh_surface_soil), metrics?.surfaceSoilMoisture?.let { "${number(it * 100.0, locale)}%" }, Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HomeWeatherMetric(stringResource(R.string.fh_recent_precipitation), metrics?.precipitationMm?.let { "${number(it, locale)} mm" }, Modifier.weight(1f))
+                    val phase = daylight.isDay?.let { stringResource(if (it) R.string.fh_day_phase_day else R.string.fh_day_phase_night) }
+                    HomeWeatherMetric(stringResource(R.string.fh_day_phase), phase, Modifier.weight(1f))
+                }
+                Text(stringResource(R.string.fh_weather_estimate_note), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -384,34 +412,56 @@ internal fun FarmerHomeDashboard(
 private data class HomeTile(val icon: ImageVector, val title: Int, val subtitle: Int, val color: Color, val action: () -> Unit)
 
 @Composable private fun HomeTileGrid(tiles: List<HomeTile>, animationEnabled: Boolean) {
-    tiles.chunked(2).forEach { pair ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            pair.forEach { tile ->
-                val interaction = remember { MutableInteractionSource() }
-                val pressed by interaction.collectIsPressedAsState()
-                val scale by animateFloatAsState(if (animationEnabled && pressed) .97f else 1f,
-                    animationSpec = tween(if (animationEnabled) 130 else 0), label = "farm-tool-touch")
-                Surface(
-                    onClick = tile.action, interactionSource = interaction, shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.weight(1f).heightIn(min = 76.dp).graphicsLayer { scaleX = scale; scaleY = scale }
-                ) {
-                    Row(Modifier.padding(9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(tile.color.copy(alpha = .17f)),
-                            contentAlignment = Alignment.Center) {
-                            Icon(tile.icon, null, tint = tile.color, modifier = Modifier.size(23.dp))
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(stringResource(tile.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(stringResource(tile.subtitle), style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Keep two columns on ordinary phones; preserve legibility at large text sizes.
+        val columns = if (maxWidth < 275.dp || LocalDensity.current.fontScale > 1.25f ||
+            MaterialTheme.typography.titleSmall.fontSize.value > 17f) 1 else 2
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            tiles.chunked(columns).forEach { pair ->
+                // Measure the taller item and give both cards the same row height.
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { tile ->
+                        val interaction = remember { MutableInteractionSource() }
+                        val pressed by interaction.collectIsPressedAsState()
+                        val scale by animateFloatAsState(if (animationEnabled && pressed) .97f else 1f,
+                            animationSpec = tween(if (animationEnabled) 130 else 0), label = "farm-tool-touch")
+                        Surface(
+                            onClick = tile.action, interactionSource = interaction, shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.weight(1f).heightIn(min = 72.dp).fillMaxHeight()
+                                .testTag("farm_home_tile_${tile.title}")
+                                .graphicsLayer { scaleX = scale; scaleY = scale }
+                        ) {
+                            Row(Modifier.fillMaxSize().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(30.dp).clip(RoundedCornerShape(10.dp)).background(tile.color.copy(alpha = .17f)),
+                                    contentAlignment = Alignment.Center) {
+                                    Icon(tile.icon, null, tint = tile.color, modifier = Modifier.size(21.dp))
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(stringResource(tile.title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    Text(stringResource(tile.subtitle), style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                     }
+                    repeat(columns - pair.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+
+@Composable private fun HomeWeatherMetric(label: String, value: String?, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value ?: stringResource(R.string.fh_metric_unavailable), style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
         }
     }
 }

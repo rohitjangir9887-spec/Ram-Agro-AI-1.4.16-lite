@@ -10,7 +10,7 @@ class FarmToolCatalogTest {
     @Test fun workingRoutesAreUniqueAndRetiredExamplesNotDiscoverable() {
         val routes = FarmToolCatalog.items.map { it.route }
         assertEquals(routes.size, routes.toSet().size)
-        assertEquals(setOf("weather", "calendar", "diary", "scanner", "radar", "map", "farms", "reports", "community",
+        assertEquals(setOf("weather", "calendar", "diary", "scanner", "map", "farms", "reports", "community",
             "calculator", "graincalc", "token", "natural", "agrigpt", "schemes", "articles",
             "notifications", "profile"), routes.toSet())
         assertFalse(routes.contains("bazaar"))

@@ -6,4 +6,8 @@
     <string name="home_app_notices_empty">कोई सक्रिय ऐप सूचना नहीं है।</string>
     <string name="home_app_notices_settings">सूचना सेटिंग</string>
     <string name="home_app_notices_refresh">फिर से देखें</string>
+    <string name="home_app_notices_live">खुला रहने पर अपने आप अपडेट</string>
+    <string name="home_app_notices_last_checked">अंतिम जाँच %1$s</string>
+    <string name="home_app_notices_count">%1$d सक्रिय सूचनाएँ</string>
+    <string name="home_app_notices_empty_hint">पूरे हुए AI जवाब और आपके चालू किए गए कामों के अलर्ट यहाँ अपने आप दिखाई देंगे।</string>
 </resources>

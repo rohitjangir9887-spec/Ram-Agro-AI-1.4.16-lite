@@ -42,7 +42,6 @@ internal fun farmToolIcon(route: String): ImageVector = when (route) {
     "calendar" -> Icons.Rounded.DateRange
     "diary" -> Icons.Rounded.EditNote
     "scanner" -> Icons.Rounded.DocumentScanner
-    "radar" -> Icons.Rounded.Radar
     "map" -> Icons.Rounded.Map
     "farms" -> Icons.Rounded.Agriculture
     "reports" -> Icons.Rounded.Description

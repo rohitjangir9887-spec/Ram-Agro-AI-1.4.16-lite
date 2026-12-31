@@ -556,6 +556,10 @@ if ui find "$LAST" "$app" @lite_language; then
   show onboarding @lite_language || die onboarding "No stable unified language capture"
   tap_here "English" || die onboarding-language "English choice not uniquely actionable"
 fi
+if expect "What should we call you?"; then
+  show onboarding-name "What should we call you?" || die onboarding-name "Optional display-name screen unavailable"
+  tap_here "Skip" || die onboarding-name "Could not skip the optional display name"
+fi
 if expect @lite_permissions; then
   show first-launch-permissions @lite_permissions || die onboarding-permissions "First-launch review unavailable"
   capture_named_scroll_section setup-accessibility @first_accessibility ||

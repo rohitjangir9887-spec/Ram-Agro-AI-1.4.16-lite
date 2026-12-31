@@ -75,6 +75,8 @@
           android:resource="@xml/shortcuts" />
     </activity>
 
+    <activity android:name=".ui.activity.FarmWeatherHostActivity" android:exported="false" android:theme="@style/Theme.Rikkahub" />
+
     <activity android:name=".ui.activity.FarmAskHostActivity"
         android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar"
         tools:ignore="Instantiatable" />

@@ -1,6 +1,9 @@
 package me.rerere.rikkahub.ui.pages.onboarding
 
 import android.Manifest
+import android.content.ComponentName
+import me.rerere.rikkahub.service.AssistantNotificationListener
+import me.rerere.rikkahub.utils.PermissionChecker
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -119,7 +122,7 @@ private enum class PermissionWizardStep {
  * - Triggers each real Android system popup directly when the user taps "Allow & Next".
  * - Supports Next, Skip, Back, and Skip all on every step.
  * - Immediately resolves & caches rounded local weather location when Location is granted.
- * - Keeps Accessibility / Notification Reader out of onboarding (manageable in Settings).
+ * - Keeps Accessibility in Settings; notification reading is a separate optional choice.
  */
 @Composable
 internal fun RamAgroPermissionWizard(
@@ -155,6 +158,12 @@ internal fun RamAgroPermissionWizard(
     val notificationRuntimeSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val notificationsReady = remember(context, revision) {
         DevicePermissionPrefs.isNotificationsEnabled(context)
+    }
+    val notificationAccessGranted = remember(context, revision) { PermissionChecker.hasNotificationListenerAccess(context) }
+    val notificationReaderSupported = remember(context) {
+        runCatching {
+            context.packageManager.getServiceInfo(ComponentName(context, AssistantNotificationListener::class.java), 0).enabled
+        }.getOrDefault(false)
     }
     val locationReady = remember(context, revision) {
         DevicePermissionPrefs.isLocationGranted(context)
@@ -491,6 +500,15 @@ internal fun RamAgroPermissionWizard(
                         )
                     }
 
+                    if (step == PermissionWizardStep.NOTIFICATIONS && (notificationReaderSupported || notificationAccessGranted)) {
+                        WizardNotificationReaderChoice(notificationAccessGranted) {
+                            runCatching {
+                                context.startActivity(PermissionChecker.createSpecialAccessIntent(PermissionChecker.SpecialAccess.NotificationListener)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }.onFailure { Toast.makeText(context, R.string.device_permission_open_failed, Toast.LENGTH_LONG).show() }
+                        }
+                    }
+
                     // Extra interactive controls per step
                     AnimatedVisibility(visible = step == PermissionWizardStep.LOCATION && locationReady && !weatherFound) {
                         OutlinedButton(
@@ -668,6 +686,25 @@ internal fun RamAgroPermissionWizard(
                         Text(stringResource(R.string.wizard_skip))
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WizardNotificationReaderChoice(granted: Boolean, onOpenSettings: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(), shape = AppShapes.CardLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.device_permission_notification_access), fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.wizard_notification_reader_disclosure), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(if (granted) R.string.device_permission_enabled else R.string.device_permission_off),
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth(), shape = AppShapes.ButtonRounded) {
+                Text(stringResource(R.string.wizard_notification_reader_settings))
             }
         }
     }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wizard_name_title">What should we call you?</string>
+    <string name="wizard_name_label">Your name (optional)</string>
+    <string name="wizard_name_privacy">Use any name or nickname for your local profile and chat drawer. No account is created or network request made during this step. You can skip it or edit your name later.</string>
+    <string name="wizard_name_save_error">Could not save your name. Retry or skip.</string>
+</resources>

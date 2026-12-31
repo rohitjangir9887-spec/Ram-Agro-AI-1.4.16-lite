@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fh_rain_chance_today">Precipitation chance (today max)</string>
+    <string name="fh_surface_soil">Surface soil moisture (0–1 cm)</string>
+    <string name="fh_recent_precipitation">Recent precipitation</string>
+    <string name="fh_day_phase">Local daylight</string>
+    <string name="fh_day_phase_day">Day</string>
+    <string name="fh_day_phase_night">Night</string>
+    <string name="fh_metric_unavailable">Unavailable</string>
+    <string name="fh_weather_estimate_note">Open-Meteo regional estimates; soil moisture is not a field sensor reading. Check the field before irrigation or spraying.</string>
+</resources>

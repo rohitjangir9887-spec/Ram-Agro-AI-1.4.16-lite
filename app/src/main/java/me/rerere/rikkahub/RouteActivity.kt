@@ -931,7 +931,7 @@ class RouteActivity : ComponentActivity() {
                     }
 
                     composable<Screen.Weather> {
-                        me.rerere.rikkahub.ui.pages.weather.WeatherPage()
+                        me.rerere.rikkahub.ui.pages.weather.WeatherPage(onClose = { navBackStack.popBackStack(); Unit })
                     }
                     composable<Screen.Menu> {
                         MenuPage()

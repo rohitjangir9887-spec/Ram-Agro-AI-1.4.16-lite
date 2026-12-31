@@ -6,4 +6,8 @@
     <string name="home_app_notices_empty">No active app notifications.</string>
     <string name="home_app_notices_settings">Notification settings</string>
     <string name="home_app_notices_refresh">Refresh</string>
+    <string name="home_app_notices_live">Auto-refresh while open</string>
+    <string name="home_app_notices_last_checked">Checked at %1$s</string>
+    <string name="home_app_notices_count">%1$d active notifications</string>
+    <string name="home_app_notices_empty_hint">Completed replies and alerts from your enabled tasks appear here automatically.</string>
 </resources>

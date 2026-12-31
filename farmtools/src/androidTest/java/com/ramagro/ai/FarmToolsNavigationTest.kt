@@ -152,7 +152,7 @@ class FarmToolsNavigationTest {
         ui.onNodeWithTag("farm_all_tools").performClick()
         ui.onNodeWithTag("farm_route_services").assertExists()
         screenshot("services", homeBeforeServices)
-        val destinations = listOf("farms", "weather", "radar", "calculator", "graincalc", "token",
+        val destinations = listOf("farms", "weather", "calculator", "graincalc", "token",
             "natural", "community", "agrigpt", "schemes", "articles", "notifications",
             "reports", "profile", "search", "map", "scanner")
         for (target in destinations) {
@@ -162,6 +162,23 @@ class FarmToolsNavigationTest {
             ui.onNode(entry).performClick()
             ui.onNodeWithTag("farm_route_$target").assertExists()
             screenshot(target, directoryBeforeRoute)
+            if (target == "reports") {
+                listOf("scans", "plots", "calcs", "tokens").forEach { section ->
+                    ui.onNodeWithTag("farm_records_list").performScrollToNode(hasTestTag("farm_records_section_$section"))
+                    ui.onNodeWithTag("farm_records_section_$section").assertExists()
+                }
+            }
+            if (target == "map") {
+                val screen = ui.onNodeWithTag("farm_route_map").getUnclippedBoundsInRoot().height.value
+                val panel = ui.onNodeWithTag("farm_map_panel").assertExists()
+                val expected = (screen * .72f).coerceIn(260f, 520f)
+                    .coerceAtMost((screen - 48f).coerceAtLeast(120f))
+                org.junit.Assert.assertEquals("Map panel must not collapse between controls", expected,
+                    panel.getUnclippedBoundsInRoot().height.value, 1.0f)
+                ui.onNodeWithTag("map_online_toggle").assertHasClickAction()
+                ui.onNodeWithContentDescription("Zoom in").assertHasClickAction()
+                ui.onNodeWithContentDescription("Zoom out").assertHasClickAction()
+            }
             if (target == "agrigpt") {
                 // The compatibility route now opens a static reference library, never the old chat.
                 ui.onNodeWithTag("farm_reference_list").assertIsDisplayed()
@@ -234,6 +251,10 @@ class FarmToolsNavigationTest {
         ui.onNodeWithTag("diary_note_input").assertIsDisplayed()
         ui.onNodeWithTag("farm_diary_list").performScrollToNode(hasTestTag("save_diary_button"))
         ui.onNodeWithTag("save_diary_button").assertIsEnabled()
+        ui.onNodeWithTag("farm_diary_list").performScrollToNode(hasTestTag("farms_section_heading"))
+        ui.onNodeWithTag("farms_section_heading").assertIsDisplayed()
+        ui.onNodeWithTag("farm_diary_list").performScrollToNode(hasTestTag("diary_section_heading"))
+        ui.onNodeWithTag("diary_section_heading").assertIsDisplayed()
     }
 
     @Test fun typedScannerDirectEntryHeaderBackReturnsToHost() =

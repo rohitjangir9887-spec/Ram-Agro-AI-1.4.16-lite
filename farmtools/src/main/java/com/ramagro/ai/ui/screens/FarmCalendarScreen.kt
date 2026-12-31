@@ -9,7 +9,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -39,6 +41,10 @@ fun FarmCalendarScreen(farms: List<FarmEntity>, lang: String, onBack: () -> Unit
     var selected by remember { mutableStateOf<LocalDate?>(null) }
     val sowings = remember(farms) { farms.mapNotNull { farm -> savedSowingDate(farm.sowingDate)?.let { it to farm } }.groupBy({ it.first }, { it.second }) }
     val visible = selected?.let { sowings[it].orEmpty() } ?: farms
+    val reviewedCropRecords = visible.mapNotNull { farm ->
+        savedSowingDate(farm.sowingDate)?.let { farm.crop to it }
+    }
+    val ageSamples = remember(visible, today) { cropAgeSamples(visible.map { it.crop to it.sowingDate }, today) }
     Column(Modifier.fillMaxSize().background(c.bg).padding(horizontal = 16.dp)) {
         AppHeader(if (en) "Crop Calendar" else "फसल कैलेंडर", onBack)
         LazyColumn(Modifier.fillMaxSize().testTag("farm_calendar_list"), contentPadding = PaddingValues(bottom = 24.dp),
@@ -53,8 +59,13 @@ fun FarmCalendarScreen(farms: List<FarmEntity>, lang: String, onBack: () -> Unit
                             Text(if (en) "Add crop & sowing date" else "फसल व बुवाई तारीख जोड़ें")
                         }
                         TextButton(onManage) { Text(if (en) "Manage farms and sowing dates" else "खेत और बुवाई की तिथियाँ सँभालें") }
-                        if (onAskAi != null) OutlinedButton(onClick = { onAskAi(FarmAskDraft.calendarSummary(selected, if (selected != null) visible.map { it.crop } else emptyList())) }, modifier = Modifier.fillMaxWidth().testTag("farm_calendar_ask_ai")) {
-                            Text(if (en) "Ask AI about crop planning" else "फसल योजना के लिए AI से पूछें")
+                        if (onAskAi != null) {
+                            OutlinedButton(onClick = { onAskAi(FarmAskDraft.calendarRecordsSummary(reviewedCropRecords, today)) },
+                                modifier = Modifier.fillMaxWidth().testTag("farm_calendar_ask_ai")) {
+                                Text(if (en) "Ask AI about crop planning" else "फसल योजना के लिए AI से पूछें")
+                            }
+                            Text(if (en) "Review the chosen crop names, sowing dates and actual ages before sharing; nothing is sent automatically." else "साझा करने से पहले चुनी फसल, बुवाई तारीख और वास्तविक उम्र की समीक्षा करें। अपने आप कुछ नहीं भेजा जाता।",
+                                style = MaterialTheme.typography.bodySmall, color = c.text2)
                         }
                     }
                 }
@@ -100,12 +111,43 @@ fun FarmCalendarScreen(farms: List<FarmEntity>, lang: String, onBack: () -> Unit
                 }
             }
             item {
+                Surface(Modifier.fillMaxWidth().testTag("farm_calendar_age_graph"), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(if (en) "Crop age graph" else "फसल की उम्र का ग्राफ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = c.text)
+                        Text(if (en) "Days since saved sowing · not a harvest prediction" else "सहेजी बुवाई से बीते दिन · कटाई का अनुमान नहीं",
+                            style = MaterialTheme.typography.bodySmall, color = c.text2)
+                        if (ageSamples.isEmpty()) {
+                            Text(if (en) "No recorded past sowing dates to plot. Add a crop and its actual date above." else "ग्राफ के लिए पिछली बुवाई की कोई दर्ज तिथि नहीं है। ऊपर फसल और असली तारीख जोड़ें।",
+                                color = c.text2, style = MaterialTheme.typography.bodyMedium)
+                        } else {
+                            val maxAge = ageSamples.maxOf { it.ageDays }
+                            ageSamples.forEach { sample ->
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(sample.crop.ifBlank { if (en) "Unspecified crop" else "फसल दर्ज नहीं" },
+                                            Modifier.weight(1f), color = c.text, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(if (en) "${sample.ageDays} days" else "${sample.ageDays} दिन", color = c.primary, fontWeight = FontWeight.Bold)
+                                    }
+                                    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp)).background(c.surface2)) {
+                                        Box(Modifier.fillMaxWidth(cropAgeFraction(sample.ageDays, maxAge)).fillMaxHeight().clip(RoundedCornerShape(8.dp)).background(c.primary))
+                                    }
+                                    Text((if (en) "Recorded sowing: " else "दर्ज बुवाई: ") + sample.sowing.format(format),
+                                        style = MaterialTheme.typography.bodySmall, color = c.text2)
+                                }
+                            }
+                            Text(if (en) "Scale: 0–$maxAge recorded days · up to 6 saved records; future dates are not graphed." else "पैमाना: 0–$maxAge दर्ज दिन · अधिकतम 6 सहेजे रिकॉर्ड; भविष्य की तिथियाँ ग्राफ में नहीं हैं।",
+                                style = MaterialTheme.typography.bodySmall, color = c.text2)
+                        }
+                    }
+                }
+            }
+            item {
                 Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(if (en) "Regional farming guidance" else "क्षेत्र के अनुसार खेती सलाह", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = c.text)
                         Text(publicTown ?: if (en) "No public town selected. Choose a town or enter your district in the AI question." else "सार्वजनिक नगर नहीं चुना। नगर चुनें या AI सवाल में अपना जिला लिखें।", color = c.text2)
                         if (onChooseTown != null) TextButton(onChooseTown) { Text(if (en) "Choose public town" else "सार्वजनिक नगर चुनें") }
-                        Text(if (en) "For crop advice, select a saved date and opt in to share its crop summary or public town in the AI review. No automatic data sharing or live advisory has occurred." else "फसल सलाह के लिए सहेजी तारीख चुनें और AI समीक्षा में उसका फसल सारांश या सार्वजनिक नगर साझा करने का विकल्प चुनें। अपने आप डेटा या लाइव सलाह नहीं ली गई।", style = MaterialTheme.typography.bodySmall, color = c.text2)
+                        Text(if (en) "Choose one saved date or view all saved crops, then opt in to share the crop calendar summary or public town in the AI review. No automatic data sharing or live advisory has occurred." else "एक सहेजी तारीख चुनें या सभी सहेजी फसलें देखें, फिर AI समीक्षा में फसल कैलेंडर सारांश या सार्वजनिक नगर साझा करने का विकल्प चुनें। अपने आप डेटा या लाइव सलाह नहीं ली गई।", style = MaterialTheme.typography.bodySmall, color = c.text2)
                         OutlinedButton(onClick = { IntentHelper.openUrl(context, "https://mausam.imd.gov.in/responsive/agromet_adv_ser_block_current_en.php") }, modifier = Modifier.fillMaxWidth()) { Text(if (en) "Official IMD agromet bulletins" else "IMD की आधिकारिक कृषि-मौसम सलाह") }
                         TextButton(onClick = { IntentHelper.openUrl(context, FarmVisionDraft.ICAR) }) { Text(if (en) "ICAR Farmers Corner" else "ICAR किसान संदर्भ") }
                         TextButton(onClick = { IntentHelper.openUrl(context, FarmVisionDraft.KVK) }) { Text(if (en) "Ask KVK for local crop advice" else "स्थानीय फसल सलाह के लिए KVK") }
@@ -128,6 +170,12 @@ fun FarmCalendarScreen(farms: List<FarmEntity>, lang: String, onBack: () -> Unit
                             ?: if (en) "No valid sowing date recorded" else "बुवाई तिथि दर्ज नहीं है")
                         if (age != null) Text(if (en) "Crop age: $age days" else "फसल की उम्र: $age दिन")
                         else if (date != null) Text(if (en) "Sowing is planned for a future date" else "बुवाई की योजना भविष्य की है")
+                        if (date != null && onAskAi != null) {
+                            OutlinedButton(onClick = { onAskAi(FarmAskDraft.calendarRecordsSummary(listOf(farm.crop to date), today)) },
+                                modifier = Modifier.fillMaxWidth()) {
+                                Text(if (en) "Ask AI for this crop" else "इस फसल के लिए AI सलाह")
+                            }
+                        }
                     }
                 }
             }

@@ -465,16 +465,14 @@ class OpenAIProvider(
             val photoAnswerRequired = nvidiaReadOnlyPhoto(requestMessages, params)
             emitAll(nvidiaResponseStream(
                 candidates = candidates,
+                // Hidden reasoning is not a visible reply; a reasoning-only failure
+                // must remain eligible for the next healthy backup before committing.
                 usable = { chunk: MessageChunk ->
                     if (photoAnswerRequired) chunk.choices.any { choice ->
                         (choice.delta?.parts.orEmpty() + choice.message?.parts.orEmpty()).any {
                             it is me.rerere.ai.ui.UIMessagePart.Text && it.text.isNotBlank()
                         }
-                    } else chunk.hasNvidiaContent() || chunk.choices.any { choice ->
-                        (choice.delta?.parts.orEmpty() + choice.message?.parts.orEmpty()).any {
-                            it is me.rerere.ai.ui.UIMessagePart.Reasoning || it is me.rerere.ai.ui.UIMessagePart.Thinking
-                        }
-                    }
+                    } else chunk.hasNvidiaContent()
                 },
                 retainPreamble = !photoAnswerRequired,
                 firstResponseMs = if (photoAnswerRequired) 22_000L else 15_000L,

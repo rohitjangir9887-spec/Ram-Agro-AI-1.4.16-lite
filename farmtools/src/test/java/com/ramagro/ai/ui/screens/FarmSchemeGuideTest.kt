@@ -6,6 +6,34 @@ import java.net.URI
 import com.ramagro.ai.data.seed.AgriData
 
 class FarmSchemeGuideTest {
+    @Test fun referenceAgeUsesReviewedDateAndRejectsInvalidOrFutureDates() {
+        val today = java.time.LocalDate.of(2026, 12, 31)
+        assertEquals(1L, schemeReferenceAgeDays("2026-12-30", today))
+        assertEquals(0L, schemeReferenceAgeDays("2026-12-31", today))
+        assertNull(schemeReferenceAgeDays("2027-01-01", today))
+        assertNull(schemeReferenceAgeDays("unknown", today))
+    }
+
+    @Test fun discoveryAndRegistrationLinksAreFixedPublicOfficialDestinations() {
+        val en = URI(officialFarmSchemeCatalog(true))
+        val hi = URI(officialFarmSchemeCatalog(false))
+        assertEquals("/search/category/Agriculture,Rural & Environment", en.path)
+        assertEquals("/hi/search/category/Agriculture,Rural & Environment", hi.path)
+        val state = URI(RAJASTHAN_SCHEME_CATALOG)
+        assertEquals("/search/state/Rajasthan", state.path)
+        listOf(en, hi, state).forEach {
+            assertEquals("https", it.scheme)
+            assertEquals("www.myscheme.gov.in", it.host)
+            assertNull(it.query)
+            assertNull(it.fragment)
+        }
+        val registration = URI(PM_KISAN_REGISTRATION)
+        assertEquals("https", registration.scheme)
+        assertEquals("pmkisan.gov.in", registration.host)
+        assertEquals("/RegistrationFormupdated.aspx", registration.path)
+        assertNull(registration.query)
+    }
+
     @Test fun everyBundledSchemeHasBilingualOfficialGuide() {
         val allowed = setOf("pmkisan.gov.in", "pmfby.gov.in", "rules.myscheme.gov.in", "soilhealth.dac.gov.in", "rajkisan.rajasthan.gov.in")
         for (scheme in AgriData.OFFLINE_SCHEMES) {

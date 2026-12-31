@@ -8,6 +8,7 @@ import com.ramagro.ai.data.local.DiaryEntity
 import com.ramagro.ai.data.local.CalculationEntity
 import com.ramagro.ai.data.local.GrainLogEntity
 import com.ramagro.ai.data.seed.AgriData
+import com.ramagro.ai.util.GrainNumbers
 import java.util.Locale
 import java.time.LocalDate
 
@@ -29,8 +30,8 @@ object FarmAskDraftContract {
         val paragraphs = text.split("\n\n").drop(1)
         val summaryPrefixes = listOf(
             "Public town model forecast (", "Saved observation (", "Local farm summary:",
-            "Local diary summary:", "Saved fertilizer calculation,", "Saved seed calculation,",
-            "Local saved record counts only:", "Selected saved/planned sowing date:",
+            "Local diary summary:", "Saved fertilizer calculation,", "Saved seed calculation,", "Current on-device grain calculator,",
+            "Local saved record counts only:", "Selected saved/planned sowing date:", "Local crop calendar summary:",
             "Selected public town for crop advice (not device GPS):"
         )
         return paragraphs.any { paragraph -> summaryPrefixes.any(paragraph::startsWith) }
@@ -88,6 +89,32 @@ internal object FarmAskDraft {
         "Saved seed calculation, not a recommended seed rate: crop ${safeCrop(it.crop)}; area ${String.format(Locale.US, "%.2f", it.areaBigha)} recorded local bigha; output ${String.format(Locale.US, "%.2f", it.seedKg)} kg and ${it.totalSeeds} seeds. Verify local bigha conversion and chosen seed rate."
     }
 
+    /** Calculator values from the current form only. No free-text observations, dates,
+     * precise location, IDs, or previous saved records are included. */
+    fun currentGrainSummary(crop: String, seed: GrainNumbers.Seed, water: GrainNumbers.Water,
+                            area: GrainNumbers.Area, ph: Double?, sqmPerBigha: Double): String? {
+        if (!sqmPerBigha.isFinite() || sqmPerBigha !in 500.0..10000.0) return null
+        fun fmt(value: Double) = String.format(Locale.US, "%.2f", value)
+        val selected = mutableListOf<String>()
+        val checkedSeed = GrainNumbers.seed(seed.area, seed.rate, seed.perGram, seed.germination, sqmPerBigha)
+        val checkedWater = GrainNumbers.water(water.area, water.depthMm, sqmPerBigha)
+        val checkedArea = GrainNumbers.area(area.bigha, sqmPerBigha)
+        // Recompute from the validated inputs rather than trusting caller-provided results.
+        if (checkedSeed.kg != null && checkedSeed.area != null && checkedSeed.rate != null) {
+            selected += "crop ${safeCrop(crop)}; seed area ${fmt(checkedSeed.area)} bigha; chosen rate ${fmt(checkedSeed.rate)} kg/acre; calculated ${fmt(checkedSeed.kg)} kg" +
+                (checkedSeed.seeds?.let { "; estimated $it seeds" } ?: "") +
+                (checkedSeed.expectedPlants?.let { "; expected $it plants from entered germination" } ?: "")
+        }
+        if (checkedWater.litres != null && checkedWater.area != null && checkedWater.depthMm != null)
+            selected += "water area ${fmt(checkedWater.area)} bigha; chosen depth ${fmt(checkedWater.depthMm)} mm; calculated ${fmt(checkedWater.litres)} L"
+        if (checkedArea.sqm != null && checkedArea.bigha != null)
+            selected += "converted ${fmt(checkedArea.bigha)} bigha to ${fmt(checkedArea.sqm)} m²"
+        GrainNumbers.soilPh(ph)?.let { selected += "entered laboratory pH ${fmt(it)}" }
+        if (selected.isEmpty()) return null
+        return "Current on-device grain calculator, NOT a recommendation: local bigha ${fmt(sqmPerBigha)} m²; " +
+            selected.joinToString("; ") + ". Verify chosen rates and local guidance; no private notes or locations shared."
+    }
+
     fun recordsSummary(observations: Int, plots: Int, fertilizer: Int, seeds: Int, slips: Int): String? =
         listOf(observations, plots, fertilizer, seeds, slips).takeIf { counts -> counts.all { it >= 0 } && counts.any { it > 0 } }?.let {
             "Local saved record counts only: $observations crop observations; $plots plots; $fertilizer fertilizer calculations; $seeds seed calculations; $slips personal slips. No record content was shared."
@@ -98,6 +125,23 @@ internal object FarmAskDraft {
         if (date == null || cropLabels.isEmpty()) return null
         val crops = cropLabels.map(::safeCrop).distinct().take(12).joinToString(", ")
         return "Selected saved/planned sowing date: $date; ${cropLabels.size} local records; crops $crops. No farm name, precise location or boundary shared."
+    }
+
+    /** Bounded actual saved dates and allowlisted crop labels. Age is computed locally;
+     * planned future dates never get a fictitious age. The page-summary review still starts unchecked.
+     */
+    fun calendarRecordsSummary(records: List<Pair<String, LocalDate>>, today: LocalDate): String? {
+        if (records.isEmpty()) return null
+        val grouped = records.groupingBy { (crop, sowing) -> safeCrop(crop) to sowing }.eachCount()
+        val entries = grouped.entries.sortedBy { it.key.second }.take(6).map { (key, count) ->
+            val (crop, date) = key
+            val age = java.time.temporal.ChronoUnit.DAYS.between(date, today)
+            "$crop, $date, " + (if (age >= 0) "$age days since sowing" else "future planned sowing") +
+                (if (count > 1) " ($count records)" else "")
+        }
+        return "Local crop calendar summary: dates as entered; as of $today. " + entries.joinToString("; ") +
+            (if (grouped.size > entries.size) "; additional dates omitted" else "") +
+            ". No farm names, private location, estimated harvest dates, or boundaries shared."
     }
 
     fun build(question: String, weather: String?, observation: String?, farms: String?, diary: String? = null, page: String? = null, region: String? = null): String? {

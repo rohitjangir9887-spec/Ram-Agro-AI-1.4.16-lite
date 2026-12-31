@@ -30,8 +30,8 @@
     <string name="task_scheduler_status_opened">Opened as draft</string>
     <string name="task_scheduler_status_failed">Did not finish</string>
     <string name="task_scheduler_status_cancelled">Cancelled</string>
-    <string name="task_scheduler_notification_ready">Your reply is ready. Open the chat menu → Scheduled tasks.</string>
-    <string name="task_scheduler_notification_review">Time to review your task. Open the chat menu → Scheduled tasks.</string>
+    <string name="task_scheduler_notification_ready">Your reply is ready. Open Settings → Data → Previous scheduled tasks.</string>
+    <string name="task_scheduler_notification_review">Time to review your task. Open Settings → Data → Previous scheduled tasks.</string>
     <string name="task_scheduler_repeat">Repeat</string>
     <string name="task_scheduler_once">Once</string>
     <string name="task_scheduler_daily">Daily</string>
@@ -45,4 +45,8 @@
     <string name="task_scheduler_cancel_edit">Discard edits</string>
     <string name="task_scheduler_last_answer">Latest completed answer</string>
     <string name="task_scheduler_edit_stale">Waiting for this schedule to load, or it has changed. If it no longer appears, discard edits and reopen it.</string>
+    <string name="task_scheduler_legacy_title">Previous scheduled tasks</string>
+    <string name="task_scheduler_legacy_hint">Review or cancel existing tasks. New schedules are not available here.</string>
+    <string name="task_scheduler_legacy_cancel">Cancel task</string>
+    <string name="task_scheduler_legacy_error">Could not read or update previous tasks. Reopen Settings and try again.</string>
 </resources>

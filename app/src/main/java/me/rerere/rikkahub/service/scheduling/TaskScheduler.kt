@@ -72,6 +72,8 @@ internal class TaskScheduler private constructor(private val app: Context) {
     fun tasks(conversationId: String) = all.map { list ->
         list.filter { it.conversationId == conversationId }.sortedByDescending { it.due }
     }
+    /** Settings can inspect already stored jobs without reconciling or starting any work. */
+    fun legacyTasks() = all.map { list -> list.sortedWith(compareByDescending<UserTask> { TaskRules.cancellable(it.phase) }.thenByDescending { it.due }) }
     suspend fun find(id: String) = all.first().firstOrNull { it.id == id }
 
     suspend fun schedule(conversationId: String, modelId: String?, kind: TaskKind,

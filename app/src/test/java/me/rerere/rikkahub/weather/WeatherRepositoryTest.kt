@@ -81,6 +81,13 @@ class WeatherRepositoryTest {
         assertEquals(6.0,result.days[1].precipitationSumMm); assertNull(result.days[2].precipitationSumMm)
         assertEquals(2.3,result.days[3].precipitationSumMm)
     }
+    @Test fun surfaceSoilMoistureIsOptionalBoundedAndNeverFabricated() {
+        assertNull(WeatherJson.forecast(sample).now.surfaceSoilMoisture)
+        fun payload(value: String) = sample.replace("\"interval\":900", "\"interval\":900,\"soil_moisture_0_to_1cm\":$value")
+        assertEquals(0.27, WeatherJson.forecast(payload("0.27")).now.surfaceSoilMoisture)
+        assertEquals(0.0, WeatherJson.forecast(payload("0")).now.surfaceSoilMoisture)
+        for (bad in listOf("null", "-1", "1.1")) assertNull(WeatherJson.forecast(payload(bad)).now.surfaceSoilMoisture)
+    }
     @Test fun forecastRefusesBrokenData() {
         listOf("{}",sample.replace("13.2","null"),sample.replace("Asia/Kolkata","Not/AZone"),"x".repeat(65537)).forEach {
             assertEquals(WeatherIssue.InvalidData,assertFailsWith<WeatherFailure> { WeatherJson.forecast(it) }.issue)
@@ -126,7 +133,7 @@ class WeatherRepositoryTest {
     @Test fun requestUsesOnlyPlaceCoordinatesExplicitUnitsAndFourDays() {
         val uri=URI(WeatherEndpoints.forecast(city)); assertEquals("api.open-meteo.com",uri.host)
         assertEquals("/v1/forecast",uri.path); assertFalse(uri.rawQuery.contains("Country")); assertFalse(uri.rawQuery.contains("key"))
-        listOf("forecast_days=4","timezone=auto","wind_speed_unit=kmh","precipitation_unit=mm","temperature_unit=celsius","sunrise,sunset","latitude=34.0","hourly=temperature_2m","precipitation_probability","precipitation_sum,uv_index_max").forEach { assertTrue(it in uri.rawQuery) }
+        listOf("forecast_days=4","timezone=auto","wind_speed_unit=kmh","precipitation_unit=mm","temperature_unit=celsius","sunrise,sunset","latitude=34.0","hourly=temperature_2m","precipitation_probability","precipitation_sum,uv_index_max","soil_moisture_0_to_1cm").forEach { assertTrue(it in uri.rawQuery) }
     }
     @Test fun hourlyDataPreservesIndicesMissingValuesAndNightCodes() {
         val withHours=sample.dropLast(1)+""","hourly":{"time":["2026-12-29T13:00","2026-12-29T14:00","invalid","2026-12-29T16:00"],"temperature_2m":[12.0,null,2.0,10.0],"relative_humidity_2m":[76,77,200,80],"precipitation":[0,null,2,0.4],"precipitation_probability":[0,55,21,72],"wind_speed_10m":[5,-1,16,7],"is_day":[1,1,1,0],"weather_code":[0,2,3,45],"uv_index":[2,null,3,0]}}"""
@@ -163,6 +170,22 @@ class WeatherRepositoryTest {
         assertEquals(WeatherOrigin.Network, repo.refreshSelectedHome()?.origin)
         assertEquals(2, calls)
         repo.forget(); assertNull(repo.refreshSelectedHome()); assertEquals(2, calls)
+    }
+    @Test fun explicitHomeRefreshRespectsMinimumIntervalAndReturnsHonestOfflineStatus() = runBlocking {
+        var calls = 0; var now = 100_000L; var fail = false; val store = Memory()
+        val repo = WeatherRepository(WeatherTransport { calls++; if (fail) throw IOException(); sample }, store) { now }
+        assertNull(repo.refreshSelectedHome(forceRefresh = true)); assertEquals(0, calls)
+        repo.choose(city)
+        assertEquals(WeatherOrigin.Network, repo.refreshSelectedHome(forceRefresh = true)?.origin)
+        assertEquals(WeatherOrigin.RecentCache, repo.refreshSelectedHome(forceRefresh = true)?.origin)
+        assertEquals(1, calls)
+        now += 31_000L
+        assertEquals(WeatherOrigin.Network, repo.refreshSelectedHome(forceRefresh = true)?.origin)
+        now += 31_000L; fail = true
+        val stale = repo.refreshSelectedHome(forceRefresh = true)
+        assertEquals(WeatherOrigin.OfflineCache, stale?.origin)
+        assertEquals(WeatherIssue.Network, stale?.refreshIssue)
+        assertEquals(3, calls)
     }
     @Test fun homeRefreshNeverShowsExpiredOrSupersededForecast() = runBlocking {
         val now = 1_800_000_000_000L

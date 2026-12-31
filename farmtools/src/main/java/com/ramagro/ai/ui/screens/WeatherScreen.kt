@@ -137,9 +137,12 @@ internal fun WeatherScreen(
                     OutlinedButton(onClick = onReuseHomeArea, enabled = !gpsBusy, modifier = Modifier.fillMaxWidth()) {
                         Text(t("होम का सहेजा मौसम क्षेत्र इस्तेमाल करें", "Use saved Home weather area"))
                     }
-                    Text(t("दोबारा GPS नहीं लिया जाएगा। केवल पास का सार्वजनिक नगर चुना जाएगा; पूर्वानुमान भेजने से पहले अलग अनुमति।",
-                        "No new GPS fix. Only a nearby public town is selected; forecast still requires your approval."),
+                    Text(t("दोबारा GPS नहीं लिया जाएगा। उसी सार्वजनिक नगर के लिए पहले दी गई अनुमति इस्तेमाल होगी।",
+                        "No new GPS fix. Existing approval for the same public town is reused."),
                         color = c.textMuted, fontSize = 11.sp)
+                }
+                if (selectedTown != null) TextButton(onClick = { vm.keepTownOffline() }) {
+                    Text(t("पूर्वानुमान ऑफ़लाइन रखें", "Keep forecasts offline"))
                 }
 
             }

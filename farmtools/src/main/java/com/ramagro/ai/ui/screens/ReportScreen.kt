@@ -39,7 +39,6 @@ fun ReportScreen(
     onAskGpt: (String) -> Unit,
     onScanAgain: (String) -> Unit,
     onToggleSpeak: (String, String) -> Unit,
-    onReportToRadar: (ScanReport) -> Unit = {}
 ) {
     if (report == null) return
     val c = AgroTheme.colors
@@ -178,14 +177,6 @@ fun ReportScreen(
                     PrimaryButton(t("FAQ में पूछें", "Ask FAQ"), { onAskGpt(report.crop + " " + displayTitle) }, Modifier.weight(1f), ButtonVariant.SOFT, Icons.Default.Chat)
                     PrimaryButton(t("सेव करें", "Save Report"), { onSave(report) }, Modifier.weight(1f), ButtonVariant.PRIMARY, Icons.Default.Bookmark)
                 }
-                PrimaryButton(
-                    t("आसपास के कीट एवं रोग में रिपोर्ट करें (असत्यापित)", "Report to Pest Radar (Unverified)"),
-                    { onReportToRadar(report) },
-                    Modifier.fillMaxWidth(),
-                    ButtonVariant.OUTLINE,
-                    Icons.Default.Radar,
-                    compact = true
-                )
             }
         }
 

@@ -44,8 +44,6 @@ import coil3.compose.AsyncImage
 import com.ramagro.ai.R
 import com.ramagro.ai.data.local.FarmEntity
 import com.ramagro.ai.data.model.AgriArticle
-import com.ramagro.ai.data.model.PestRadarReport
-import com.ramagro.ai.data.model.PestReportCategory
 import com.ramagro.ai.data.model.WeatherData
 import com.ramagro.ai.data.model.WeatherLoadStatus
 import com.ramagro.ai.ui.components.*
@@ -73,7 +71,6 @@ fun HomeScreen(
     locationName: String,
     weather: WeatherData,
     savedFarms: List<FarmEntity>,
-    radarReports: List<PestRadarReport>,
     articles: List<AgriArticle>,
     unreadCount: Int,
     nimKeySet: Boolean,
@@ -88,7 +85,8 @@ fun HomeScreen(
     onOpenMandi: () -> Unit,
     onOpenGpt: (String) -> Unit,
     onOpenArticle: (String) -> Unit,
-    onExit: () -> Unit = {}
+    onExit: () -> Unit = {},
+    farmerAreaLabel: String? = null,
 ) {
     val c = AgroTheme.colors
     fun t(hi: String, en: String) = if (lang == "en") en else hi
@@ -127,7 +125,6 @@ fun HomeScreen(
 
     val services = listOf(
         ServiceTile("farms", "मेरा खेत", "My Farms", Icons.Default.Agriculture, c.greenTint, c.primary) { onNavigate("farms") },
-        ServiceTile("radar", "कीट/रोग रडार", "Pest Radar", Icons.Default.Radar, c.peach, c.warning) { onNavigate("radar") },
         ServiceTile("calc", "खाद गणना", "Fertilizer", Icons.Default.Calculate, c.yellowCard, c.warning) { onNavigate("calculator") },
         ServiceTile("grain", "दाना हिसाब", "Seed Calc", Icons.Default.Grass, c.greenTint, c.primary) { onNavigate("graincalc") },
         ServiceTile("weather", "मौसम", "Weather", Icons.Default.WbSunny, c.skyCard, c.info) { onNavigate("weather") },
@@ -259,7 +256,7 @@ fun HomeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(Icons.Default.LocationOn, contentDescription = null, tint = c.text2, modifier = Modifier.size(13.dp))
-                                    Text(displayLocation, fontSize = 11.5.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(farmerAreaLabel ?: displayLocation, fontSize = 11.5.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                             Surface(
@@ -806,26 +803,6 @@ fun HomeScreen(
                             null -> t("मौसम डेटा उपलब्ध होने पर जांचें।", "Check once forecast loads.")
                         },
                         fontSize = 12.sp, color = c.text2
-                    )
-                }
-                RaCard(modifier = Modifier.weight(1f), containerColor = c.skyCard, onClick = { onNavigate("radar") }) {
-                    Icon(Icons.Default.Radar, contentDescription = null, tint = c.info, modifier = Modifier.size(19.dp))
-                    Spacer(Modifier.height(4.dp))
-                    Text(t("आसपास के कीट एवं रोग", "Pest & Disease Radar"), style = MaterialTheme.typography.titleMedium, color = c.text)
-                    val wxRiskCount = radarReports.count { it.category == PestReportCategory.WEATHER_RISK }
-                    val userCount = radarReports.count { it.category == PestReportCategory.UNVERIFIED_FARMER }
-                    Text(
-                        when {
-                            wxRiskCount > 0 || userCount > 0 -> t(
-                                "$userCount स्थानीय अवलोकन · $wxRiskCount मौसम जोखिम (सरकारी API बंद)",
-                                "$userCount local obs. · $wxRiskCount wx risks (no official API)"
-                            )
-                            else -> t(
-                                "सरकारी लाइव API जुड़ा नहीं है — पोर्टल व स्थानीय रिपोर्ट देखें।",
-                                "Official live API not connected — view portals & log locally."
-                            )
-                        },
-                        fontSize = 11.5.sp, color = c.text2
                     )
                 }
             }

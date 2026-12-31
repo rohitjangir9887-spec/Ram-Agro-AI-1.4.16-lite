@@ -15,6 +15,19 @@ class HomeDaylightTest {
         assertNull(homeDaylight(report(listOf(day)), now(23)).position)
         assertNull(homeDaylight(report(listOf(day)), now(5)).position)
     }
+    @Test fun daylightUsesActualLocalTimeEvenWhenCachedObservationWasDaytime() {
+        assertEquals(true, homeDaylight(report(listOf(day)), now(13)).isDay)
+        assertEquals(false, homeDaylight(report(listOf(day)), now(23)).isDay)
+        assertEquals(false, homeDaylight(report(listOf(day)), now(5)).isDay)
+        assertNull(homeDaylight(report(listOf(day.copy(sunset = null))), now(23)).isDay)
+    }
+    @Test fun rainChanceUsesSelectedTownDateAndPreservesNull() {
+        val older = day.copy(date = date.minusDays(1), precipitationChancePercent = 80)
+        val today = day.copy(precipitationChancePercent = 22)
+        assertEquals(22, homeRainChance(report(listOf(older, today)), now(5)))
+        assertNull(homeRainChance(report(listOf(older)), now(5)))
+        assertNull(homeRainChance(report(listOf(today.copy(precipitationChancePercent = null))), now(5)))
+    }
     @Test fun missingOrOtherDayCannotCreateFakeSun() {
         assertNull(homeDaylight(report(listOf(day.copy(sunrise = null))), now(13)).position)
         assertEquals(HomeDaylight(null, null, null), homeDaylight(report(listOf(day.copy(date=date.minusDays(1)))), now(13)))

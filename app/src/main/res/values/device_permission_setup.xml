@@ -77,4 +77,6 @@
     <string name="wizard_bg_ready">Unrestricted</string>
     <string name="wizard_advanced_note">Optional advanced access (Phone Control, Notification Reader) can be managed anytime in Settings → Permissions &amp; Connections.</string>
     <string name="wizard_find_now">Find weather now</string>
+    <string name="wizard_notification_reader_disclosure">Optional. Separate from receiving alerts. Android notification access may expose sensitive text from other apps. Ram Agro AI keeps up to 20 recent notification excerpts in memory; if you use notification tools, contents may be shared with your selected AI model. You can continue without enabling this and revoke it later.</string>
+    <string name="wizard_notification_reader_settings">Open notification access settings</string>
 </resources>

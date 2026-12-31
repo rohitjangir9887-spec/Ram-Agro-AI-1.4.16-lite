@@ -1217,10 +1217,18 @@ class GenerationHandler(
         
         // Native farm page links, not model-executed tools; no local records are attached here.
         baseSystemPromptBuilder.appendLine(com.ramagro.ai.FarmChatDestination.replyGuidance)
+        if (com.ramagro.ai.FarmHostSetup.language(context) == "hi") {
+            baseSystemPromptBuilder.appendLine("Respond in Hindi by default, including headings and table labels, unless the user explicitly requests another language; preserve quoted OCR text and scientific names.")
+        }
 
         // Expose read-only, user-tapped app destinations for settings questions without adding tool schemas.
         val settingsQuery = (messages.lastOrNull { it.role == MessageRole.USER }
             ?.parts?.singleOrNull() as? UIMessagePart.Text)?.text
+        // Only current text-only questions select public reference cards. Do not read local farm records
+        // or send private text to a separate endpoint; the existing user-initiated chat request carries
+        // the brief matched static reference as model context.
+        baseSystemPromptBuilder.appendLine(com.ramagro.ai.FarmChatReferenceContext.adviceGuidance)
+        com.ramagro.ai.FarmChatReferenceContext.forQuestion(settingsQuery)?.let { baseSystemPromptBuilder.appendLine(it) }
         if (settingsQuery != null && me.rerere.rikkahub.navigation.SettingsShortcuts.requested(settingsQuery) != null) {
             baseSystemPromptBuilder.appendLine(me.rerere.rikkahub.navigation.SettingsShortcuts.linkHint)
         }

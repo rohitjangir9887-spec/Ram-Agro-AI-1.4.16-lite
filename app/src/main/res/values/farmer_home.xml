@@ -29,8 +29,6 @@
     <string name="fh_fertilizer_sub">Nutrient calculations</string>
     <string name="fh_seed">Seed &amp; Water</string>
     <string name="fh_seed_sub">Seed rate &amp; water use</string>
-    <string name="fh_pest">Pest Observation</string>
-    <string name="fh_pest_sub">Record field sightings</string>
     <string name="fh_diary">Farm Diary</string>
     <string name="fh_diary_sub">Record farm activities</string>
     <string name="fh_schemes">Govt Schemes</string>
@@ -45,5 +43,9 @@
     <string name="fh_rain">Precip.</string>
     <string name="fh_check_app_updates">Check app updates</string>
     <string name="fh_update_open_failed">Could not open the release page. Try again in your browser.</string>
-    <string name="fh_crop_advice_prompt">Help me with my crop:</string>
+    <string name="fh_crop_advice_prompt">Help me with crop care, practical next steps and relevant official references. My crop or concern:</string>
+    <string name="fh_refresh_wait">Please wait a few seconds before refreshing again.</string>
+    <string name="fh_refresh_failed">Could not refresh the forecast. Check your connection and try again.</string>
+    <string name="fh_refresh_done">Forecast refreshed.</string>
+    <string name="fh_refresh_recent">The saved forecast was updated just now.</string>
 </resources>

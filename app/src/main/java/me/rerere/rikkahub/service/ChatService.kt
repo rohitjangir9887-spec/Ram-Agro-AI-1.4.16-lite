@@ -1629,11 +1629,19 @@ class ChatService(
 
                 // Only the posted user turn can authorize media inference. Do not spend a chat-model
                 // request just to select a generator; a text-only model may not implement tools at all.
-                val media = if (answer) me.rerere.rikkahub.data.ai.media.directChatMedia(
-                    originalComposerContent.orEmpty(), userInitiated, settings,
-                ) { request, accepted ->
-                    me.rerere.rikkahub.data.ai.media.createDirectChatMedia(
-                        request, accepted, providerManager, context.filesDir.resolve("upload"))
+                val media = if (answer) {
+                    val uploadDir = context.filesDir.resolve("upload")
+                    me.rerere.rikkahub.data.ai.media.directImageAspectFollowUp(
+                        originalComposerContent.orEmpty(), userInitiated,
+                        currentConversation.currentMessages, context.appLocale().language == "hi",
+                    ) { source, ratio ->
+                        me.rerere.rikkahub.data.ai.media.cropStoredChatImage(uploadDir, source, ratio)
+                    } ?: me.rerere.rikkahub.data.ai.media.directChatMedia(
+                        originalComposerContent.orEmpty(), userInitiated, settings,
+                    ) { request, accepted ->
+                        me.rerere.rikkahub.data.ai.media.createDirectChatMedia(
+                            request, accepted, providerManager, uploadDir)
+                    }
                 } else null
                 if (media != null) {
                     currentCoroutineContext().ensureActive()

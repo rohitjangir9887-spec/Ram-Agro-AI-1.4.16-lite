@@ -77,4 +77,6 @@
     <string name="wizard_bg_ready">बिना सीमा के चालू</string>
     <string name="wizard_advanced_note">वैकल्पिक एडवांस अनुमतियाँ (फ़ोन कंट्रोल, नोटिफ़िकेशन रीडर) आप कभी भी सेटिंग → अनुमतियाँ और कनेक्शन में बदल सकते हैं।</string>
     <string name="wizard_find_now">अभी मौसम खोजें</string>
+    <string name="wizard_notification_reader_disclosure">वैकल्पिक। अलर्ट पाने से अलग। Android की नोटिफ़िकेशन अनुमति से अन्य ऐप का निजी टेक्स्ट दिखाई दे सकता है। Ram Agro AI हाल के अधिकतम 20 नोटिफ़िकेशन अंश मेमोरी में रखता है। नोटिफ़िकेशन टूल उपयोग करने पर जानकारी आपके चुने AI मॉडल को भेजी जा सकती है। इसके बिना भी आगे बढ़ सकते हैं और बाद में अनुमति हटा सकते हैं।</string>
+    <string name="wizard_notification_reader_settings">नोटिफ़िकेशन अनुमति सेटिंग खोलें</string>
 </resources>

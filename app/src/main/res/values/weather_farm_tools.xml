@@ -124,4 +124,5 @@
     <string name="wx_rename_hint">This local label does not change your forecast coordinates.</string>
     <string name="wx_village_label">Village or area name</string>
     <string name="wx_save_area">Save name</string>
+    <string name="wx_farm_weather_details">Agricultural weather details</string>
 </resources>

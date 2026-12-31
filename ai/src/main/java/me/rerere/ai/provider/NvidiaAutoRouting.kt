@@ -34,6 +34,10 @@ fun nvidiaImplicitImageComposerParts(parts: List<UIMessagePart>, hindi: Boolean)
     return listOf(UIMessagePart.Text(if (hindi) IMPLICIT_IMAGE_HI else IMPLICIT_IMAGE_EN)) + parts.filterIsInstance<UIMessagePart.Image>()
 }
 
+private val historicalVisualReference = Regex(
+    """(?i)(?<![\p{L}\p{M}\p{N}])(?:photo|picture|image|video|audio|clip|screen(?:shot)?|attachment|visual|look|looks|show(?:n)?|visible|resize|ratio|square|portrait|landscape|scan|ocr|transcribe|caption|color|colour|pixel|identify|diagnose|this|that|these|those|it|them|previous|earlier|above|same|again|ye|yeh|yah|iss|iska|iski|isko|usse|uska|uski|usko|woh|vo|wo|phir|pehle|upar|dekho|dikh|tasveer|फोटो|फ़ोटो|इमेज|चित्र|तस्वीर|वीडियो|ऑडियो|स्क्रीन|स्कैन|पहचान|दिख|देखो|यह|ये|इस|इसे|इसका|इसकी|उस|उसे|उसका|उसकी|वह|वो|फिर|पहले|ऊपर|रंग)(?![\p{L}\p{M}\p{N}])|(?:\d+\s*:\s*\d+)"""
+)
+
 /** Keep photo history on disk; standalone new greetings should not resend old media. */
 internal fun nvidiaAutoRequestMessages(messages: List<UIMessage>): List<UIMessage> {
     val index = messages.indexOfLast { it.role == me.rerere.ai.core.MessageRole.USER }
@@ -51,8 +55,28 @@ internal fun nvidiaAutoRequestMessages(messages: List<UIMessage>): List<UIMessag
     val text = latest.parts.filterIsInstance<UIMessagePart.Text>().joinToString(" ") { it.text }
         .trim().lowercase().trimEnd('.', '!', '?', '।')
     val standalone = text in setOf("hi", "hii", "hiii", "hello", "hey", "namaste", "नमस्ते", "हैलो", "हेलो", "राम राम", "ram ram", "thanks", "thank you", "धन्यवाद", "kaise ho", "कैसे हो", "how are you", "ok", "okay", "नई बात", "new topic")
-    if (!standalone || messages.take(index).none { msg -> msg.parts.any { it is UIMessagePart.Image || it is UIMessagePart.Video || it is UIMessagePart.Audio } }) return messages
-    return messages.take(index).filter { it.role == me.rerere.ai.core.MessageRole.SYSTEM && it.parts.all { part -> part is UIMessagePart.Text } } + latest
+    val previous = messages.take(index)
+    if (previous.none { msg -> msg.parts.any { it is UIMessagePart.Image || it is UIMessagePart.Video || it is UIMessagePart.Audio } }) return messages
+    if (standalone) return previous.filter { it.role == me.rerere.ai.core.MessageRole.SYSTEM && it.parts.all { part -> part is UIMessagePart.Text } } + latest
+    // Explicit or ambiguous references may still need the actual photo. Do not strip those,
+    // and do not rewrite active tool context. For unrelated typed questions retain the text
+    // history, but don't make every later request require a working NVIDIA vision endpoint.
+    val isolatedTopic = text in setOf("weather", "forecast", "price", "prices", "mandi", "time", "date",
+        "mausam", "bhav", "samay", "मौसम", "बारिश", "भाव", "मंडी", "मंडी भाव", "समय", "तारीख")
+    if ((text.length < 8 && !isolatedTopic) || text in setOf("tell me more", "aur batao", "और बताओ") || historicalVisualReference.containsMatchIn(text) ||
+        messages.any { msg -> msg.parts.any { it is UIMessagePart.ToolCall || it is UIMessagePart.ToolResult } }) return messages
+    return previous.map { msg ->
+        if ((msg.role != me.rerere.ai.core.MessageRole.USER && msg.role != me.rerere.ai.core.MessageRole.ASSISTANT) ||
+            msg.parts.none { it is UIMessagePart.Image || it is UIMessagePart.Video || it is UIMessagePart.Audio }) msg
+        else msg.copy(parts = msg.parts.map { part ->
+            when (part) {
+                is UIMessagePart.Image -> UIMessagePart.Text("[Earlier image retained in chat; image bytes not provided for this text-only question.]")
+                is UIMessagePart.Video -> UIMessagePart.Text("[Earlier video retained in chat; video bytes not provided for this text-only question.]")
+                is UIMessagePart.Audio -> UIMessagePart.Text("[Earlier audio retained in chat; audio bytes not provided for this text-only question.]")
+                else -> part
+            }
+        })
+    } + messages.drop(index)
 }
 
 internal fun nvidiaReadOnlyPhoto(messages: List<UIMessage>, params: TextGenerationParams): Boolean =

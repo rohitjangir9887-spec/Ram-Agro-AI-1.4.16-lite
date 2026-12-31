@@ -19,8 +19,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.ramagro.ai.FarmEntry
+import me.rerere.rikkahub.ui.pages.chat.openFarmTools
 import me.rerere.rikkahub.R
-import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.motion.LocalMotionPolicy
 import me.rerere.rikkahub.utils.currentAppLocale
 import me.rerere.rikkahub.weather.*
@@ -30,13 +36,15 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun WeatherPage() {
+@Composable fun WeatherPage(onClose: () -> Unit) {
     val vm: WeatherVM = koinViewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val results by vm.searchState.collectAsStateWithLifecycle()
-    val nav = LocalNavController.current
     val locale = currentAppLocale()
-    val use24 = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val areaLabel = stringResource(R.string.wx_current_area)
+    val use24 = android.text.format.DateFormat.is24HourFormat(context)
     var detail by rememberSaveable { mutableStateOf<WeatherDetail?>(null) }
     var dayParent by rememberSaveable { mutableStateOf<WeatherDetail?>(null) }
     var dayIndex by rememberSaveable { mutableIntStateOf(0) }
@@ -48,6 +56,30 @@ import java.time.format.FormatStyle
     var rename by rememberSaveable { mutableStateOf(false) }
     var villageLabel by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
+    var autoLocating by remember { mutableStateOf(false) }
+    LaunchedEffect(lifecycle, context, city, forget, rename) {
+        if (!city && !forget && !rename) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            vm.restoreSavedPlace()
+            val source = AndroidWeatherLocation(context.applicationContext)
+            // No automatic permission request: only a disclosed, already-granted initial
+            // area selection can be claimed here, and only while this page is visible.
+            val claimed = withContext(Dispatchers.IO) {
+                WeatherAndroid.claimInitialLocation(context, source.hasPermission())
+            }
+            if (claimed) {
+                autoLocating = true
+                try {
+                    val result = locateForWeather(source, areaLabel)
+                    if (result is DeviceLocationResult.Area && source.hasPermission() &&
+                        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        withContext(Dispatchers.IO) { WeatherAndroid.chooseInitialLocation(context, result.place) }
+                        vm.restoreSavedPlace()
+                    }
+                } finally { autoLocating = false }
+            }
+        }
+    }
+    val visibleForecastState = if (autoLocating && state.place == null) state.copy(loading = true) else state
     val holder = rememberSaveableStateHolder()
     val go: (WeatherDetail, Int) -> Unit = { next, index ->
         if (next == WeatherDetail.Day) { dayParent = detail; dayIndex = index }
@@ -56,7 +88,7 @@ import java.time.format.FormatStyle
     val back: () -> Unit = {
         when(detail) {
             WeatherDetail.Day -> { detail = dayParent; dayParent = null }
-            null -> { nav.popBackStack(); Unit }
+            null -> onClose()
             else -> { detail = null }
         }
     }
@@ -80,6 +112,9 @@ import java.time.format.FormatStyle
                         DropdownMenuItem(text={Text(stringResource(R.string.wx_refresh))},enabled=state.place!=null && !state.loading,
                             onClick={menu=false;vm.refresh()})
                         DropdownMenuItem(text={Text(stringResource(R.string.wx_source))},onClick={menu=false;go(WeatherDetail.Sources,0)})
+                        DropdownMenuItem(text={Text(stringResource(R.string.wx_farm_weather_details))},onClick={
+                            menu=false;openFarmTools(context, FarmEntry.RainIrrigation)
+                        })
                         state.place?.takeIf { it.isApproximateWeatherArea() }?.let { place ->
                             DropdownMenuItem(text={Text(stringResource(R.string.wx_rename_area))},onClick={
                                 menu=false; villageLabel=if(place.isGenericWeatherArea()) "" else place.name; rename=true
@@ -94,7 +129,7 @@ import java.time.format.FormatStyle
         Crossfade(targetState=detail, modifier=Modifier.fillMaxSize().padding(padding),
             animationSpec=tween(duration), label="weather_detail") { shown ->
             if (shown == null) holder.SaveableStateProvider("dashboard") {
-                ForecastDashboard(state,hours,{hours=it},locale,use24,{vm.resetSearch();city=true},vm::refresh,go)
+                ForecastDashboard(visibleForecastState,hours,{hours=it},locale,use24,{vm.resetSearch();city=true},vm::refresh,go)
             } else holder.SaveableStateProvider(shown.name + if (shown==WeatherDetail.Day) dayIndex else "") {
                 WeatherDetails(shown,dayIndex,state,hours,{hours=it},locale,use24,{vm.resetSearch();city=true},go)
             }

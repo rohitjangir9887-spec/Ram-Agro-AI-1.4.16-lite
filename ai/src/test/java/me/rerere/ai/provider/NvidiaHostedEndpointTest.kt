@@ -782,4 +782,46 @@ class NvidiaHostedEndpointTest {
             nvidiaAutoRequestMessages(listOf(photo, UIMessage.user("What plant is this photo? "))).first())
     }
 
+    @Test fun autoTextReasoningOnlyFallsBackButNeverReplaysVisibleOrToolOutput() = runBlocking {
+        val preferred = "nvidia/nemotron-3.5-lightning-30b-a3b"
+        val backup = "test/backup-mini"
+        for (mode in listOf("reasoning-only", "reasoning-drop", "visible-drop", "tool-drop")) {
+            val posted = mutableListOf<String>()
+            val http = object : PlatformHttpClient {
+                override suspend fun execute(request: PlatformHttpRequest): PlatformHttpResponse {
+                    assertEquals("GET", request.method)
+                    return PlatformHttpResponse(200, emptyMap(), """{"data":[{"id":"$preferred"},{"id":"$backup"}]}""".encodeToByteArray())
+                }
+                override fun streamEvents(request: PlatformHttpRequest): Flow<PlatformServerEvent> = kotlinx.coroutines.flow.flow {
+                    val model = Json.parseToJsonElement(request.body!!.decodeToString()).jsonObject.getValue("model").jsonPrimitive.content
+                    posted += model
+                    emit(PlatformServerEvent.Open(200))
+                    if (model == preferred) {
+                        emit(PlatformServerEvent.Event(data = """{"choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"discarded only on fallback"},"finish_reason":null}]}"""))
+                        when (mode) {
+                            "visible-drop" -> emit(PlatformServerEvent.Event(data = """{"choices":[{"index":0,"delta":{"content":"partial"},"finish_reason":null}]}"""))
+                            "tool-drop" -> emit(PlatformServerEvent.Event(data = """{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"fixture-call","type":"function","function":{"name":"fixture","arguments":"{}"}}]},"finish_reason":null}]}"""))
+                        }
+                        if (mode == "reasoning-only") emit(PlatformServerEvent.Event(data = "[DONE]"))
+                        else emit(PlatformServerEvent.Failure(statusCode = 200, message = "fixture disconnect"))
+                    } else {
+                        emit(PlatformServerEvent.Event(data = """{"choices":[{"index":0,"delta":{"role":"assistant","content":"real backup answer"},"finish_reason":"stop"}]}"""))
+                        emit(PlatformServerEvent.Event(data = "[DONE]"))
+                    }
+                }
+            }
+            val received = mutableListOf<me.rerere.ai.ui.MessageChunk>()
+            val error = runCatching { withTimeout(3_000) { OpenAIProvider(http, media).streamText(provider(), messages, TextGenerationParams(model = nvidiaAutoModel())).toList(received) } }.exceptionOrNull()
+            if (mode in listOf("reasoning-only", "reasoning-drop")) {
+                assertNull(error)
+                assertEquals(listOf(preferred, backup), posted)
+                assertTrue(received.toString().contains("real backup answer"))
+                assertFalse(received.toString().contains("discarded only on fallback"))
+            } else {
+                assertTrue(error is me.rerere.ai.util.ProviderStreamInterrupted)
+                assertEquals(listOf(preferred), posted)
+                assertTrue(received.any { it.hasNvidiaContent() })
+            }
+        }
+    }
 }

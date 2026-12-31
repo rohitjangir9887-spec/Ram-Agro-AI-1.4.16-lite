@@ -2,6 +2,12 @@ package me.rerere.rikkahub.ui.pages.chat
 
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
 
+import android.widget.Toast
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.RadioButton
+import androidx.compose.material.icons.rounded.Language
+import com.ramagro.ai.FarmHostSetup
+import me.rerere.rikkahub.utils.getActivity
 import androidx.core.net.toUri
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -130,6 +136,8 @@ fun ChatDrawerContent(
     val currentAssistant = settings.getAssistantById(current.assistantId) ?: settings.getCurrentAssistant()
 
     // Search expansion state - hoisted here so drawer width can animate
+    var showLanguagePicker by remember { mutableStateOf(false) }
+    var pendingLanguage by remember { mutableStateOf(FarmHostSetup.language(context) ?: "en") }
     var isSearchExpanded by remember(vm) { mutableStateOf(false) }
     val drawerWidth by animateDpAsState(
         targetValue = if (isSearchExpanded) expandedWidth else collapsedWidth,
@@ -401,6 +409,17 @@ fun ChatDrawerContent(
                         )
 
                         DrawerAction(
+                            icon = { Icon(Icons.Rounded.Language, contentDescription = null) },
+                            label = stringResource(R.string.drawer_app_language),
+                            onClick = {
+                                pendingLanguage = FarmHostSetup.language(context) ?: "en"
+                                showLanguagePicker = true
+                            },
+                            containerColor = itemColor,
+                            size = actionButtonSize,
+                        )
+
+                        DrawerAction(
                             icon = {
                                 LastChatSettingsIcon(contentDescription = null)
                             },
@@ -415,6 +434,40 @@ fun ChatDrawerContent(
                     }
                 },
             )
+
+            if (showLanguagePicker) {
+                AlertDialog(
+                    onDismissRequest = { showLanguagePicker = false },
+                    title = { Text(stringResource(R.string.drawer_app_language)) },
+                    text = {
+                        Column {
+                            listOf("hi" to "हिन्दी", "en" to "English").forEach { (code, label) ->
+                                Row(
+                                    Modifier.fillMaxWidth().selectable(selected = pendingLanguage == code,
+                                        onClick = { pendingLanguage = code }).padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    RadioButton(selected = pendingLanguage == code, onClick = null)
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(label)
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            if (FarmHostSetup.saveLanguage(context, pendingLanguage)) {
+                                ChatSessionDraftStore.put(current.id, inputState.toDraft())
+                                showLanguagePicker = false
+                                context.getActivity()?.recreate()
+                            } else Toast.makeText(context, R.string.drawer_app_language_save_failed, Toast.LENGTH_SHORT).show()
+                        }) { Text(stringResource(R.string.save)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showLanguagePicker = false }) { Text(stringResource(R.string.cancel)) }
+                    },
+                )
+            }
 
             // Character picker sheet
             if (showCharacterPicker) {

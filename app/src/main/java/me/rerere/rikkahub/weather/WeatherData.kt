@@ -45,6 +45,8 @@ enum class WeatherKind {
 data class WeatherNow(
     val time: LocalDateTime, val temperatureC: Double, val feelsLikeC: Double?, val humidityPercent: Int?,
     val windKmh: Double?, val precipitationMm: Double?, val intervalSeconds: Int?, val isDay: Boolean?, val condition: WeatherKind,
+    // Regional model volumetric water fraction, uppermost 0–1 cm, not a field sensor.
+    val surfaceSoilMoisture: Double? = null,
 )
 data class WeatherDay(
     val date: LocalDate, val condition: WeatherKind, val minC: Double?, val maxC: Double?,
@@ -130,6 +132,7 @@ internal object WeatherJson {
             cur.num("wind_speed_10m")?.takeIf { it >= 0 }, cur.num("precipitation")?.takeIf { it >= 0 },
             cur.int("interval")?.takeIf { it > 0 }, daylight(cur.int("is_day")),
             WeatherKind.fromWmo(cur.int("weather_code")),
+            cur.num("soil_moisture_0_to_1cm")?.takeIf { it in 0.0..1.0 },
         )
         val daily = root["daily"] as? JsonObject ?: throw WeatherFailure(WeatherIssue.InvalidData)
         val dates = daily["time"] as? JsonArray ?: throw WeatherFailure(WeatherIssue.InvalidData)

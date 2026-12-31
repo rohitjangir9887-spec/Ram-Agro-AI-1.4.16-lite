@@ -6,12 +6,17 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,9 +27,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -66,6 +73,34 @@ fun DataTable(
     // Capture the actual bubble viewport first so two-column answers can wrap
     // within it instead of silently pushing the second column off screen.
     BoxWithConstraints(modifier = modifier) {
+        val columns = max(headers.size, rows.maxOfOrNull { it.size } ?: 0)
+        val fontScale = maxOf(1f, LocalDensity.current.fontScale,
+            LocalTextStyle.current.fontSize.value.takeIf { it.isFinite() }?.div(16f) ?: 1f)
+        if (rows.isNotEmpty() && shouldStackTable(maxWidth.value, columns, fontScale)) {
+            Column(Modifier.fillMaxWidth().testTag("markdown_table_stacked"),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                rows.forEachIndexed { rowIndex, row ->
+                    Surface(modifier = Modifier.fillMaxWidth(), shape = tableShape,
+                        color = surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (columnIndex in 0 until columns) {
+                                if (columnIndex != 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                val label = headers.getOrNull(columnIndex)
+                                if (label != null) ProvideTextStyle(MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)) {
+                                    label()
+                                }
+                                Box(Modifier.fillMaxWidth().testTag("markdown_table_body_${rowIndex}_$columnIndex")) {
+                                    row.getOrNull(columnIndex)?.invoke()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return@BoxWithConstraints
+        }
         val viewportPx = constraints.maxWidth
         Column {
             Box(

@@ -30,6 +30,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import java.time.LocalDate
+import java.time.ZoneId
 import coil3.compose.AsyncImage
 import com.ramagro.ai.R
 import com.ramagro.ai.data.model.AgriArticle
@@ -46,7 +52,26 @@ fun SchemesScreen(vm: MainViewModel, lang: String, onBack: () -> Unit, onAskAi: 
     val context = LocalContext.current
     val prefs by vm.prefs.collectAsState()
     var filter by remember { mutableStateOf(SchemeApplicationFilter.ALL) }
-    val visible = vm.schemes.filter { filter.accepts(farmSchemeGuide(it.id, en)?.applicationStatus ?: SchemeApplicationStatus.CHECK_PORTAL) }
+    val hasVerified = vm.schemes.any {
+        farmSchemeGuide(it.id, en)?.applicationStatus?.let { status ->
+            status != SchemeApplicationStatus.CHECK_PORTAL
+        } == true
+    }
+    val visible = vm.schemes.filter {
+        !hasVerified || filter.accepts(farmSchemeGuide(it.id, en)?.applicationStatus ?: SchemeApplicationStatus.CHECK_PORTAL)
+    }
+    val zone = remember { ZoneId.of("Asia/Kolkata") }
+    var today by remember { mutableStateOf(LocalDate.now(zone)) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Recalculate age while visible, without any network request or change to the reviewed date.
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                today = LocalDate.now(zone)
+                delay(3_600_000L)
+            }
+        }
+    }
     Column(modifier = Modifier.fillMaxSize().background(c.bg)) {
         Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             AppHeader(title = if (en) "Govt. Schemes" else "सरकारी कृषि योजनाएँ", onBack = onBack)
@@ -56,10 +81,20 @@ fun SchemesScreen(vm: MainViewModel, lang: String, onBack: () -> Unit, onAskAi: 
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                Text(if (en) "Official references reviewed 30 Dec 2026. Current terms and application availability must be checked on the official portal; this is not live eligibility data." else
-                    "आधिकारिक संदर्भ 30 दिसंबर 2026 को जाँचे गए। वर्तमान शर्तें व आवेदन की उपलब्धता आधिकारिक पोर्टल पर देखें; यह लाइव पात्रता डेटा नहीं है।", style = MaterialTheme.typography.bodySmall, color = c.text2)
+                RaCard {
+                    Text(if (en) "Official scheme directory" else "आधिकारिक योजना सूची", fontWeight = FontWeight.Bold, color = c.text)
+                    Text(if (en) "Saved reference list. A verified live feed for deadlines and availability is not available; automatic live updates are not supported. Open the official directory for current data. This app does not send farmer records." else
+                        "सहेजी संदर्भ सूची। अंतिम तिथि और उपलब्धता के लिए सत्यापित लाइव फ़ीड नहीं है; स्वतः लाइव अपडेट उपलब्ध नहीं हैं। ताज़ा जानकारी के लिए आधिकारिक सूची खोलें। ऐप किसान के रिकॉर्ड नहीं भेजता।", style = MaterialTheme.typography.bodySmall, color = c.text2)
+                    PrimaryButton(text = if (en) "Latest agriculture schemes" else "ताज़ा कृषि योजनाएँ",
+                        icon = Icons.Default.OpenInNew, variant = ButtonVariant.SOFT, compact = true,
+                        onClick = { IntentHelper.openUrl(context, officialFarmSchemeCatalog(en)) })
+                    TextButton(onClick = { IntentHelper.openUrl(context, RAJASTHAN_SCHEME_CATALOG) },
+                        modifier = Modifier.fillMaxWidth().testTag("scheme_rajasthan_directory")) {
+                        Text(if (en) "Rajasthan schemes · myScheme" else "राजस्थान की योजनाएँ · myScheme")
+                    }
+                }
             }
-            item {
+            if (hasVerified) item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(SchemeApplicationFilter.entries) { option ->
                         FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(option.label(en)) })
@@ -76,14 +111,7 @@ fun SchemesScreen(vm: MainViewModel, lang: String, onBack: () -> Unit, onAskAi: 
                 val saved = prefs.savedSchemes.contains(s.id)
                 val guide = farmSchemeGuide(s.id, en)
                 RaCard {
-                    // A consistent local illustration, not a fetched or official photograph.
-                    Box(Modifier.fillMaxWidth().aspectRatio(3.2f).clip(RoundedCornerShape(14.dp)).background(c.greenTint)) {
-                        Row(Modifier.fillMaxSize().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(when (s.id) { "s1", "s3" -> Icons.Default.AccountBalance; "s2" -> Icons.Default.Agriculture; "s4" -> Icons.Default.Eco; else -> Icons.Default.Grass }, contentDescription = null, tint = c.primary, modifier = Modifier.size(38.dp))
-                            Text(if (en) "Illustrative icon · not official photo" else "स्थानीय चित्र-चिह्न · आधिकारिक फोटो नहीं", color = c.text2, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
+                    // Category icon, not an official photo. No unlicensed photo is bundled.
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -97,7 +125,11 @@ fun SchemesScreen(vm: MainViewModel, lang: String, onBack: () -> Unit, onAskAi: 
                                 SchemeApplicationStatus.CHECK_PORTAL -> BadgeTone.NEUTRAL
                             })
                             Spacer(Modifier.height(6.dp))
-                            Text(guide?.title ?: s.name, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = c.text)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(when (s.id) { "s1", "s3" -> Icons.Default.AccountBalance; "s2" -> Icons.Default.Agriculture; "s4" -> Icons.Default.Eco; else -> Icons.Default.Grass },
+                                    contentDescription = null, tint = c.primary, modifier = Modifier.size(24.dp))
+                                Text(guide?.title ?: s.name, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = c.text)
+                            }
                             Spacer(Modifier.height(8.dp))
                             Text(if (en) "What it is" else "योजना क्या है", fontWeight = FontWeight.SemiBold, color = c.primary)
                             Text(guide?.purpose ?: s.benefit, fontSize = 14.sp, color = c.text)
@@ -107,10 +139,15 @@ fun SchemesScreen(vm: MainViewModel, lang: String, onBack: () -> Unit, onAskAi: 
                             guide?.let {
                                 Spacer(Modifier.height(6.dp))
                                 Text(if (en) "Application dates" else "आवेदन तिथियाँ", fontWeight = FontWeight.SemiBold, color = c.primary)
-                                Text((if (en) "Start: " else "शुरू: ") + (it.applicationStart ?: if (en) "Not verified" else "सत्यापित नहीं") +
-                                    (if (en) "  ·  End: " else "  ·  अंत: ") + (it.applicationEnd ?: if (en) "Not verified" else "सत्यापित नहीं"), color = c.text2, style = MaterialTheme.typography.bodySmall)
-                                Text((if (en) "Official source: " else "आधिकारिक स्रोत: ") + it.source +
-                                    (if (en) " · Reference checked: " else " · संदर्भ जाँच: ") + it.referenceCheckedOn, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+                                Text((if (en) "Start: " else "शुरू: ") + (it.applicationStart ?: if (en) "Not verified" else "सत्यापित नहीं"), color = c.text2, style = MaterialTheme.typography.bodySmall)
+                                Text((if (en) "Last date: " else "अंतिम तिथि: ") + (it.applicationEnd ?: if (en) "Not verified" else "सत्यापित नहीं"), color = c.text2, style = MaterialTheme.typography.bodySmall)
+                                Text((if (en) "Official source: " else "आधिकारिक स्रोत: ") + it.source, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+                                val age = schemeReferenceAgeDays(it.referenceCheckedOn, today)
+                                Text((if (en) "Reference checked: " else "संदर्भ जाँच: ") + it.referenceCheckedOn +
+                                    (age?.let { days ->
+                                        if (days == 0L) (if (en) " · today" else " · आज")
+                                        else if (en) " · $days days ago" else " · $days दिन पहले"
+                                    } ?: ""), style = MaterialTheme.typography.bodySmall, color = c.textMuted)
                             }
                         }
                         IconButton(onClick = { vm.toggleSavedScheme(s.id) }) {
@@ -129,6 +166,12 @@ fun SchemesScreen(vm: MainViewModel, lang: String, onBack: () -> Unit, onAskAi: 
                         compact = true,
                         onClick = { IntentHelper.openUrl(context, guide?.url ?: s.url) }
                     )
+                    if (s.id == "s1") {
+                        TextButton(onClick = { IntentHelper.openUrl(context, PM_KISAN_REGISTRATION) },
+                            modifier = Modifier.fillMaxWidth().testTag("scheme_pmkisan_registration")) {
+                            Text(if (en) "New farmer registration" else "नए किसान का पंजीकरण")
+                        }
+                    }
                     if (guide != null && onAskAi != null) {
                         TextButton(onClick = { onAskAi(if (en) "Explain ${guide.title} and official application steps." else "${guide.title} और आधिकारिक आवेदन प्रक्रिया समझाइए।") }, modifier = Modifier.fillMaxWidth().testTag("farm_scheme_ai_${s.id}")) {
                             Text(if (en) "Ask AI about this scheme" else "इस योजना के बारे में AI से पूछें")

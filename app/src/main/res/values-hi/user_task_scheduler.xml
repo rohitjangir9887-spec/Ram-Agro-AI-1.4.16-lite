@@ -30,8 +30,8 @@
     <string name="task_scheduler_status_opened">ड्राफ़्ट में खोला गया</string>
     <string name="task_scheduler_status_failed">पूरा नहीं हुआ</string>
     <string name="task_scheduler_status_cancelled">रद्द</string>
-    <string name="task_scheduler_notification_ready">जवाब तैयार है। चैट मेन्यू → शेड्यूल किए काम खोलें।</string>
-    <string name="task_scheduler_notification_review">काम देखने का समय हो गया। चैट मेन्यू → शेड्यूल किए काम खोलें।</string>
+    <string name="task_scheduler_notification_ready">जवाब तैयार है। सेटिंग्स → डेटा → पुराने शेड्यूल किए काम खोलें।</string>
+    <string name="task_scheduler_notification_review">काम देखने का समय हो गया। सेटिंग्स → डेटा → पुराने शेड्यूल किए काम खोलें।</string>
     <string name="task_scheduler_repeat">दोहराएँ</string>
     <string name="task_scheduler_once">एक बार</string>
     <string name="task_scheduler_daily">रोज़</string>
@@ -45,4 +45,8 @@
     <string name="task_scheduler_cancel_edit">बदलाव रद्द करें</string>
     <string name="task_scheduler_last_answer">पिछला पूरा जवाब</string>
     <string name="task_scheduler_edit_stale">काम लोड हो रहा है या बदल चुका है। नहीं दिखने पर बदलाव रद्द करके दोबारा खोलें।</string>
+    <string name="task_scheduler_legacy_title">पुराने शेड्यूल किए काम</string>
+    <string name="task_scheduler_legacy_hint">पहले से तय काम देखें या रद्द करें। यहाँ नए काम शेड्यूल नहीं किए जा सकते।</string>
+    <string name="task_scheduler_legacy_cancel">काम रद्द करें</string>
+    <string name="task_scheduler_legacy_error">पुराने काम नहीं खुल पाए या अपडेट नहीं हुए। सेटिंग्स फिर खोलकर कोशिश करें।</string>
 </resources>

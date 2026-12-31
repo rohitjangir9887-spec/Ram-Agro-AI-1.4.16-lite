@@ -19,7 +19,7 @@ internal object WeatherEndpoints {
     }
     fun forecast(p: WeatherPlace) =
         "https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}" +
-        "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m" +
+        "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,soil_moisture_0_to_1cm" +
         "&hourly=temperature_2m,relative_humidity_2m,precipitation,precipitation_probability,weather_code,wind_speed_10m,is_day,uv_index" +
         "&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max,precipitation_sum,uv_index_max" +
         "&temperature_unit=celsius&wind_speed_unit=kmh&precipitation_unit=mm&timezone=auto&forecast_days=4"
@@ -66,12 +66,12 @@ internal class WeatherRepository(private val wire: WeatherTransport, private val
     }
 
     /** Refresh only a previously selected public/coarse place, while the caller is in the foreground. */
-    suspend fun refreshSelectedHome(): WeatherSnapshot? {
+    suspend fun refreshSelectedHome(forceRefresh: Boolean = false): WeatherSnapshot? {
         val place = store.selected() ?: return null
-        recentHomeSnapshot()?.let { return it }
+        if (!forceRefresh) recentHomeSnapshot()?.let { return it }
         return try {
-            val snapshot = load(place)
-            snapshot.takeIf { store.selected() == place && it.origin != WeatherOrigin.OfflineCache }
+            val snapshot = load(place, forceRefresh)
+            snapshot.takeIf { store.selected() == place && (forceRefresh || it.origin != WeatherOrigin.OfflineCache) }
         } catch (_: WeatherFailure) { null }
     }
 

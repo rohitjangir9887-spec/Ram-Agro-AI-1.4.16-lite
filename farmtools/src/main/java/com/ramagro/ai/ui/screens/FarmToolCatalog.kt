@@ -37,7 +37,6 @@ internal object FarmToolCatalog {
         FarmToolItem("weather", FarmToolGroup.FIELD, "Weather", "मौसम", "Optional town forecast", "नगर का वैकल्पिक पूर्वानुमान", "forecast rain temperature humidity बारिश तापमान हवा"),
         FarmToolItem("calendar", FarmToolGroup.FIELD, "Crop Calendar", "फसल कैलेंडर", "Saved crops and sowing dates", "सहेजी फसल और बुवाई तिथियाँ", "calendar sowing crop planning dates कैलेंडर बुवाई"),
         FarmToolItem("scanner", FarmToolGroup.FIELD, "Crop observation", "फ़सल अवलोकन", "Save a photo and field notes", "फ़ोटो और खेत का विवरण सहेजें", "crop scan camera leaf pest nutrient plant id स्कैन पत्ती फोटो रोग"),
-        FarmToolItem("radar", FarmToolGroup.FIELD, "Pest observations", "कीट अवलोकन", "Local sightings and optional weather risk", "स्थानीय अवलोकन और मौसम जोखिम", "pest radar disease कीट रोग रडार"),
         FarmToolItem("map", FarmToolGroup.FIELD, "Field map", "खेत का नक्शा", "Offline boundary measurement and GPS", "ऑफ़लाइन सीमाएँ और GPS माप", "plot geolocation area boundary map जमीन खसरा नाप"),
         FarmToolItem("farms", FarmToolGroup.PERSONAL, "My farms & diary", "मेरे खेत और डायरी", "Plots, crops, and activity history", "खेत, फसल और गतिविधि रिकॉर्ड", "farm diary irrigation record plot खेत फसल सिंचाई"),
         FarmToolItem("diary", FarmToolGroup.PERSONAL, "Farm Diary", "खेती डायरी", "Record and review farm activities", "खेती के काम दर्ज करें", "diary activity irrigation history डायरी सिंचाई"),

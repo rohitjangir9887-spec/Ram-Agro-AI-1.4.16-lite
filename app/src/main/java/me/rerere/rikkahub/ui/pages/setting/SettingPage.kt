@@ -258,6 +258,7 @@ fun SettingPage(
                         contentPadding = mainSettingItemPadding,
                         onClick = { navController.navigate(Screen.SettingChatStorage) },
                     )
+                    LegacyScheduledTaskSetting(mainSettingItemPadding)
                 }
             }
 

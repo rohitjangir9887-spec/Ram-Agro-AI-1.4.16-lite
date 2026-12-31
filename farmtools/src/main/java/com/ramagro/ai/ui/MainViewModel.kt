@@ -79,6 +79,7 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
 
     private val hasPlace: Boolean get() = _selectedTownIndex.value != null
     private var consentForce = false
+    private var authorizedHostWeatherTown: String? = null
     private var weatherBeforeRequest: WeatherData? = null
     private var pendingWeather: kotlinx.coroutines.Job? = null
     private var cachedWeatherJob: kotlinx.coroutines.Job? = null
@@ -87,13 +88,6 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
 
     private val _isOnline = MutableStateFlow(checkOnline(application))
     val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
-
-    // Only locally entered observations and the already-requested forecast can populate radar.
-    val radarReports: StateFlow<List<PestRadarReport>> = combine(
-        userPestReports, _weather, _locationName
-    ) { local, wx, loc ->
-        local + GeoMath.computeWeatherPestRisks(wx, loc, GeoMath.todayIstDate())
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _forecastConsent = MutableStateFlow<Int?>(null)
     val forecastConsent: StateFlow<Int?> = _forecastConsent.asStateFlow()
@@ -154,10 +148,6 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
     var calcInitialArea: Double = 1.0
     var tokenPrefill: TokenPrefill? = null
     var initialArticleId: String? = null
-    var radarPrefillCrop: String = ""
-    var radarPrefillSymptoms: String = ""
-    var radarPrefillPhoto: String = ""
-    var radarOpenSubmitForm: Boolean = false
 
     private val cm = application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -221,16 +211,6 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
             if (next) "Weather alert preference enabled" else "Weather alert disabled"
         } else {
             if (next) "मौसम चेतावनी सूचना चालू की गई" else "मौसम चेतावनी सूचना बंद"
-        })
-    }
-
-    fun toggleDiseaseAlert() = viewModelScope.launch {
-        val next = !prefs.value.diseaseAlert
-        repo.prefs.setDiseaseAlert(next)
-        showToast(if (prefs.value.lang == "en") {
-            if (next) "Disease radar alert preference enabled" else "Disease radar alert disabled"
-        } else {
-            if (next) "कीट/रोग सूचना चालू की गई (केवल सत्यापित रिपोर्ट हेतु)" else "कीट/रोग सूचना बंद"
         })
     }
 
@@ -330,46 +310,81 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
             if (showFeedback) showToast(if (prefs.value.lang == "en") "Choose a town or use approximate GPS first" else "पहले नगर चुनें या अनुमानित GPS लें")
             return
         }
-        // Consent is single-use and tied to the exact selected public town.
-        stopForecastScreen()
-        consentForce = force
-        _forecastConsent.value = city
+        if (pendingWeather?.isActive == true) return
+        if (canAutoLoadForecast(city)) {
+            dismissForecast()
+            loadCityForecast(city, force)
+        } else {
+            stopForecastScreen()
+            consentForce = force
+            _forecastConsent.value = city
+        }
     }
 
     /** Only the affirmative button in the visible consent dialog calls this. */
     fun confirmCityForecast(city: Int) {
         if (city != _forecastConsent.value || city != _selectedTownIndex.value) return
         val force = consentForce
+        val publicId = FarmForecastCatalog.at(city)?.publicId ?: return
+        com.ramagro.ai.FarmHostSetup.recordWeatherDecision(getApplication(), publicId, com.ramagro.ai.FarmForecastDecision.Allowed)
         dismissForecast()
         loadCityForecast(city, force)
     }
 
-    /** Host had already selected this weather area. Its locally resolved public town is not private GPS.
-     * Never apply the host consent to another town the farmer selected separately.
-     */
-    fun refreshSharedHostForecast(hostPublicId: String) {
-        val city = _selectedTownIndex.value ?: return
-        val currentId = FarmForecastCatalog.at(city)?.publicId
-        if (!com.ramagro.ai.FarmSharedWeatherPolicy.canReuse(hostPublicId, currentId)) return
-        if (pendingWeather?.isActive == true) return
-        dismissForecast()
-        loadCityForecast(city, force = false)
+    private fun canAutoLoadForecast(city: Int): Boolean {
+        val publicId = FarmForecastCatalog.at(city)?.publicId ?: return false
+        return com.ramagro.ai.FarmSharedWeatherPolicy.canAutoLoad(
+            authorizedHostWeatherTown, publicId, com.ramagro.ai.FarmHostSetup.weatherDecision(getApplication(), publicId))
     }
 
-    private fun loadCityForecast(city: Int, force: Boolean) {
+    /** Explicit Keep offline blocks automatic requests, including a matching host selection.
+     * Cached local data can remain visible but never be mislabeled as live. */
+    fun keepTownOffline(city: Int? = _selectedTownIndex.value) {
+        if (city == null || city != _selectedTownIndex.value) return
+        val id = FarmForecastCatalog.at(city)?.publicId ?: return
+        com.ramagro.ai.FarmHostSetup.recordWeatherDecision(getApplication(), id, com.ramagro.ai.FarmForecastDecision.Offline)
+        stopForecastScreen()
+        if (_weather.value.status == WeatherLoadStatus.READY) _weather.value = _weather.value.copy(live = false)
+    }
+
+    fun updateSharedHostWeatherTown(publicId: String?) {
+        authorizedHostWeatherTown = publicId
+    }
+
+    /** Called only from a visible Home/Weather screen. No new GPS or permission prompt. */
+    fun refreshPreviouslyAuthorizedForecast() {
+        val city = _selectedTownIndex.value ?: return
+        if (!canAutoLoadForecast(city) || pendingWeather?.isActive == true || _forecastConsent.value != null) return
+        loadCityForecast(city, force = false, showFeedback = false)
+    }
+
+    fun refreshSharedHostForecast(hostPublicId: String) {
+        updateSharedHostWeatherTown(hostPublicId)
+        refreshPreviouslyAuthorizedForecast()
+    }
+
+    private fun loadCityForecast(city: Int, force: Boolean, showFeedback: Boolean = true) {
         pendingWeather?.cancel()
         val previous = _weather.value.takeIf { it.status == WeatherLoadStatus.READY }
         weatherBeforeRequest = previous
-        _weather.value = WeatherData(status = WeatherLoadStatus.LOADING)
+        _weather.value = previous?.copy(status = WeatherLoadStatus.LOADING)
+            ?: WeatherData(status = WeatherLoadStatus.LOADING)
         pendingWeather = viewModelScope.launch {
             val lang = prefs.value.lang
             try {
+                val cached = repo.api.cachedCityForecast(city, lang)
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (city != _selectedTownIndex.value) return@launch
+                if (cached != null) {
+                    weatherBeforeRequest = cached
+                    _weather.value = cached.copy(status = WeatherLoadStatus.LOADING)
+                }
                 val result = repo.api.fetchCityForecast(city, lang, forceRefresh = force, networkValidated = checkOnline(getApplication()))
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 if (city != _selectedTownIndex.value) return@launch
                 _weather.value = result
                 weatherBeforeRequest = null
-                showToast(when {
+                if (showFeedback) showToast(when {
                     result.status == WeatherLoadStatus.ERROR -> result.errorMessage
                     result.isStale -> if (lang == "en") "Showing dated cached forecast" else "सहेजा पुराना पूर्वानुमान दिख रहा है"
                     !result.live -> if (lang == "en") "Showing recent cached forecast" else "हाल का सहेजा पूर्वानुमान"
@@ -386,7 +401,7 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
               catch (_: Exception) {
-                if (city == _selectedTownIndex.value) _weather.value = previous?.let { com.ramagro.ai.data.remote.FarmWeatherResponseParser.stale(it, lang) }
+                if (city == _selectedTownIndex.value) _weather.value = (weatherBeforeRequest ?: previous)?.let { com.ramagro.ai.data.remote.FarmWeatherResponseParser.stale(it, lang) }
                     ?: WeatherData(status = WeatherLoadStatus.ERROR, errorMessage = if (lang == "en") "Forecast unavailable. Retry or choose another town." else "पूर्वानुमान उपलब्ध नहीं। दोबारा कोशिश करें या नगर चुनें।")
                 weatherBeforeRequest = null
             }
@@ -415,60 +430,6 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
         if (index != null) { selectPublicTown(index); return true }
         showToast(if (prefs.value.lang == "en") "Choose a matching town from the offline directory." else "ऑफ़लाइन सूची से सही नगर चुनें।")
         return false
-    }
-
-    fun submitFarmerPestReport(
-        crop: String,
-        pestOrDisease: String,
-        symptoms: String,
-        cropStage: String,
-        severity: String,
-        observationDate: String,
-        photoPath: String,
-        includeGpsConsent: Boolean,
-        locationLabel: String
-    ) {
-        viewModelScope.launch {
-            val cur = _coords.value
-            val (fLat, fLng) = if (hasPlace && includeGpsConsent && GeoMath.isValidCoordinate(cur.lat, cur.lng)) {
-                GeoMath.fuzzCoordinateForPrivacy(cur.lat, cur.lng)
-            } else null to null
-            val rep = PestRadarReport(
-                id = "usr_${System.currentTimeMillis()}",
-                category = PestReportCategory.UNVERIFIED_FARMER,
-                crop = crop.trim().ifBlank { "अन्य फ़सल" },
-                pestOrDisease = pestOrDisease.trim().ifBlank { "असत्यापित लक्षण" },
-                symptoms = symptoms.trim(),
-                cropStage = cropStage.trim().ifBlank { "अज्ञात" },
-                severity = severity,
-                observationDate = observationDate.ifBlank { GeoMath.todayIstDate() },
-                lastUpdatedDate = GeoMath.todayIstDate(),
-                locationLabel = locationLabel.ifBlank { _locationName.value },
-                approxLat = fLat,
-                approxLng = fLng,
-                isDistrictLevelOnly = (fLat == null || fLng == null),
-                source = "किसान अवलोकन (इस डिवाइस पर स्थानीय)",
-                verificationNote = "असत्यापित किसान रिपोर्ट — विशेषज्ञ पुष्टि लंबित",
-                photoPath = photoPath,
-                guidance = "कृपया नज़दीकी KVK या किसान कॉल सेंटर (1800-180-1551) से पुष्टि करवाएँ।",
-                naturalAlternative = "निगरानी जारी रखें; बिना पुष्टि के रासायनिक छिड़काव से बचें।",
-                isUserOwned = true,
-                consentGiven = includeGpsConsent
-            )
-            val added = repo.addPestReport(rep)
-            if (added) {
-                showToast(if (prefs.value.lang == "en") "Observation saved locally (privacy applied)" else "रिपोर्ट स्थानीय रूप से सेव हुई (निजता सुरक्षित)")
-            } else {
-                showToast(if (prefs.value.lang == "en") "Duplicate report detected for same crop/date" else "इसी फ़सल व तारीख की डुप्लीकेट रिपोर्ट पहले से मौजूद है")
-            }
-        }
-    }
-
-    fun updateFarmerPestReport(id: String, symptoms: String, severity: String, note: String) {
-        viewModelScope.launch {
-            repo.updatePestReport(id, symptoms.trim(), severity, note.trim())
-            showToast(if (prefs.value.lang == "en") "Report updated" else "रिपोर्ट अपडेट हो गई")
-        }
     }
 
     fun deleteFarmerPestReport(id: String) {

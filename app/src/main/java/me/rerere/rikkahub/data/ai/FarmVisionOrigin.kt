@@ -39,13 +39,13 @@ internal object FarmVisionOrigin {
         val file = ownedFile(context, uri.toString()) ?: error("Not an owned photo")
         check(file.isFile)
         check(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean("public_ref_" + marker(file), true).commit())
+            .putBoolean("public_ref_v2_" + marker(file), true).commit())
     }
 
     fun allowsPublicReference(context: Context, rawUri: String): Boolean {
         val file = ownedFile(context, rawUri) ?: return false
         return file.isFile && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean("public_ref_" + marker(file), false)
+            .getBoolean("public_ref_v2_" + marker(file), false)
     }
 
     fun isReviewed(context: Context, rawUri: String): Boolean {

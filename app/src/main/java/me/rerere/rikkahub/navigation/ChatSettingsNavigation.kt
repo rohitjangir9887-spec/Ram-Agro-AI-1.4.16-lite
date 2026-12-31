@@ -35,9 +35,14 @@ internal fun rememberChatSettingsUriHandler(): UriHandler {
                 val farm = FarmChatDestination.fromUrl(uri)
                 if (farm != null) {
                     // User tap only; no preview/overlay dispatch and no automatic operation.
-                    if (open != null) context.startActivity(Intent(context, FarmToolsActivity::class.java)
-                        .putExtra(FarmChatDestination.EXTRA_ROUTE, farm.route)
-                        .putExtra(FarmHostSetup.EMBEDDED_EXTRA, true))
+                    if (open != null) {
+                        val target = if (farm == FarmChatDestination.WEATHER) {
+                            Intent(context, me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity::class.java)
+                        } else Intent(context, FarmToolsActivity::class.java)
+                            .putExtra(FarmChatDestination.EXTRA_ROUTE, farm.route)
+                            .putExtra(FarmHostSetup.EMBEDDED_EXTRA, true)
+                        context.startActivity(target)
+                    }
                     return
                 }
                 if (!SettingsShortcuts.consume(uri, open)) delegate.openUri(uri)

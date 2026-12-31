@@ -220,4 +220,31 @@ class NvidiaAutoRoutingTest {
         assertEquals(6, attempted.size)
         assertEquals("vendor6/model-6", attempted.last())
     }
+
+    @Test fun unrelatedTextAfterMediaUsesTextHistoryButVisualFollowupsRetainActualBytes() {
+        val photo = UIMessagePart.Image("file:///fixture/previous.jpg")
+        val earlier = UIMessage(role = MessageRole.USER, parts = listOf(UIMessagePart.Text("Wheat field"), photo))
+        val answer = UIMessage.assistant("The image shows a wheat field.")
+        val request = UIMessage.user("Explain nitrogen deficiency in wheat")
+        val normalized = nvidiaAutoRequestMessages(listOf(earlier, answer, request))
+        assertFalse(normalized.flatMap { it.parts }.any { it is UIMessagePart.Image })
+        assertTrue(normalized.first().parts.filterIsInstance<UIMessagePart.Text>().any { it.text == "Wheat field" })
+        assertSame(answer, normalized[1])
+        assertSame(request, normalized.last())
+        assertTrue(earlier.parts.contains(photo))
+        listOf("What is crop rotation?", "What is today's weather?", "weather?", "मौसम?", "मंडी भाव", "मौसम और बारिश बताओ", "Tell me more about wheat sowing").forEach { text ->
+            val messages = listOf(earlier, answer, UIMessage.user(text))
+            assertFalse(text, nvidiaAutoRequestMessages(messages).flatMap { it.parts }.any { it is UIMessagePart.Image })
+        }
+        val explicit = listOf("what plant is in this photo", "describe the earlier picture", "इस तस्वीर की पहचान करो",
+            "iska rang kya hai", "What is it?", "1:1 me", "tell me more")
+        explicit.forEach { text ->
+            val messages = listOf(earlier, answer, UIMessage.user(text))
+            assertEquals(text, messages, nvidiaAutoRequestMessages(messages))
+        }
+        val greeting = nvidiaAutoRequestMessages(listOf(earlier, answer, UIMessage.user("hi")))
+        assertEquals(1, greeting.size)
+        assertFalse(greeting.flatMap { it.parts }.any { it is UIMessagePart.Image })
+    }
+
 }

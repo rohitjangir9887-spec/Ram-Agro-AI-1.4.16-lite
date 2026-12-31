@@ -139,9 +139,11 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
     val haptics = rememberPremiumHaptics(enabled = settings.displaySetting.enableUIHaptics)
     val context = LocalContext.current
     var page by rememberSaveable {
-        mutableStateOf(if (FarmHostSetup.language(context) == null) SetupPage.Language else SetupPage.Permissions)
+        mutableStateOf(if (FarmHostSetup.language(context) == null) SetupPage.Language else SetupPage.DisplayName)
     }
     var languageError by remember { mutableStateOf(false) }
+    var displayName by rememberSaveable { mutableStateOf(settings.displaySetting.userNickname) }
+    var nameSaveError by remember { mutableStateOf(false) }
     // Secret stays in memory only until the user explicitly saves or leaves setup.
     var apiKey by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
@@ -157,7 +159,8 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
     BackHandler(enabled = true) {
         if (!saving) when (page) {
             SetupPage.Language -> Unit
-            SetupPage.Permissions -> page = SetupPage.Language
+            SetupPage.DisplayName -> page = SetupPage.Language
+            SetupPage.Permissions -> page = SetupPage.DisplayName
             SetupPage.NvidiaKey -> {
                 apiKey = ""
                 saveError = false
@@ -205,7 +208,7 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
                                 languageError = !FarmHostSetup.saveLanguage(context, code)
                                 if (!languageError) {
                                     haptics.perform(HapticPattern.Pop)
-                                    page = SetupPage.Permissions
+                                    page = SetupPage.DisplayName
                                     context.getActivity()?.recreate()
                                 }
                             },
@@ -214,12 +217,58 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
                     if (languageError) Text("भाषा नहीं सहेजी गई / Could not save language",
                         color = MaterialTheme.colorScheme.error)
                 }
+                SetupPage.DisplayName -> Column(
+                    modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(SetupEdgePadding),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                    ) {
+                        Text(stringResource(R.string.wizard_name_title), style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.wizard_name_privacy))
+                        OutlinedTextField(
+                            value = displayName,
+                            onValueChange = { displayName = it.take(ONBOARDING_NAME_MAX_LENGTH); nameSaveError = false },
+                            enabled = !saving,
+                            label = { Text(stringResource(R.string.wizard_name_label)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (nameSaveError) Text(stringResource(R.string.wizard_name_save_error), color = MaterialTheme.colorScheme.error)
+                    }
+                    Button(
+                        enabled = !saving,
+                        onClick = {
+                            if (displayName.isBlank()) page = SetupPage.Permissions
+                            else {
+                                saving = true
+                                nameSaveError = false
+                                vm.saveOnboardingDisplayName(displayName) { saved ->
+                                    saving = false
+                                    if (saved) page = SetupPage.Permissions else nameSaveError = true
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = AppShapes.ButtonRounded,
+                    ) { Text(stringResource(R.string.wizard_next)) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton(enabled = !saving, onClick = { page = SetupPage.Language }) { Text(stringResource(R.string.wizard_back)) }
+                        TextButton(enabled = !saving, onClick = {
+                            displayName = settings.displaySetting.userNickname
+                            nameSaveError = false
+                            page = SetupPage.Permissions
+                        }) { Text(stringResource(R.string.wizard_skip)) }
+                    }
+                }
                 SetupPage.Permissions -> RamAgroPermissionWizard(
                     onComplete = {
                         DevicePermissionPrefs.markSetupReviewed(context)
                         page = SetupPage.NvidiaKey
                     },
-                    onBack = { page = SetupPage.Language },
+                    onBack = { page = SetupPage.DisplayName },
                 )
                 SetupPage.NvidiaKey -> Column(
                     modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(SetupEdgePadding),
@@ -1412,7 +1461,7 @@ private fun setupCardColor(): Color {
     return MaterialTheme.colorScheme.surfaceContainerLow
 }
 
-private enum class SetupPage { Language, Permissions, NvidiaKey }
+private enum class SetupPage { Language, DisplayName, Permissions, NvidiaKey }
 
 @Composable
 private fun CustomProviderKeyPage(

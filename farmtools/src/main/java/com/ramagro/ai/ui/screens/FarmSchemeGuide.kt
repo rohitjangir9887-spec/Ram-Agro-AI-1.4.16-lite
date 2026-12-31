@@ -1,5 +1,18 @@
 package com.ramagro.ai.ui.screens
 
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+
+/** Fixed, public official URLs. Never append location, farmer records, or identifiers. */
+internal fun officialFarmSchemeCatalog(en: Boolean): String =
+    "https://www.myscheme.gov.in/${if (en) "" else "hi/"}search/category/Agriculture%2CRural%20%26%20Environment"
+internal const val RAJASTHAN_SCHEME_CATALOG = "https://www.myscheme.gov.in/search/state/Rajasthan"
+internal const val PM_KISAN_REGISTRATION = "https://pmkisan.gov.in/RegistrationFormupdated.aspx"
+
+/** Display reference age using the original reviewed date; a clock change cannot verify a source. */
+internal fun schemeReferenceAgeDays(checkedOn: String, today: LocalDate): Long? =
+    runCatching { ChronoUnit.DAYS.between(LocalDate.parse(checkedOn), today).takeIf { it >= 0 } }.getOrNull()
+
 /** Independently checked official references; intentionally no current amounts, deadlines or eligibility predictions. */
 internal enum class SchemeApplicationStatus {
     OPEN_VERIFIED, CLOSED_VERIFIED, CHECK_PORTAL;

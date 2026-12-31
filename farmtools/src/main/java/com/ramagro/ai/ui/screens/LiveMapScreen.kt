@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,6 +23,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -48,6 +51,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +73,10 @@ import kotlin.math.*
 private enum class MapStyleMode(val labelHi: String, val labelEn: String) {
     NORMAL("थीम", "Theme"), LIGHT("हल्का", "Light"), DARK("गहरा", "Dark")
 }
+
+// Session-only draft, never used for public tile requests.
+private data class PausedFieldDraft(val center: GeoPoint, val zoom: Int, val pan: Offset,
+    val corners: List<GeoPoint>, val locallyAnchored: Boolean)
 
 private fun latLngToWorld(lat: Double, lng: Double, zoom: Int): Pair<Double, Double> {
     val n = (1 shl zoom).toDouble()
@@ -105,11 +113,11 @@ fun LiveMapScreen(
     val accuracyM by vm.gpsAccuracyM.collectAsState()
     val locationName by vm.locationName.collectAsState()
     val prefs by vm.prefs.collectAsState()
-    val radarReports by vm.radarReports.collectAsState()
 
     var center by remember { mutableStateOf(coords) }
     var zoom by remember { mutableIntStateOf(if (startMeasure) 16 else 11) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var publicPanOffset by remember { mutableStateOf(Offset.Zero) }
     var mapSize by remember { mutableStateOf(IntSize(1, 1)) }
 
     var mapStyle by remember { mutableStateOf(MapStyleMode.NORMAL) }
@@ -120,9 +128,9 @@ fun LiveMapScreen(
 
     var measureMode by remember { mutableStateOf(startMeasure) }
     var walkRecordMode by remember { mutableStateOf(false) }
-    var showPestMarkers by remember { mutableStateOf(true) }
 
     var polygonPoints by remember { mutableStateOf<List<GeoPoint>>(emptyList()) }
+    var pausedFieldDraft by remember { mutableStateOf<PausedFieldDraft?>(null) }
     var localAnchor by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var onlineOptIn by remember(context) { mutableStateOf(FarmPublicMapConsent.enabled(context)) }
@@ -134,11 +142,26 @@ fun LiveMapScreen(
     val onlineAvailable = PublicMapViewport.allowed(true, publicTown != null, measureMode, localAnchor, polygonPoints.isNotEmpty())
     val onlineActive = onlineOptIn && onlineAvailable && zoom <= PublicMapViewport.MAX_ZOOM
     val visibleCenter = if (onlineActive && publicTown != null) GeoPoint(publicTown.lat, publicTown.lng) else center
+    val visiblePan = if (onlineActive) publicPanOffset else panOffset
+    val tileScale = if (onlineActive && LocalDensity.current.density >= 2f) 2f else 1f
     val publicWorld = latLngToWorld(visibleCenter.lat, visibleCenter.lng, zoom)
-    val tileLeft = publicWorld.first - mapSize.width / 2.0 - panOffset.x
-    val tileTop = publicWorld.second - mapSize.height / 2.0 - panOffset.y
-    val tileRequests = remember(onlineActive, zoom, tileLeft, tileTop, mapSize) {
-        if (onlineActive) PublicMapViewport.visible(zoom, tileLeft, tileTop, mapSize.width, mapSize.height) else emptyList()
+    val tileLeft = publicWorld.first - mapSize.width / (2.0 * tileScale) - visiblePan.x / tileScale
+    val tileTop = publicWorld.second - mapSize.height / (2.0 * tileScale) - visiblePan.y / tileScale
+    val tileWidth = ceil(mapSize.width / tileScale.toDouble()).toInt()
+    val tileHeight = ceil(mapSize.height / tileScale.toDouble()).toInt()
+    val tileRequests = remember(onlineActive, zoom, tileLeft, tileTop, tileWidth, tileHeight) {
+        if (onlineActive) PublicMapViewport.visible(zoom, tileLeft, tileTop, tileWidth, tileHeight) else emptyList()
+    }
+    val loadedTileCount = tileRequests.count { tileImages.containsKey(it) }
+    fun changeMapZoom(publicMode: Boolean, delta: Int, pivot: Offset = Offset(mapSize.width / 2f, mapSize.height / 2f)) {
+        val next = (zoom + delta).coerceIn(PublicMapViewport.MIN_ZOOM, if (publicMode) PublicMapViewport.MAX_ZOOM else 18)
+        if (next == zoom) return
+        val ratio = 2f.pow((next - zoom).toFloat())
+        val mapCentre = Offset(mapSize.width / 2f, mapSize.height / 2f)
+        val relative = if (pivot.x.isFinite() && pivot.y.isFinite()) pivot - mapCentre else Offset.Zero
+        if (publicMode) publicPanOffset = publicPanOffset * ratio + relative * (1f - ratio)
+        else panOffset = panOffset * ratio + relative * (1f - ratio)
+        zoom = next
     }
     var customBighaText by remember(prefs.customBighaSqm) { mutableStateOf(prefs.customBighaSqm.toInt().toString()) }
 
@@ -176,16 +199,35 @@ fun LiveMapScreen(
             precisionPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
         }
     }
+    fun setMeasurementMode(enabled: Boolean) {
+        walkRecordMode = false; singleFix = false; measureMode = enabled
+        if (enabled) {
+            val draft = pausedFieldDraft
+            if (draft != null) {
+                center = draft.center; zoom = draft.zoom; panOffset = draft.pan
+                polygonPoints = draft.corners; localAnchor = draft.locallyAnchored
+                pausedFieldDraft = null
+            } else if (polygonPoints.isEmpty() && !localAnchor) {
+                center = coords; panOffset = Offset.Zero; zoom = max(zoom, 16)
+            }
+        } else {
+            pausedFieldDraft = if (polygonPoints.isNotEmpty())
+                PausedFieldDraft(center, zoom, panOffset, polygonPoints, localAnchor) else null
+            polygonPoints = emptyList(); localAnchor = false
+            center = coords; panOffset = Offset.Zero
+            publicPanOffset = Offset.Zero; zoom = zoom.coerceAtMost(PublicMapViewport.MAX_ZOOM)
+        }
+    }
     LaunchedEffect(coords) {
         if (!measureMode || !localAnchor) center = coords
-        if (onlineOptIn) panOffset = Offset.Zero
+        if (onlineOptIn) publicPanOffset = Offset.Zero
     }
     // The persisted opt-in is separate from a temporary private measurement mode.
     // Do not erase it during hydration, a measurement, or while a town has not been chosen.
-    LaunchedEffect(onlineAvailable, onlineOptIn) {
-        if (onlineOptIn && onlineAvailable && zoom > PublicMapViewport.MAX_ZOOM) {
-            zoom = PublicMapViewport.MAX_ZOOM
-            panOffset = Offset.Zero
+    LaunchedEffect(publicTown?.publicId, onlineAvailable, onlineOptIn) {
+        if (onlineOptIn && onlineAvailable) {
+            publicPanOffset = Offset.Zero
+            zoom = zoom.coerceAtMost(PublicMapViewport.MAX_ZOOM)
         }
     }
     DisposableEffect(lifecycle) {
@@ -195,15 +237,15 @@ fun LiveMapScreen(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(tileRequests, tileRetry, lifecycle) {
+    LaunchedEffect(tileRequests.toSet(), tileRetry, lifecycle) {
         // Cancel previous viewport requests on pan/zoom, screen exit or app background.
         tileImages.keys.toList().filterNot(tileRequests::contains).forEach { tileImages.remove(it) }
         if (tileRequests.isEmpty()) { tileLoading = false; return@LaunchedEffect }
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            delay(200) // don't download intermediate gesture positions
             tileLoading = true
             try {
-                coroutineScope {
+                delay(200) // avoid fetching intermediate viewports
+                withTimeoutOrNull(15_000L) { coroutineScope {
                     repeat(2) { worker ->
                         launch {
                             for (i in worker until tileRequests.size step 2) {
@@ -214,7 +256,7 @@ fun LiveMapScreen(
                             }
                         }
                     }
-                }
+                } }
             } finally { tileLoading = false }
         }
     }
@@ -239,21 +281,17 @@ fun LiveMapScreen(
             } while (walkRecordMode && isActive)
         }
     }
-    Column(modifier = Modifier.fillMaxSize().background(c.bg)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
+        val mapPanelHeight = (maxHeight * .72f).coerceIn(260.dp, 520.dp)
+            .coerceAtMost((maxHeight - 48.dp).coerceAtLeast(120.dp))
+        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             AppHeader(
                 title = if (en) "Advanced Farm Map" else "एडवांस खेत नक्शा",
                 onBack = onBack,
                 right = {
-                    IconButton(onClick = { showRegionSheet = true }) {
-                        Icon(Icons.Default.LocationCity, contentDescription = "District Picker", tint = c.primary)
-                    }
-                    IconButton(onClick = {
-                        onRequestGps()
-                        center = coords
-                        panOffset = Offset.Zero
-                    }) {
-                        Icon(Icons.Default.MyLocation, contentDescription = if (en) "Select nearby public town" else "निकटतम सार्वजनिक नगर चुनें", tint = c.primary)
+                    IconButton(onClick = { searchQuery = ""; showRegionSheet = true }) {
+                        Icon(Icons.Default.LocationCity, contentDescription = if (en) "Change public map area" else "सार्वजनिक नक्शे का इलाका बदलें", tint = c.primary)
                     }
                 }
             )
@@ -263,22 +301,22 @@ fun LiveMapScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            SearchBar(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = if (en) "Search offline districts…" else "ऑफ़लाइन ज़िला खोजें…",
-                onSubmit = { if (!vm.searchLocation(searchQuery)) showRegionSheet = true }
-            )
             Text(
                 if (en) "Online map: public area only (OpenStreetMap). Private field measurements stay offline."
                 else "ऑनलाइन नक्शा: केवल सार्वजनिक इलाका (OpenStreetMap)। निजी खेत की माप ऑफ़लाइन।",
                 color = c.textMuted, fontSize = 11.sp
             )
+            Text(if (measureMode) {
+                if (en) "Private measurement is offline. Drag/pinch; exit to return to public map." else "निजी माप ऑफ़लाइन है। खींचें/पिंच करें; बाहर निकलकर ऑनलाइन नक्शा देखें।"
+            } else if (pausedFieldDraft != null) {
+                if (en) "Draft retained locally · Measure to resume · Drag/pinch to explore" else "माप ड्राफ्ट स्थानीय है · माप फिर शुरू करें · खींचें/पिंच करें"
+            } else if (en) "Drag to move · Pinch to zoom" else "खींचकर चलाएँ · पिंच से ज़ूम", color = c.textMuted, fontSize = 11.sp)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 item {
                     FilterChipPill(
                         text = when {
-                            onlineActive -> if (en) "Online map on" else "ऑनलाइन चालू"
+                            onlineActive && loadedTileCount > 0 -> if (en) "Online map on" else "ऑनलाइन चालू"
+                            onlineActive -> if (en) "Public map selected" else "सार्वजनिक नक्शा चुना"
                             onlineOptIn && publicTown == null -> if (en) "Choose town for map" else "नक्शे के लिए नगर"
                             else -> if (en) "Show online map" else "ऑनलाइन नक्शा"
                         },
@@ -295,7 +333,7 @@ fun LiveMapScreen(
                                     // The disclosure immediately above this button describes the public viewport.
                                     FarmPublicMapConsent.setEnabled(context, true)
                                     onlineOptIn = true
-                                    panOffset = Offset.Zero
+                                    publicPanOffset = Offset.Zero
                                     zoom = zoom.coerceAtMost(PublicMapViewport.MAX_ZOOM)
                                     if (publicTown == null) showRegionSheet = true
                                     else center = GeoPoint(publicTown.lat, publicTown.lng)
@@ -317,10 +355,10 @@ fun LiveMapScreen(
                 }
                 item {
                     FilterChipPill(
-                        text = if (en) "Measure Plot" else "खेत नापें",
+                        text = if (measureMode) { if (en) "Exit measure" else "माप बंद करें" } else { if (en) "Measure Plot" else "खेत नापें" },
                         selected = measureMode,
                         icon = Icons.Default.Straighten,
-                        onClick = { measureMode = !measureMode }
+                        onClick = { setMeasurementMode(!measureMode) }
                     )
                 }
                 item {
@@ -345,23 +383,23 @@ fun LiveMapScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
+                .height(mapPanelHeight)
                 .padding(horizontal = 16.dp)
+                .testTag("farm_map_panel")
                 .clip(RoundedCornerShape(16.dp))
                 .border(1.dp, c.border, RoundedCornerShape(16.dp))
                 .background(if (mapStyle == MapStyleMode.DARK || (mapStyle == MapStyleMode.NORMAL && c.isDark)) Color(0xFF0E1B16) else Color(0xFFE5EFE9))
                 .onSizeChanged { mapSize = it }
-                .pointerInput(measureMode, onlineActive, zoom, center) {
-                    detectTransformGestures { _, pan, gestureZoom, _ ->
-                        panOffset += pan
-                        if (gestureZoom > 1.35f && zoom < (if (onlineActive) PublicMapViewport.MAX_ZOOM else 18)) {
-                            zoom += 1; panOffset = Offset.Zero
-                        } else if (gestureZoom < 0.7f && zoom > 5) {
-                            zoom -= 1; panOffset = Offset.Zero
-                        }
+                .pointerInput(measureMode, onlineActive) {
+                    var pinch = 1f
+                    detectTransformGestures { centroid, pan, gestureZoom, _ ->
+                        if (onlineActive) publicPanOffset += pan else panOffset += pan
+                        if (gestureZoom.isFinite() && gestureZoom > 0f) pinch *= gestureZoom
+                        if (pinch >= 1.35f) { changeMapZoom(onlineActive, 1, centroid); pinch = 1f }
+                        else if (pinch <= 1f / 1.35f) { changeMapZoom(onlineActive, -1, centroid); pinch = 1f }
                     }
                 }
-                .pointerInput(measureMode, localAnchor, zoom, center, panOffset, mapSize) {
+                .pointerInput(measureMode, localAnchor) {
                     detectTapGestures { tap ->
                         if (measureMode && localAnchor) {
                             val cw = latLngToWorld(center.lat, center.lng, zoom)
@@ -375,48 +413,33 @@ fun LiveMapScreen(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val gridStep = 48.dp.toPx()
                 val gridColor = if (mapStyle == MapStyleMode.DARK || (mapStyle == MapStyleMode.NORMAL && c.isDark)) Color(0xFF1D3A30) else Color(0xFFD2E1D8)
-                var gx = (panOffset.x % gridStep)
+                var gx = (visiblePan.x % gridStep)
                 while (gx < size.width) { drawLine(gridColor, Offset(gx, 0f), Offset(gx, size.height), strokeWidth = 1f); gx += gridStep }
-                var gy = (panOffset.y % gridStep)
+                var gy = (visiblePan.y % gridStep)
                 while (gy < size.height) { drawLine(gridColor, Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1f); gy += gridStep }
 
                 val cw = latLngToWorld(visibleCenter.lat, visibleCenter.lng, zoom)
-                val ox = cw.first - size.width / 2.0 - panOffset.x
-                val oy = cw.second - size.height / 2.0 - panOffset.y
+                val ox = cw.first - size.width / (2.0 * tileScale) - visiblePan.x / tileScale
+                val oy = cw.second - size.height / (2.0 * tileScale) - visiblePan.y / tileScale
 
                 // Paint only tiles matching the current public viewport. Old/failed tiles remain an honest grid.
                 if (onlineActive) tileRequests.forEach { tile ->
                     tileImages[tile]?.let { bitmap ->
                         drawImage(
                             image = bitmap,
-                            dstOffset = IntOffset((tile.x * 256.0 - ox).roundToInt(), (tile.y * 256.0 - oy).roundToInt()),
-                            dstSize = IntSize(256, 256)
+                            dstOffset = IntOffset(((tile.x * 256.0 - ox) * tileScale).roundToInt(), ((tile.y * 256.0 - oy) * tileScale).roundToInt()),
+                            dstSize = IntSize((256 * tileScale).roundToInt(), (256 * tileScale).roundToInt())
                         )
                     }
                 }
                 fun toScreen(pt: GeoPoint): Offset {
                     val w = latLngToWorld(pt.lat, pt.lng, zoom)
-                    return Offset((w.first - ox).toFloat(), (w.second - oy).toFloat())
-                }
-
-                // 3-category pest radar markers (strictly fuzzed coordinates only — never private exact farms!)
-                if (showPestMarkers) {
-                    radarReports.filter { it.approxLat != null && it.approxLng != null }.forEach { rep ->
-                        val p = toScreen(GeoPoint(rep.approxLat!!, rep.approxLng!!))
-                        val col = when (rep.category) {
-                            PestReportCategory.VERIFIED_OFFICIAL -> Color(0xFF00875A)
-                            PestReportCategory.UNVERIFIED_FARMER -> Color(0xFFD97706)
-                            PestReportCategory.WEATHER_RISK -> Color(0xFF0284C7)
-                        }
-                        drawCircle(col.copy(alpha = 0.25f), radius = 26f, center = p)
-                        drawCircle(col, radius = 9f, center = p)
-                        drawCircle(Color.White, radius = 3.5f, center = p)
-                    }
+                    return Offset(((w.first - ox) * tileScale).toFloat(), ((w.second - oy) * tileScale).toFloat())
                 }
 
                 // A selected public town is a regional centre, never the user's exact GPS position.
-                if (selectedTown != null) {
-                    val publicCentre = toScreen(coords)
+                publicTown?.let { town ->
+                    val publicCentre = toScreen(GeoPoint(town.lat, town.lng))
                     drawCircle(Color(0xFF5F8FDA), radius = 12f, center = publicCentre, style = Stroke(width = 2f))
                 }
 
@@ -439,7 +462,7 @@ fun LiveMapScreen(
             }
 
             // Top status badge
-            Column(modifier = Modifier.align(Alignment.TopStart).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(modifier = Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 10.dp, end = 72.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
@@ -451,8 +474,9 @@ fun LiveMapScreen(
                         text = buildString {
                             append(if (measureMode) "${polygonPoints.size} pts" else locationName.ifBlank { if (en) "No town selected" else "नगर नहीं चुना" })
                             append(" · z$zoom")
-                            accuracyM?.let { append(" · ±${it.roundToInt()}m") }
+                            if (measureMode) accuracyM?.let { append(" · ±${it.roundToInt()}m") }
                         },
+                        modifier = Modifier.testTag("farm_map_zoom_status"),
                         fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.text
                     )
                 }
@@ -460,16 +484,16 @@ fun LiveMapScreen(
 
             // Zoom, compass, GPS-corner controls
             Column(modifier = Modifier.align(Alignment.TopEnd).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                MapCtrlBtn(Icons.Default.Explore, "North / Reset") { panOffset = Offset.Zero }
-                MapCtrlBtn(Icons.Default.Add, "Zoom in") { if (zoom < (if (onlineActive) PublicMapViewport.MAX_ZOOM else 18)) { zoom++; panOffset = Offset.Zero } }
-                MapCtrlBtn(Icons.Default.Remove, "Zoom out") { if (zoom > 5) { zoom--; panOffset = Offset.Zero } }
+                MapCtrlBtn(Icons.Default.Explore, "North / Reset") { if (onlineActive) publicPanOffset = Offset.Zero else panOffset = Offset.Zero }
+                MapCtrlBtn(Icons.Default.Add, "Zoom in") { changeMapZoom(onlineActive, 1) }
+                MapCtrlBtn(Icons.Default.Remove, "Zoom out") { changeMapZoom(onlineActive, -1) }
                 if (measureMode) {
                     MapCtrlBtn(Icons.Default.AddLocationAlt, if (en) "Add local GPS corner" else "GPS से कोना जोड़ें") { requestLocalMeasurement("corner") }
                 }
             }
 
             if (onlineActive) {
-                val loaded = tileRequests.count { tileImages.containsKey(it) }
+                val loaded = loadedTileCount
                 Column(modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).background(c.surface, RoundedCornerShape(6.dp)).padding(5.dp)) {
                     Text(if (en) "© OpenStreetMap contributors" else "© OpenStreetMap contributors",
                         modifier = Modifier.clickable { IntentHelper.openUrl(context, "https://www.openstreetmap.org/copyright") },
@@ -477,13 +501,19 @@ fun LiveMapScreen(
                     if (loaded != tileRequests.size || loaded == 0) {
                         Text(
                             if (tileLoading) { if (en) "Loading map…" else "नक्शा लोड हो रहा है…" }
-                            else { if (en) "Map partly/unavailable · Tap to retry" else "नक्शा उपलब्ध नहीं/अधूरा · फिर कोशिश करें" },
+                            else if (loaded == 0) { if (en) "Online map unavailable · Tap to retry" else "ऑनलाइन नक्शा उपलब्ध नहीं · फिर कोशिश करें" }
+                            else { if (en) "Map partly loaded · Tap to retry" else "नक्शा अधूरा · फिर कोशिश करें" },
                             modifier = Modifier.clickable(enabled = !tileLoading) { tileRetry++ },
                             color = c.textMuted, fontSize = 10.sp
                         )
                     }
                 }
-            } else Text(text = if (en) "Offline field sketch · not a survey" else "ऑफ़लाइन खेत रेखाचित्र · सर्वेक्षण नहीं",
+            } else Text(text = when {
+                measureMode || localAnchor || polygonPoints.isNotEmpty() -> if (en) "Private field sketch · offline · not a survey" else "निजी खेत रेखाचित्र · ऑफ़लाइन · सर्वेक्षण नहीं"
+                onlineOptIn && publicTown == null -> if (en) "Choose a public town for online map" else "ऑनलाइन नक्शे के लिए नगर चुनें"
+                !onlineOptIn -> if (en) "Offline sketch · Enable online map above" else "ऑफ़लाइन रेखाचित्र · ऊपर ऑनलाइन नक्शा चुनें"
+                else -> if (en) "Offline field sketch · not a survey" else "ऑफ़लाइन खेत रेखाचित्र · सर्वेक्षण नहीं"
+            },
                 modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).background(c.surface, RoundedCornerShape(6.dp)).padding(5.dp),
                 color = c.text, fontSize = 10.sp)
         }
@@ -549,19 +579,19 @@ fun LiveMapScreen(
                     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             MapLegendDot(Color(0xFF00875A), if (en) "Field" else "खेत")
-                            MapLegendDot(Color(0xFFD97706), if (en) "Farmer" else "असत्यापित")
-                            MapLegendDot(Color(0xFF0284C7), if (en) "Risk" else "जोखिम")
                         }
                         PrimaryButton(
-                            text = if (en) "Measure" else "नापें",
+                            text = if (pausedFieldDraft != null) { if (en) "Resume measure" else "माप जारी रखें" }
+                                else { if (en) "Measure" else "नापें" },
                             icon = Icons.Default.Straighten,
                             compact = true,
-                            onClick = { measureMode = true; zoom = max(zoom, 16) },
+                            onClick = { setMeasurementMode(true) },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
             }
+        }
         }
     }
 
@@ -605,11 +635,6 @@ fun LiveMapScreen(
                     }
                 }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChipPill(if (en) "Pest Overlay" else "कीट/रोग मार्कर", showPestMarkers, { showPestMarkers = !showPestMarkers })
-                    }
-                }
-                item {
                     Text(if (en) "Custom Regional Bigha (m²)" else "कस्टम बीघा मान (m²)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = c.text)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
@@ -648,11 +673,27 @@ fun LiveMapScreen(
                 item { Text(if (en) "Manual District / Village" else "मैनुअल ज़िला / गाँव चुनें", style = MaterialTheme.typography.titleMedium, color = c.text) }
                 item { Text(if (en) "District search works offline. Online basemap is optional, and a town forecast requires separate Open-Meteo consent. Field corners and search text stay on your phone." else "ज़िला खोज ऑफ़लाइन है। ऑनलाइन नक्शा वैकल्पिक है और मौसम के लिए अलग अनुमति है। खेत की सीमा और खोज का पाठ फ़ोन पर रहता है।", color = c.textMuted) }
 
+                item {
+                    SearchBar(value = searchQuery, onValueChange = { searchQuery = it },
+                        placeholder = if (en) "Search offline districts…" else "ऑफ़लाइन ज़िला खोजें…",
+                        onSubmit = { if (vm.searchLocation(searchQuery)) {
+                            panOffset = Offset.Zero; publicPanOffset = Offset.Zero; showRegionSheet = false
+                        } })
+                }
+                item {
+                    TextButton(enabled = !measureMode && !localAnchor && polygonPoints.isEmpty(), onClick = {
+                        showRegionSheet = false; publicPanOffset = Offset.Zero; onRequestGps()
+                    }) {
+                        Icon(Icons.Default.MyLocation, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (en) "Use nearby public town" else "निकटतम सार्वजनिक नगर चुनें")
+                    }
+                }
                 items(if (searchQuery.trim().length >= 2) FarmForecastCatalog.matches(searchQuery, 80) else FarmForecastCatalog.places.sortedByDescending { it.population }.take(80), key = { it.publicId }) { preset ->
                     RaCard(onClick = {
                         vm.selectRegionPreset(preset)
                         if (!localAnchor) center = GeoPoint(preset.lat, preset.lng)
-                        panOffset = Offset.Zero
+                        panOffset = Offset.Zero; publicPanOffset = Offset.Zero
                         showRegionSheet = false
                     }, padding = 12.dp) {
                         Text(FarmForecastCatalog.label(preset, lang), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = c.text)

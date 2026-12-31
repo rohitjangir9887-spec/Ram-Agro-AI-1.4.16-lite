@@ -30,19 +30,52 @@ object FarmHostSetup {
      * Resolve to a public catalogue town only. Never read GPS, send data or store the source coordinates in Farm.
      * A selected Home area is required; OS location permission alone never invokes GPS.
      */
-    internal fun savedWeatherTownIdOnRequest(context: Context): String? = runCatching {
+    internal data class SavedWeatherSelection(val publicId: String, val namedArea: String?)
+
+    internal fun savedWeatherTownIdOnRequest(context: Context): String? =
+        savedWeatherSelectionOnRequest(context)?.publicId
+
+    internal fun savedWeatherSelectionOnRequest(context: Context): SavedWeatherSelection? = runCatching {
         val raw = context.getSharedPreferences("lastchat_weather_v1", Context.MODE_PRIVATE)
             .getString("selected", null) ?: return null
         val item = org.json.JSONObject(raw)
         // Only a valid app-selected weather place represents prior weather-purpose consent.
-        if (item.optLong("id", -1L) <= 0L || item.optString("name").isBlank()) return null
+        val id = item.optLong("id", -1L)
+        val name = item.optString("name").trim()
+        if (id <= 0L || name.isBlank() || name.any { it.isISOControl() }) return null
         val lat = item.getDouble("latitude")
         val lng = item.getDouble("longitude")
-        // Resolve an already selected public/coarse area, not raw device GPS from another feature.
-        val index = FarmForecastCatalog.nearest(com.ramagro.ai.data.model.GeoPoint(lat, lng))
-            ?: return null
-        FarmForecastCatalog.at(index)?.publicId
+        if (!com.ramagro.ai.util.GeoMath.isValidCoordinate(lat, lng)) return null
+        // Prefer the exact public GeoNames ID when present; otherwise use the existing nearby catalogue lookup.
+        val point = com.ramagro.ai.data.model.GeoPoint(lat, lng)
+        val exact = FarmForecastCatalog.indexOfPublicId(id.toString())
+            ?.takeIf { index -> FarmForecastCatalog.at(index)?.let { town ->
+                com.ramagro.ai.util.GeoMath.distanceMeters(point, com.ramagro.ai.data.model.GeoPoint(town.lat, town.lng)) <= 25_000.0
+            } == true }
+        val index = exact ?: FarmForecastCatalog.nearest(point) ?: return null
+        val town = FarmForecastCatalog.at(index) ?: return null
+        // A user-selected/named village is a label, not a claim that its forecast is exact.
+        val namedArea = name.take(80).takeIf { exact == null &&
+            it !in setOf("Current location", "मौजूदा लोकेशन", "Approximate area", "अनुमानित इलाका") &&
+            !it.equals(town.nameEn, ignoreCase = true) && it != town.village }
+        SavedWeatherSelection(town.publicId, namedArea)
     }.getOrNull()
+
+    private fun weatherDecisions(context: Context) =
+        context.getSharedPreferences("ram_agro_weather_consent_v1", Context.MODE_PRIVATE)
+
+    internal fun weatherDecision(context: Context, publicId: String): FarmForecastDecision {
+        if (FarmForecastCatalog.indexOfPublicId(publicId) == null) return FarmForecastDecision.Unspecified
+        val raw = weatherDecisions(context).getString(publicId, null)
+        return FarmForecastDecision.entries.firstOrNull { it.name == raw } ?: FarmForecastDecision.Unspecified
+    }
+
+    /** Store only a catalogue ID and the user's decision, never private GPS or a location history. */
+    internal fun recordWeatherDecision(context: Context, publicId: String, decision: FarmForecastDecision) {
+        if (FarmForecastCatalog.indexOfPublicId(publicId) != null) {
+            weatherDecisions(context).edit().putString(publicId, decision.name).apply()
+        }
+    }
 
     // Track only the public catalogue ID used for a host-to-Farm handoff.
     // A manually selected native town is respected until the host weather area changes.

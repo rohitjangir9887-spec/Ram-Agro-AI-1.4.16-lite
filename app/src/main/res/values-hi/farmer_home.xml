@@ -29,8 +29,6 @@
     <string name="fh_fertilizer_sub">पोषक तत्व गणना</string>
     <string name="fh_seed">बीज और पानी</string>
     <string name="fh_seed_sub">बीज दर व पानी की गणना</string>
-    <string name="fh_pest">कीट अवलोकन</string>
-    <string name="fh_pest_sub">खेत में कीट दर्ज करें</string>
     <string name="fh_diary">खेत डायरी</string>
     <string name="fh_diary_sub">खेती की गतिविधियाँ दर्ज करें</string>
     <string name="fh_schemes">सरकारी योजनाएँ</string>
@@ -45,5 +43,9 @@
     <string name="fh_rain">वर्षा</string>
     <string name="fh_check_app_updates">ऐप अपडेट जाँचें</string>
     <string name="fh_update_open_failed">रिलीज़ पेज नहीं खुला। ब्राउज़र में फिर कोशिश करें।</string>
-    <string name="fh_crop_advice_prompt">मेरी फसल के बारे में सलाह दें:</string>
+    <string name="fh_crop_advice_prompt">मेरी फसल की देखभाल, जरूरी अगले काम और उपयोगी आधिकारिक संदर्भ बताइए। मेरी फसल या समस्या:</string>
+    <string name="fh_refresh_wait">दोबारा अपडेट करने से पहले कुछ सेकंड रुकें।</string>
+    <string name="fh_refresh_failed">मौसम अपडेट नहीं हुआ। इंटरनेट जाँचकर फिर कोशिश करें।</string>
+    <string name="fh_refresh_done">मौसम अपडेट हो गया।</string>
+    <string name="fh_refresh_recent">सहेजा गया मौसम अभी ताज़ा है।</string>
 </resources>

@@ -32,6 +32,8 @@ import com.ramagro.ai.data.local.GrainLogEntity
 import com.ramagro.ai.data.local.PlotEntity
 import com.ramagro.ai.data.local.TokenEntity
 import com.ramagro.ai.data.model.ScanReport
+import com.ramagro.ai.data.model.PestRadarReport
+import androidx.compose.ui.platform.testTag
 import com.ramagro.ai.ui.components.*
 import com.ramagro.ai.ui.theme.AgroTheme
 import com.ramagro.ai.util.IntentHelper
@@ -46,13 +48,13 @@ fun ReportsScreen(
     grainLogs: List<GrainLogEntity>,
     tokens: List<TokenEntity>,
     onOpenReport: (ScanReport) -> Unit,
-    onDeleteReport: (String) -> Unit
+    onDeleteReport: (String) -> Unit,
+    legacyPestReports: List<PestRadarReport> = emptyList()
 ) {
     val c = AgroTheme.colors
     val ctx = LocalContext.current
     fun t(hi: String, en: String) = if (lang == "en") en else hi
 
-    var tabIdx by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var deleteId by remember { mutableStateOf<String?>(null) }
 
@@ -63,12 +65,22 @@ fun ReportsScreen(
         }
     }
 
+    val legacy = remember(legacyPestReports, query) {
+        legacyPestReports.filter { it.isUserOwned && (query.isBlank() ||
+            "${it.crop} ${it.pestOrDisease} ${it.symptoms}".contains(query.trim(), ignoreCase = true)) }
+    }
+    fun matches(value: String) = query.isBlank() || value.contains(query.trim(), ignoreCase = true)
+    val filteredPlots = plots.filter { matches("${it.plotCode} ${it.name} ${it.crop}") }
+    val filteredCalcs = calcs.filter { matches("${it.crop} ${it.type} NPK खाद fertilizer") }
+    val filteredGrainLogs = grainLogs.filter { matches("${it.crop} seed बीज") }
+    val filteredTokens = tokens.filter { matches("${it.tokenCode} ${it.crop} ${it.fertilizerName}") }
+
     val previewPainter = if (LocalInspectionMode.current) painterResource(R.drawable.img_leaf_scanner) else null
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(c.bg),
+        modifier = Modifier.fillMaxSize().background(c.bg).testTag("farm_records_list"),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         item {
             AppHeader(
@@ -77,167 +89,157 @@ fun ReportsScreen(
             )
         }
 
-        item {
-            SegmentedToggle(
-                options = listOf(t("रिपोर्ट", "Scans"), "Plot QR", t("गणना", "Calcs"), t("टोकन", "Tokens")),
-                selectedIndex = tabIdx,
-                onSelect = { tabIdx = it }
-            )
+        item { SearchBar(query, { query = it }, t("सहेजे रिकॉर्ड खोजें...", "Search saved records...")) }
+        item { Text(t("केवल आपके फ़ोन में सहेजा डेटा", "Only records saved on your phone"), color = c.textMuted, fontSize = 12.sp) }
+        item { Box(Modifier.testTag("farm_records_section_scans")) { SectionHeader(t("फसल अवलोकन", "Crop observations") + " (${filteredReports.size + legacy.size})") } }
+        item { Text(t("केवल सहेजे गए अवलोकन; निदान या गंभीरता तय नहीं है।", "Saved observations only; diagnosis and severity are not assessed."), color = c.textMuted, fontSize = 12.sp) }
+        if (filteredReports.isEmpty() && legacy.isEmpty()) {
+            item { RecordSectionEmpty(t("कोई सहेजी रिपोर्ट नहीं", "No saved observations")) }
+        } else {
+            items(filteredReports, key = { "scan-${it.id}" }) { r ->
+                val title = if (r.source == com.ramagro.ai.data.repository.FarmReferenceTrust.SOURCE) r.diseaseName else t("पुराना असत्यापित अवलोकन", "Legacy unverified observation")
+                val sevLbl = t("निदान नहीं हुआ", "Unassessed")
+                val sevTone = BadgeTone.NEUTRAL
+                RaCard(padding = 12.dp, cornerRadius = 16.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f).clickable { onOpenReport(r) },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (r.imagePath.isNotBlank()) AsyncImage(
+                                model = com.ramagro.ai.localFarmPhoto(r.imagePath),
+                                contentDescription = t("सहेजी गई फ़ोटो", "Saved photo"),
+                                placeholder = previewPainter,
+                                error = previewPainter,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(c.greenTint)
+                                    .border(1.dp, c.divider, RoundedCornerShape(12.dp))
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.text)
+                                Text("${r.crop} · ${r.location}", fontSize = 12.sp, color = c.textMuted)
+                                Spacer(Modifier.height(4.dp))
+                                StatusBadge(sevLbl, sevTone)
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { IntentHelper.shareWhatsApp(ctx, "${r.crop}: $title • ${t("निदान नहीं हुआ", "Not diagnosed")}") }) {
+                                Box(modifier = Modifier.size(34.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.Share, contentDescription = "Share", tint = c.primary, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            IconButton(onClick = { deleteId = r.id }) {
+                                Box(modifier = Modifier.size(34.dp).clip(CircleShape).background(c.errorBg), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = c.error, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
-
-        when (tabIdx) {
-            0 -> {
-                item { SearchBar(query, { query = it }, t("फ़सल या समस्या खोजें...", "Search crop or issue...")) }
-                item { Text(t("केवल सहेजे गए अवलोकन; निदान या गंभीरता तय नहीं है।", "Saved observations only; diagnosis and severity are not assessed."), color = c.textMuted, fontSize = 12.sp) }
-                if (filteredReports.isEmpty()) {
-                    item { EmptyState(t("कोई रिपोर्ट नहीं मिली", "No reports found"), icon = Icons.Default.Description) }
-                } else {
-                    items(filteredReports, key = { it.id }) { r ->
-                        val title = if (r.source == com.ramagro.ai.data.repository.FarmReferenceTrust.SOURCE) r.diseaseName else t("पुराना असत्यापित अवलोकन", "Legacy unverified observation")
-                        val sevLbl = t("निदान नहीं हुआ", "Unassessed")
-                        val sevTone = BadgeTone.NEUTRAL
-                        RaCard(padding = 12.dp, cornerRadius = 16.dp) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.weight(1f).clickable { onOpenReport(r) },
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    if (r.imagePath.isNotBlank()) AsyncImage(
-                                        model = com.ramagro.ai.localFarmPhoto(r.imagePath),
-                                        contentDescription = t("सहेजी गई फ़ोटो", "Saved photo"),
-                                        placeholder = previewPainter,
-                                        error = previewPainter,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(52.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(c.greenTint)
-                                            .border(1.dp, c.divider, RoundedCornerShape(12.dp))
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("${r.crop} · ${r.location}", fontSize = 12.sp, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Spacer(Modifier.height(4.dp))
-                                        StatusBadge(sevLbl, sevTone)
-                                    }
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(onClick = { IntentHelper.shareWhatsApp(ctx, "${r.crop}: $title • ${t("निदान नहीं हुआ", "Not diagnosed")}") }) {
-                                        Box(modifier = Modifier.size(34.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Default.Share, contentDescription = "Share", tint = c.primary, modifier = Modifier.size(16.dp))
-                                        }
-                                    }
-                                    IconButton(onClick = { deleteId = r.id }) {
-                                        Box(modifier = Modifier.size(34.dp).clip(CircleShape).background(c.errorBg), contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = c.error, modifier = Modifier.size(16.dp))
-                                        }
-                                    }
-                                }
+        if (legacy.isNotEmpty()) {
+            item { SectionHeader(t("पुराने स्थानीय कीट अवलोकन", "Previous local pest observations")) }
+            items(legacy, key = { "legacy-pest-${it.id}" }) { r ->
+                RaCard(padding = 10.dp, cornerRadius = 16.dp) {
+                    Text(t("असत्यापित स्थानीय अवलोकन", "Unverified local observation"), style = MaterialTheme.typography.titleSmall, color = c.text)
+                    Text("${r.crop} · ${r.observationDate}", color = c.textMuted)
+                    Text(r.pestOrDisease, color = c.text)
+                    Text(r.symptoms, color = c.text2)
+                    if (r.photoPath.isNotBlank()) AsyncImage(model = com.ramagro.ai.localFarmPhoto(r.photoPath), contentDescription = t("सहेजी गई फ़ोटो", "Saved photo"), modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp), contentScale = ContentScale.Fit)
+                }
+            }
+        }
+        item { Box(Modifier.testTag("farm_records_section_plots")) { SectionHeader(t("खेत के माप व Plot QR", "Field measurements & QR") + " (${filteredPlots.size})") } }
+        if (filteredPlots.isEmpty()) {
+            item { RecordSectionEmpty(t("कोई खेत माप सहेजा नहीं", "No saved field measurements")) }
+        } else {
+            items(filteredPlots, key = { "plot-${it.id}" }) { p ->
+                RaCard(padding = 10.dp, cornerRadius = 16.dp) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(modifier = Modifier.size(42.dp).clip(CircleShape).background(c.greenTint), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.LocationOn, contentDescription = null, tint = c.primary)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(p.plotCode, fontWeight = FontWeight.Bold, color = c.text)
+                                Text("${p.areaBigha} ${t("बीघा", "bigha")} · ${p.areaAcre} ${t("एकड़", "acre")}", fontSize = 12.sp, color = c.textMuted)
                             }
                         }
+                        StatusBadge("Offline QR", BadgeTone.SUCCESS)
                     }
                 }
             }
-
-            1 -> {
-                if (plots.isEmpty()) {
-                    item {
-                        EmptyState(
-                            title = t("कोई Plot QR नहीं सहेजा गया", "No Plot QR saved yet"),
-                            desc = t("ऑफ़लाइन खेत नक्शे पर सीमा मापकर Plot QR सहेजें।", "Measure a boundary on the offline field map to save a plot QR."),
-                            icon = Icons.Default.LocationOn
-                        )
-                    }
-                } else {
-                    items(plots, key = { it.id }) { p ->
-                        RaCard {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Box(modifier = Modifier.size(42.dp).clip(CircleShape).background(c.greenTint), contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.LocationOn, contentDescription = null, tint = c.primary)
-                                    }
-                                    Column {
-                                        Text(p.plotCode, fontWeight = FontWeight.Bold, color = c.text)
-                                        Text("${p.areaBigha} बीघा · ${p.areaAcre} एकड़", fontSize = 12.sp, color = c.textMuted)
-                                    }
-                                }
-                                StatusBadge("Offline QR", BadgeTone.SUCCESS)
+        }
+        item { Box(Modifier.testTag("farm_records_section_calcs")) { SectionHeader(t("खाद, बीज व पानी की गणना", "Fertilizer, seed & water calculations") + " (${filteredCalcs.size + filteredGrainLogs.size})") } }
+        if (filteredCalcs.isEmpty() && filteredGrainLogs.isEmpty()) {
+            item { RecordSectionEmpty(t("कोई सहेजी गणना नहीं", "No saved calculations")) }
+        } else {
+            items(filteredCalcs, key = { "npk-${it.id}" }) { calc ->
+                RaCard(padding = 10.dp, cornerRadius = 16.dp) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(modifier = Modifier.size(42.dp).clip(CircleShape).background(c.skyCard), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Grass, contentDescription = null, tint = c.info)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text("${calc.crop} (${calc.area} ${calc.unitLabel})", fontWeight = FontWeight.Bold, color = c.text)
+                                Text("Urea ${calc.ureaKg}kg · DAP ${calc.dapKg}kg · MOP ${calc.mopKg}kg", fontSize = 12.sp, color = c.textMuted)
                             }
                         }
+                        StatusBadge("NPK", BadgeTone.INFO)
                     }
                 }
             }
-
-            2 -> {
-                if (calcs.isEmpty() && grainLogs.isEmpty()) {
-                    item { EmptyState(t("कोई सहेजी गई गणना नहीं", "No saved calculations"), icon = Icons.Default.Calculate) }
-                } else {
-                    items(calcs, key = { "npk-${it.id}" }) { calc ->
-                        RaCard {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Box(modifier = Modifier.size(42.dp).clip(CircleShape).background(c.skyCard), contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.Grass, contentDescription = null, tint = c.info)
-                                    }
-                                    Column {
-                                        Text("${calc.crop} (${calc.area} ${calc.unitLabel})", fontWeight = FontWeight.Bold, color = c.text)
-                                        Text("Urea ${calc.ureaKg}kg · DAP ${calc.dapKg}kg · MOP ${calc.mopKg}kg", fontSize = 12.sp, color = c.textMuted)
-                                    }
-                                }
-                                StatusBadge("NPK", BadgeTone.INFO)
-                            }
+            // The seed calculator already stores real rows in grain_logs. Keep them
+            // in this combined records section; namespaced keys avoid collisions with NPK IDs.
+            items(filteredGrainLogs, key = { "seed-${it.id}" }) { log ->
+                RaCard(padding = 10.dp, cornerRadius = 16.dp) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(modifier = Modifier.size(42.dp).clip(CircleShape).background(c.greenTint),
+                            contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Grass, contentDescription = null, tint = c.primary)
                         }
-                    }
-                    // The seed calculator already stores real rows in grain_logs. Keep them
-                    // in the existing Calcs tab; namespaced keys avoid collisions with NPK IDs.
-                    items(grainLogs, key = { "seed-${it.id}" }) { log ->
-                        RaCard {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Box(modifier = Modifier.size(42.dp).clip(CircleShape).background(c.greenTint),
-                                    contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.Grass, contentDescription = null, tint = c.primary)
-                                }
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(log.crop, fontWeight = FontWeight.Bold, color = c.text)
-                                    Text(t("बीज गणना", "Seed calculation") + " · " +
-                                        String.format(Locale.US, "%.2f", log.areaBigha) + " " + t("बीघा", "bigha"), fontSize = 12.sp, color = c.text2)
-                                    Text(String.format(Locale.US, "%.2f", log.seedKg) + " kg · " +
-                                        log.totalSeeds + " " + t("अनुमानित दाने", "estimated seeds"),
-                                        fontSize = 12.sp, color = c.textMuted)
-                                    Text(log.createdAt, fontSize = 11.sp, color = c.textMuted)
-                                }
-                                StatusBadge(t("बीज", "Seed"), BadgeTone.SUCCESS)
-                            }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(log.crop, fontWeight = FontWeight.Bold, color = c.text)
+                            Text(t("बीज गणना", "Seed calculation") + " · " +
+                                String.format(Locale.US, "%.2f", log.areaBigha) + " " + t("बीघा", "bigha"), fontSize = 12.sp, color = c.text2)
+                            Text(String.format(Locale.US, "%.2f", log.seedKg) + " kg · " +
+                                log.totalSeeds + " " + t("अनुमानित दाने", "estimated seeds"),
+                                fontSize = 12.sp, color = c.textMuted)
+                            Text(log.createdAt, fontSize = 11.sp, color = c.textMuted)
                         }
+                        StatusBadge(t("बीज", "Seed"), BadgeTone.SUCCESS)
                     }
                 }
             }
-
-            3 -> {
-                if (tokens.isEmpty()) {
-                    item { EmptyState(t("कोई स्थानीय टोकन नहीं", "No local tokens yet"), icon = Icons.Default.QrCode2) }
-                } else {
-                    items(tokens, key = { it.id }) { tk ->
-                        RaCard {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Box(modifier = Modifier.size(42.dp).clip(CircleShape).background(c.yellowCard), contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.QrCode2, contentDescription = null, tint = c.warning)
-                                    }
-                                    Column {
-                                        Text(tk.tokenCode, fontWeight = FontWeight.Bold, color = c.text)
-                                        Text("${tk.fertilizerName} × ${tk.bags}", fontSize = 12.sp, color = c.textMuted)
-                                    }
-                                }
-                                StatusBadge(t("स्थानीय", "Local"), BadgeTone.WARNING)
+        }
+        item { Box(Modifier.testTag("farm_records_section_tokens")) { SectionHeader(t("निजी खाद पर्चियाँ", "Personal fertilizer slips") + " (${filteredTokens.size})") } }
+        if (filteredTokens.isEmpty()) {
+            item { RecordSectionEmpty(t("कोई स्थानीय पर्ची नहीं", "No saved local slips")) }
+        } else {
+            items(filteredTokens, key = { "token-${it.id}" }) { tk ->
+                RaCard(padding = 10.dp, cornerRadius = 16.dp) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(modifier = Modifier.size(42.dp).clip(CircleShape).background(c.yellowCard), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.QrCode2, contentDescription = null, tint = c.warning)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(tk.tokenCode, fontWeight = FontWeight.Bold, color = c.text)
+                                Text("${tk.fertilizerName} × ${tk.bags}", fontSize = 12.sp, color = c.textMuted)
                             }
                         }
+                        StatusBadge(t("स्थानीय", "Local"), BadgeTone.WARNING)
                     }
                 }
             }
@@ -258,4 +260,10 @@ fun ReportsScreen(
             onDismiss = { deleteId = null }
         )
     }
+}
+
+@Composable
+private fun RecordSectionEmpty(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = AgroTheme.colors.textMuted,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp))
 }

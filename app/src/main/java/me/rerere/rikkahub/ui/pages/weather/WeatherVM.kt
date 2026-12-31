@@ -51,6 +51,15 @@ internal class WeatherVM(private val repository: WeatherRepository) : ViewModel(
         repository.choose(place)
         load(place, false)
     }
+    /** Home/permission wizard can save an area before or while this page is open. */
+    fun restoreSavedPlace() {
+        val place = repository.selectedPlace()
+        if (place == null) {
+            if (forecast.value.place != null) { fetch?.cancel(); forecast.value = ForecastUi() }
+        } else if (place != forecast.value.place || !forecast.value.loading) {
+            load(place, false)
+        }
+    }
     fun refresh() { if (!state.value.loading) state.value.place?.let { load(it, true) } }
     fun forget() { fetch?.cancel(); resetSearch(); repository.forget(); forecast.value = ForecastUi() }
     private fun load(place: WeatherPlace, force: Boolean) {

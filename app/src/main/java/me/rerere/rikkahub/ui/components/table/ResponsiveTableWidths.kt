@@ -17,3 +17,10 @@ internal fun responsiveTableColumnCap(
     if (!hasFiniteViewport || columnCount !in 1..2) return max
     return (viewportPx / columnCount).coerceIn(floor, max)
 }
+
+/** Narrow replies put each wide table row in a readable, vertically flowing card. */
+internal fun shouldStackTable(viewportDp: Float, columnCount: Int, fontMultiplier: Float): Boolean {
+    if (!viewportDp.isFinite() || viewportDp <= 0f || columnCount < 2) return false
+    val readable = (if (columnCount == 2) 96f else 152f) * fontMultiplier.coerceIn(1f, 3f)
+    return viewportDp / columnCount < readable
+}
