@@ -1335,6 +1335,7 @@ private fun ChatPageContent(
     val toaster = LocalToaster.current
     val heldTextDraftCount by vm.heldTextDraftCount.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val softwareKeyboardController = LocalSoftwareKeyboardController.current
     val modelRequiredMessage = context.getString(R.string.chat_model_required)
     // The picker fallback previews exactly the user's selection locally; never attach it to chat.
     var pickedPhotoPreview by remember(conversation.id) { mutableStateOf<String?>(null) }
