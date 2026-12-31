@@ -340,7 +340,7 @@ fun WorkspaceDetailPage(id: String) {
                     val context = LocalContext.current
                     TextButton(onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("LastChat error", message))
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Ram Agro AI error", message))
                         Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
                     }) {
                         Text(stringResource(R.string.copy))
@@ -369,7 +369,7 @@ fun WorkspaceDetailPage(id: String) {
                 Row {
                     TextButton(onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("LastChat error", message))
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Ram Agro AI error", message))
                         Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
                     }) {
                         Text(stringResource(R.string.copy))

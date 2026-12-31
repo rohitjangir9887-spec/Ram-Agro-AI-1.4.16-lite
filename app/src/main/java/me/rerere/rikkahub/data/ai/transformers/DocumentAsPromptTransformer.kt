@@ -23,7 +23,7 @@ object DocumentAsPromptTransformer : InputMessageTransformer {
                             } else if (part is UIMessagePart.Audio ||
                                 (part is UIMessagePart.Document && part.mime.trim().startsWith("audio/", ignoreCase = true))) {
                                 // Legacy attachments stay stored, but no audio bytes/URLs enter the model prompt.
-                                UIMessagePart.Text("[Audio attachment preserved locally. Voice and audio processing are unavailable in LastChat Lite.]")
+                                UIMessagePart.Text("[Audio attachment preserved locally. Voice and audio processing are unavailable in Ram Agro AI.]")
                             } else {
                                 part
                             }

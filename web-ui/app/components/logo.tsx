@@ -4,7 +4,7 @@ import type { ComponentPropsWithoutRef } from "react";
 
 export default function Logo({
   className,
-  alt = "LastChat",
+  alt = "Ram Agro AI",
   ...props
 }: ComponentPropsWithoutRef<"img">) {
   return (

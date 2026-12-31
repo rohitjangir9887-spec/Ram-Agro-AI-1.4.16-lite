@@ -46,7 +46,7 @@ internal object PublicMapLoader {
             tile.x !in 0 until (1 shl tile.zoom) || tile.y !in 0 until (1 shl tile.zoom)
         ) { continuation.resume(null); return@suspendCancellableCoroutine }
         val request = Request.Builder().url(tile.url)
-            .header("User-Agent", "RamAgroAI-Android/1.4 (https://github.com/rohitjangir9887-spec/LastChat-new-rohit-)")
+            .header("User-Agent", "RamAgroAI-Android/1.4 (https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite)")
             .build()
         val call = try { client(context).newCall(request) } catch (_: RuntimeException) {
             continuation.resume(null); return@suspendCancellableCoroutine

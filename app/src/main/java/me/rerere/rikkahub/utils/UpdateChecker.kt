@@ -22,7 +22,7 @@ import me.rerere.common.platform.PlatformHttpRequest
 import me.rerere.rikkahub.BuildConfig
 import me.rerere.rikkahub.R
 
-private const val GITHUB_API_URL = "https://api.github.com/repos/rohitjangir9887-spec/LastChat-new-rohit-/releases/latest"
+private const val GITHUB_API_URL = "https://api.github.com/repos/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/releases/latest"
 
 class UpdateChecker(private val client: PlatformHttpClient) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -124,7 +124,7 @@ class UpdateChecker(private val client: PlatformHttpClient) {
     fun downloadUpdate(context: Context, download: UpdateDownload): Long {
         return runCatching {
             val request = DownloadManager.Request(download.url.toUri()).apply {
-                setTitle("LastChat Update")
+                setTitle("Ram Agro AI Update")
                 setDescription("Downloading ${download.name}...")
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI or DownloadManager.Request.NETWORK_MOBILE)
