@@ -89,9 +89,19 @@ fun NaturalFarmingScreen(vm: MainViewModel, lang: String, onBack: () -> Unit,
                     }
                     val photo = topic.photo
                     if (photo == null) {
-                        Text(t("इस विषय की सत्यापित मुक्त-लाइसेंस फ़ोटो उपलब्ध नहीं है। ICAR स्रोत देखें।",
-                            "No verified openly licensed photo for this topic. See the ICAR source."),
+                        Text(t("इस विषय की सत्यापित मुक्त-लाइसेंस फ़ोटो ऐप में उपलब्ध नहीं है। ICAR स्रोत या आधिकारिक प्रशिक्षण गाइड देखें।",
+                            "No verified openly licensed in-app photo for this topic. See the ICAR source or official training guide."),
                             fontSize = 12.sp, color = c.textMuted)
+                        if (topic.manualFigures.isNotEmpty()) {
+                            Text(t("NITI Aayog · फरवरी 2026 प्रशिक्षण गाइड · ब्राउज़र लिंक", "NITI Aayog · February 2026 training guide · browser links"),
+                                fontSize = 12.sp, color = c.textMuted)
+                            topic.manualFigures.forEach { figure ->
+                                TextButton(onClick = { IntentHelper.openUrl(context, figure.url) },
+                                    modifier = Modifier.fillMaxWidth().testTag("natural_manual_figure_${figure.pdfPage}")) {
+                                    Text(t("फ़ोटो देखें: ${figure.titleHi}", "View photo: ${figure.titleEn}"))
+                                }
+                            }
+                        }
                     } else {
                         // Intentionally not saveable: never fetch a remote photo merely by opening/restoring the page.
                         var showPhoto by remember(topic.en) { mutableStateOf(false) }

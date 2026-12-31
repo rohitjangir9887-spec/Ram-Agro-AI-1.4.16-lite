@@ -28,7 +28,7 @@ internal fun hasFarmAskHost(context: Context): Boolean = farmAskHostIntent(conte
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun FarmAskAiReview(lang: String, weather: String?, observation: String?, farms: String?, diary: String? = null, initialQuestion: String = "", pageSummary: String? = null, regionSummary: String? = null, onDismiss: () -> Unit, onOpenDraft: (String) -> Unit, onAskQuestion: ((String) -> Unit)? = null) {
+internal fun FarmAskAiReview(lang: String, weather: String?, observation: String?, farms: String?, diary: String? = null, initialQuestion: String = "", pageSummary: String? = null, regionSummary: String? = null, onDismiss: () -> Unit, onOpenDraft: (String) -> Unit, onAskQuestion: ((String) -> Unit)? = null, inlineReply: Boolean = false) {
     val en = lang == "en"
     fun t(hi: String, english: String) = if (en) english else hi
     var question by remember(initialQuestion) { mutableStateOf(initialQuestion.take(FarmAskDraftContract.MAX_QUESTION_LENGTH)) }
@@ -86,6 +86,7 @@ internal fun FarmAskAiReview(lang: String, weather: String?, observation: String
                 }
                 Text(if (selected == 0) {
                     if (onAskQuestion == null) t("सिर्फ़ सवाल चैट में खुलेगा। वहाँ भेजें दबाएँ।", "Only your question will open in chat. Press Send there.")
+                    else if (inlineReply) t("सिर्फ़ सवाल AI को जाएगा और जवाब इसी पेज पर खुलेगा।", "Only your question will be sent; the reply opens on this page.")
                     else t("सिर्फ़ सवाल नई AI चैट में भेजा जाएगा।", "Only your question will be sent in a new AI chat.")
                 }
                     else t("चुना सारांश भेजने से पहले पूरा पाठ देखें।", "Review the exact text before adding selected context."),
@@ -94,7 +95,9 @@ internal fun FarmAskAiReview(lang: String, weather: String?, observation: String
                     if (selected == 0) questionOnly?.let(onAskQuestion ?: onOpenDraft) else reviewed = draft
                 }, enabled = draft != null, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .testTag(if (selected == 0) "farm_ai_open_draft" else "farm_ai_review")) {
-                    Text(if (selected == 0) t("चैट में पूछें", "Ask in chat") else t("पूरा पाठ देखें", "Review exact text"))
+                    Text(if (selected == 0 && inlineReply) t("यहीं पूछें", "Ask here")
+                         else if (selected == 0) t("चैट में पूछें", "Ask in chat")
+                         else t("पूरा पाठ देखें", "Review exact text"))
                 }
             } else {
                 Text(t("यही सवाल और चुना सारांश चैट ड्राफ्ट में खुलेगा। Send करने से पहले बदल सकते हैं।",

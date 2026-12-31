@@ -61,6 +61,7 @@ fun NewChatContent(
     modifier: Modifier = Modifier,
     onWeather: (() -> Unit)? = null,
     onFarmEntry: ((com.ramagro.ai.FarmEntry) -> Unit)? = null,
+    homeScrollBottomInset: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val writePrompt = stringResource(R.string.new_chat_template_write_prompt) + " "
     val codePrompt = stringResource(R.string.new_chat_template_code_prompt) + " "
@@ -71,7 +72,8 @@ fun NewChatContent(
         // This is a local draft in the existing chat, not a second AI or a network request.
         val cropAdvicePrompt = stringResource(R.string.fh_crop_advice_prompt) + " "
         FarmerHomeDashboard(assistant = assistant, headerStyle = headerStyle, onWeather = onWeather,
-            onFarmEntry = onFarmEntry, onCropAdvice = { onTemplateClick(cropAdvicePrompt) }, modifier = modifier)
+            onFarmEntry = onFarmEntry, onCropAdvice = { onTemplateClick(cropAdvicePrompt) }, modifier = modifier,
+            homeScrollBottomInset = homeScrollBottomInset)
         return
     }
 

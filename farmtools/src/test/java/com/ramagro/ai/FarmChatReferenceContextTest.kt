@@ -29,4 +29,12 @@ class FarmChatReferenceContextTest {
         assertNull(FarmChatReferenceContext.forQuestion("Farm question: wheat rust\n\nOffline reference checks"))
         assertNull(FarmChatReferenceContext.forQuestion("wheat rust " + "x".repeat(1300)))
     }
+    @Test fun shortDiseaseTermsAndHindiGenderVariantsSelectCards() {
+        assertTrue(requireNotNull(FarmChatReferenceContext.forQuestion("rice blast")).contains("Rice blast"))
+        assertTrue(requireNotNull(FarmChatReferenceContext.forQuestion("गेहूं की पत्तियां पीली हैं")).contains("Stripe (yellow) rust"))
+        assertTrue(requireNotNull(FarmChatReferenceContext.forQuestion("tomato spots")).contains("Early blight"))
+        assertTrue(requireNotNull(FarmChatReferenceContext.forQuestion("गेहूं में धब्बों की समस्या")).contains("Stripe (yellow) rust"))
+        assertNull(FarmChatReferenceContext.forQuestion("rice market price"))
+        assertNull(FarmChatReferenceContext.forQuestion("yellow flowers"))
+    }
 }

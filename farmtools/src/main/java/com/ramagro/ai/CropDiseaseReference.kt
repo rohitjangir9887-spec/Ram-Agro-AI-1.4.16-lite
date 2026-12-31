@@ -53,8 +53,13 @@ internal object CropDiseaseReference {
     private fun containsAlias(text: String, alias: String) = Regex(
         "(?<![\\p{L}\\p{M}\\p{N}])" + Regex.escape(alias) + "(?![\\p{L}\\p{M}\\p{N}])",
         RegexOption.IGNORE_CASE).containsMatchIn(text)
-    private val diseaseWords = setOf("disease", "diseases", "rust", "blight", "wilt", "spot", "lesion", "fungus",
-        "mildew", "rot", "symptoms", "रोग", "बीमारी", "बिमारी", "पीला", "झुलसा", "धब्बे", "मुरझा", "rog", "bimari")
+    private val diseaseWords = setOf(
+        "disease", "diseases", "rust", "blight", "wilt", "wilting", "spot", "spots", "lesion",
+        "lesions", "fungus", "mildew", "rot", "blast", "blotch", "symptoms", "yellowing",
+        "रोग", "बीमारी", "बिमारी", "बीमार", "पीला", "पीली", "पीले", "झुलसा", "झुलसी",
+        "धब्बा", "धब्बे", "धब्बों", "मुरझा", "मुरझाया", "मुरझाई", "मुरझाना",
+        "रतुआ", "रस्ट", "ब्लास्ट", "rog", "bimari", "pili", "peeli", "dhabbe", "murjha",
+    )
     fun forSelectedCrop(crop: String) = cards.filter { it.crop == crop }
     fun forQuestion(question: String, observation: String?): List<Card> {
         if (!diseaseWords.any { containsAlias(question, it) } && observation?.contains("category disease;") != true) return emptyList()

@@ -14,7 +14,15 @@
 
 ## App UI gallery
 
-Latest native Farm Tools Android emulator screenshots from source commit [6fd8b022](https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/commit/6fd8b0229f4733ef09d02db06fa337e015c19026). Hindi test fixtures at 320 × 640 px; not live user data, host chat UI, or design mockups. [View all 19 verified captures](docs/screenshots/6fd8b022/README.md). Source-matched [CI run](https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/actions/runs/52971785283): 97 unit tests and 11 Android instrumentation tests passed.
+Latest native Farm Tools Android emulator screenshots from source commit [edb43075](https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/commit/edb430753956ec67e2251f8250ae5c60fe416583). Hindi test fixtures at 320 × 640 px; not live user data, host chat UI, or design mockups. [View all 19 verified captures](docs/screenshots/edb43075/README.md). Source-matched [CI run](https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/actions/runs/52977198677): 102 unit tests and 12 Android instrumentation tests passed.
+
+| Farm Home | Crop Scanner | Agricultural Tools |
+| --- | --- | --- |
+| <img src="docs/screenshots/edb43075/farm/home.png" width="220" alt="Farm home emulator screenshot"> | <img src="docs/screenshots/edb43075/farm/scanner.png" width="220" alt="Crop scanner emulator screenshot"> | <img src="docs/screenshots/edb43075/farm/services.png" width="220" alt="Farm tools emulator screenshot"> |
+
+### Earlier gallery (6fd8b022)
+
+Native Farm Tools Android emulator screenshots from source commit [6fd8b022](https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/commit/6fd8b0229f4733ef09d02db06fa337e015c19026). Hindi test fixtures at 320 × 640 px; not live user data, host chat UI, or design mockups. [View all 19 verified captures](docs/screenshots/6fd8b022/README.md). Source-matched [CI run](https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/actions/runs/52971785283): 97 unit tests and 11 Android instrumentation tests passed.
 
 | Farm Home | Crop Scanner | Agricultural Tools |
 | --- | --- | --- |

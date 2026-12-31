@@ -44,4 +44,23 @@ class NaturalFarmingTest {
         assertFalse(summary.contains("recommended dose", ignoreCase = true) && !summary.contains("not a recommended dose"))
         assertFalse(FarmAskDraftContract.containsReviewedLocalSummary(requireNotNull(FarmAskDraft.build("Review arithmetic", null, null, null))))
     }
+
+    @org.junit.Test fun manualPhotoReferencesAreFixedOfficialBrowserLinksNotEmbeddedImages() {
+        val topics = com.ramagro.ai.data.seed.NaturalFarmingData.TOPICS
+        val missing = topics.filter { it.photo == null }
+        org.junit.Assert.assertEquals(setOf("Jeevamrit", "Beejamrit", "Ghanjeevamrit", "Dashaparni extract", "Brahmastra / Agniastra"), missing.map { it.en }.toSet())
+        org.junit.Assert.assertTrue(missing.all { it.manualFigures.isNotEmpty() })
+        val links = missing.flatMap { it.manualFigures }.map { it.url }
+        org.junit.Assert.assertEquals(setOf(79, 81, 83, 85, 88, 89, 97), missing.flatMap { it.manualFigures }.map { it.pdfPage }.toSet())
+        links.forEach { raw ->
+            val uri = java.net.URI(raw)
+            org.junit.Assert.assertEquals("https", uri.scheme)
+            org.junit.Assert.assertEquals("www.niti.gov.in", uri.host)
+            org.junit.Assert.assertNull(uri.query)
+            org.junit.Assert.assertTrue(com.ramagro.ai.util.IntentHelper.isAllowedReferenceUrl(raw))
+            org.junit.Assert.assertFalse(com.ramagro.ai.util.IntentHelper.isAllowedReferenceUrl(raw + "&private=1"))
+        }
+        org.junit.Assert.assertFalse(com.ramagro.ai.util.IntentHelper.isAllowedReferenceUrl("https://www.niti.gov.in/sites/default/files/2026-03/Training-Manual-English.pdf#page=999"))
+    }
+
 }

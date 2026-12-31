@@ -9,6 +9,22 @@ class LocalToolsHelperTest {
     // Scheduled message and notification tool json tests
 
     @Test
+    fun `own active notification selection excludes other apps and sorts newest first`() {
+        data class Entry(val pkg: String, val time: Long)
+        val entries = listOf(Entry("own", 1), Entry("outside", 5), Entry("own", 3))
+        assertEquals(listOf(Entry("own", 3), Entry("own", 1)),
+            ownActiveNotificationItems(entries, "own", 20, { it.pkg }, { it.time }))
+        assertEquals(listOf(Entry("own", 3)),
+            ownActiveNotificationItems(entries, "own", -5, { it.pkg }, { it.time }))
+        assertEquals(emptyList<Entry>(),
+            ownActiveNotificationItems(entries, "unrelated", 100, { it.pkg }, { it.time }))
+        val many = (1L..50L).map { Entry("own", it) }
+        assertEquals((50L downTo 31L).map { Entry("own", it) },
+            ownActiveNotificationItems(many, "own", 1000, { it.pkg }, { it.time }))
+    }
+
+
+    @Test
     fun `scheduledMessageToolJson preserves success response shape`() {
         val json = scheduledMessageToolJson(
             ScheduledLocalToolMessage(

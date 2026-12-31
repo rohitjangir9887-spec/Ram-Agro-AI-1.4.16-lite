@@ -9,6 +9,12 @@ internal object FarmSharedWeatherPolicy {
     fun canReuse(hostPublicId: String?, nativePublicId: String?): Boolean =
         !hostPublicId.isNullOrBlank() && hostPublicId == nativePublicId
 
+    /** A host selection may populate an empty native selection or replace one actually inherited
+     * from the host. An independently selected native town, even if equal to the current host,
+     * does not become inherited merely because the same page was opened. */
+    fun canInheritHostTown(hostPublicId: String?, nativePublicId: String?, inheritedPublicId: String?): Boolean =
+        !hostPublicId.isNullOrBlank() && (nativePublicId.isNullOrBlank() || nativePublicId == inheritedPublicId)
+
     /** Only the same previously approved town; an explicit offline choice overrides host reuse. */
     fun canAutoLoad(hostPublicId: String?, nativePublicId: String?, decision: FarmForecastDecision): Boolean =
         !nativePublicId.isNullOrBlank() && decision != FarmForecastDecision.Offline &&

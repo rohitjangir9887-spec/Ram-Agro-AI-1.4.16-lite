@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.data.ai.tools
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -16,7 +17,6 @@ import me.rerere.rikkahub.R
 import me.rerere.rikkahub.RouteActivity
 import me.rerere.rikkahub.data.db.entity.GenMediaEntity
 import me.rerere.rikkahub.data.repository.GenMediaRepository
-import me.rerere.rikkahub.service.AssistantNotificationListener
 import me.rerere.rikkahub.service.ScheduledMessageWorkSpec
 import me.rerere.rikkahub.service.ScheduledMessageWorker
 import me.rerere.rikkahub.service.workManagerOrNull
@@ -86,6 +86,19 @@ internal object AndroidLocalToolPlatform {
             .take(8)
     }
 }
+
+// Filter and bound before accessing the notification contents; this helper is pure for JVM tests.
+internal fun <T> ownActiveNotificationItems(
+    items: Iterable<T>,
+    ownPackage: String,
+    limit: Int,
+    packageName: (T) -> String,
+    postedAt: (T) -> Long,
+): List<T> = items.asSequence()
+    .filter { packageName(it) == ownPackage }
+    .sortedByDescending(postedAt)
+    .take(limit.coerceIn(1, 20))
+    .toList()
 
 class AndroidLocalToolNotificationPlatform(
     private val context: Context,
@@ -195,15 +208,24 @@ class AndroidLocalToolNotificationPlatform(
     }
 
     override fun getRecentNotifications(limit: Int): List<LocalToolNotificationSnapshot> {
-        check(me.rerere.rikkahub.utils.PermissionChecker.hasNotificationListenerAccess(context)) {
-            "Notification access is disabled. Review Settings → Android Integration."
-        }
-        return AssistantNotificationListener.notifications.value.take(limit).map { notification ->
+        // NotificationManager returns this application's active notifications, not device history.
+        // No NotificationListenerService grant is needed and no other app data is read.
+        val manager = context.getSystemService(NotificationManager::class.java)
+            ?: return emptyList()
+        return ownActiveNotificationItems(
+            items = manager.activeNotifications.asList(),
+            ownPackage = context.packageName,
+            limit = limit,
+            packageName = { it.packageName },
+            postedAt = { it.postTime },
+        ).map { item ->
+            val extras = item.notification.extras
             LocalToolNotificationSnapshot(
-                packageName = notification.packageName,
-                title = notification.title,
-                content = notification.content,
-                postTime = notification.postTime,
+                packageName = context.packageName,
+                title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().take(200),
+                content = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+                    ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty().take(1000),
+                postTime = item.postTime,
             )
         }
     }

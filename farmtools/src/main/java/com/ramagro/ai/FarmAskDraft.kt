@@ -16,6 +16,10 @@ import java.time.LocalDate
 object FarmAskDraftContract {
     const val ACTION_ASK_QUESTION = "me.rerere.rikkahub.action.FARM_ASK_QUESTION_ONCE"
     const val ACTION = "me.rerere.rikkahub.action.FARM_REVIEWED_DRAFT"
+    // Only plain, explicitly submitted tool questions may opt into an inline reply.
+    const val EXTRA_INLINE_REPLY = "me.rerere.rikkahub.extra.FARM_INLINE_REPLY"
+    const val EXTRA_INLINE_ENGLISH = "me.rerere.rikkahub.extra.FARM_INLINE_ENGLISH"
+    const val EXTRA_INLINE_DARK = "me.rerere.rikkahub.extra.FARM_INLINE_DARK"
     const val EXTRA_TEXT = "me.rerere.rikkahub.extra.FARM_REVIEWED_TEXT"
     const val MAX_DRAFT_LENGTH = 3600
     const val MAX_QUESTION_LENGTH = 1200

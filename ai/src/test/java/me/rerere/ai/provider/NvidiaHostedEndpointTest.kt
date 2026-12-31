@@ -760,6 +760,59 @@ class NvidiaHostedEndpointTest {
             }
         }
     }
+    @Test fun nonStreamingAutoPhotoRejectsToolOnlyMixedToolAndBlankReplies() = runBlocking {
+        val nano = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+        val backup = "test/backup-vision"
+        val textOnly = "test/text-only"
+        val tool = "\"tool_calls\":[{\"id\":\"fixture-call\",\"type\":\"function\",\"function\":{\"name\":\"fixture\",\"arguments\":\"{}\"}}]"
+        for ((firstMessage, reason) in listOf(
+            """{"role":"assistant","content":"",$tool}""" to "tool_calls",
+            """{"role":"assistant","content":"unsafe mixed answer",$tool}""" to "tool_calls",
+            """{"role":"assistant","content":"","reasoning_content":"thinking only"}""" to "stop",
+            """{"role":"assistant","content":""}""" to "stop",
+            "NO_CHOICES" to "stop",
+            """{"role":"assistant","content":"actual photo answer"}""" to "stop",
+        )) {
+            val posted = mutableListOf<String>()
+            val http = object : PlatformHttpClient {
+                override suspend fun execute(request: PlatformHttpRequest): PlatformHttpResponse {
+                    if (request.method == "GET") {
+                        assertEquals("$base/models", request.url)
+                        return PlatformHttpResponse(200, emptyMap(),
+                            """{"data":[{"id":"$nano"},{"id":"$backup","model_type":"vlm"},{"id":"$textOnly"}]}""".encodeToByteArray())
+                    }
+                    assertEquals("POST", request.method)
+                    assertEquals("$base/chat/completions", request.url)
+                    val body = Json.parseToJsonElement(request.body!!.decodeToString()).jsonObject
+                    val model = body.getValue("model").jsonPrimitive.content
+                    posted += model
+                    assertTrue(body.getValue("messages").toString().contains("data:image/png;base64,AA=="))
+                    assertNotEquals(textOnly, model)
+                    val answer = if (model == nano) firstMessage else """{"role":"assistant","content":"actual photo answer"}"""
+                    val finish = if (model == nano) reason else "stop"
+                    val response = if (model == nano && firstMessage == "NO_CHOICES")
+                        """{"id":"fixture","model":"$model","choices":[]}"""
+                    else """{"id":"fixture","model":"$model","choices":[{"index":0,"message":$answer,"finish_reason":"$finish"}]}"""
+                    return PlatformHttpResponse(200, emptyMap(), response.encodeToByteArray())
+                }
+                override fun streamEvents(request: PlatformHttpRequest): Flow<PlatformServerEvent> = error("Nonstream test")
+            }
+            val image = UIMessage(role = me.rerere.ai.core.MessageRole.USER, parts = listOf(
+                me.rerere.ai.ui.UIMessagePart.Text("Analyze photo"),
+                me.rerere.ai.ui.UIMessagePart.Image("data:image/png;base64,AA==")))
+            val p = provider()
+            val result = withTimeout(3_000) { OpenAIProvider(http, media).generateText(p, listOf(image),
+                TextGenerationParams(model = nvidiaAutoModel())) }
+            val parts = result.choices.single().message!!.parts
+            val expected = if (firstMessage.contains("actual photo answer")) nano else backup
+            assertEquals(if (expected == nano) listOf(nano) else listOf(nano, backup), posted)
+            assertEquals(expected, result.model)
+            assertTrue(parts.any { it is me.rerere.ai.ui.UIMessagePart.Text && it.text == "actual photo answer" })
+            assertFalse(parts.any { it is me.rerere.ai.ui.UIMessagePart.ToolCall })
+            assertEquals(NvidiaHealth.WORKING, NvidiaModelHealth.status(p.id, expected))
+        }
+    }
+
     @Test fun failedHistoricalPhotoCannotBlockStandaloneGreeting() = runBlocking {
         val http = RecordingClient()
         val api = OpenAIProvider(http, media)

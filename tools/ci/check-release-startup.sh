@@ -18,7 +18,7 @@ for flavor in "${flavors[@]}"; do
   adb install -r "$apk"
   adb shell am force-stop "$app_id"
   adb logcat -c
-  adb shell am start -W -n "$app_id/me.rerere.rikkahub.RouteActivity" | tee "$log_root/$flavor-launch.txt"
+  adb shell am start -W -n "$app_id/me.rerere.rikkahub.LauncherActivity" | tee "$log_root/$flavor-launch.txt"
 
   for attempt in 1 2 3; do
     sleep 5

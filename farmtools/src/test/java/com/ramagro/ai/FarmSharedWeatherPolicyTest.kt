@@ -10,6 +10,24 @@ class FarmSharedWeatherPolicyTest {
         assertFalse(FarmSharedWeatherPolicy.canReuse("12345", null))
         assertFalse(FarmSharedWeatherPolicy.canReuse("", ""))
     }
+    @Test fun independentlySelectedNativeTownIsNotOverwrittenByChangingHost() {
+        assertFalse(FarmSharedWeatherPolicy.canInheritHostTown("B", "A", null))
+        assertFalse(FarmSharedWeatherPolicy.canInheritHostTown("C", "A", null))
+        // Even a coincidentally equal native and host town does not acquire shared ownership.
+        assertFalse(FarmSharedWeatherPolicy.canInheritHostTown("A", "A", null))
+        // Recover conservatively if an old version recorded a host ID without selecting it.
+        assertFalse(FarmSharedWeatherPolicy.canInheritHostTown("C", "A", "B"))
+    }
+    @Test fun inheritedNativeTownCanFollowNewHostAfterTemporaryForget() {
+        assertTrue(FarmSharedWeatherPolicy.canInheritHostTown("A", null, null))
+        assertFalse(FarmSharedWeatherPolicy.canInheritHostTown(null, "A", "A"))
+        assertTrue(FarmSharedWeatherPolicy.canInheritHostTown("B", "A", "A"))
+    }
+    @Test fun laterExplicitNativeChoiceDoesNotFollowHost() {
+        assertFalse(FarmSharedWeatherPolicy.canInheritHostTown("B", "C", null))
+        assertFalse(FarmSharedWeatherPolicy.canInheritHostTown("B", "A", null)) // explicit reselect of same town
+        assertFalse(FarmSharedWeatherPolicy.canInheritHostTown("B", "C", "A")) // stale old marker
+    }
     @Test fun automaticRefreshRequiresMatchingConsentAndOfflineAlwaysWins() {
         assertTrue(FarmSharedWeatherPolicy.canAutoLoad("12345", "12345", FarmForecastDecision.Unspecified))
         assertFalse(FarmSharedWeatherPolicy.canAutoLoad("12345", "54321", FarmForecastDecision.Unspecified))

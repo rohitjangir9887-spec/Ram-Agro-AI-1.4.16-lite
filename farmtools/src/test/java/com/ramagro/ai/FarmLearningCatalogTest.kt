@@ -3,6 +3,17 @@ import com.ramagro.ai.data.seed.AgriData
 import org.junit.Assert.*
 import org.junit.Test
 class FarmLearningCatalogTest {
+    @Test fun everyDisplayedLearningReferenceAndMapAttributionCanActuallyOpen() {
+        val displayed = FarmLearningCatalog.cards.map { it.url }.distinct() + listOf(
+            FarmVisionDraft.ICAR, FarmVisionDraft.KVK, "https://www.openstreetmap.org/copyright")
+        for (url in displayed) {
+            assertTrue(url, com.ramagro.ai.util.IntentHelper.isAllowedReferenceUrl(url))
+            assertFalse(com.ramagro.ai.util.IntentHelper.isAllowedReferenceUrl(url + "?farmer=private"))
+            assertFalse(com.ramagro.ai.util.IntentHelper.isAllowedReferenceUrl(url + "#private"))
+        }
+        assertFalse(com.ramagro.ai.util.IntentHelper.isAllowedReferenceUrl("https://www.openstreetmap.org.evil.test/copyright"))
+        assertFalse(com.ramagro.ai.util.IntentHelper.isAllowedReferenceUrl("https://www.openstreetmap.org/user/private"))
+    }
     @Test fun staticLibraryPreservesOriginalCautiousReferences() {
         val cards = FarmLearningCatalog.cards
         assertEquals(cards.size, cards.map { it.id }.toSet().size)

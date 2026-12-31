@@ -1876,6 +1876,7 @@ private fun ChatPageContent(
                 ) && !showModeComposer
                 // Home-only navigation. Do not appear over a conversation, draft, keyboard or selection.
                 val showHostFarmNavigation = conversationInitialized && shouldShowNewChatContent
+                val homeGlassUnderlap = showHostFarmNavigation && me.rerere.rikkahub.ui.theme.LocalDarkMode.current
                 var hostFarmNavHeightPx by remember { mutableStateOf(0) }
                 val hostFarmNavPadding = if (showHostFarmNavigation) {
                     (if (hostFarmNavHeightPx > 0) with(density) { hostFarmNavHeightPx.toDp() } else 72.dp) + 8.dp
@@ -1893,7 +1894,7 @@ private fun ChatPageContent(
                         .fillMaxWidth()
                         .padding(
                             top = chatListTopPadding(toolbarPlacement, statusBarTopPadding),
-                            bottom = chatListBottomPadding(toolbarPlacement) + hostFarmNavPadding
+                            bottom = if (homeGlassUnderlap) 0.dp else chatListBottomPadding(toolbarPlacement) + hostFarmNavPadding
                         )
                 ) {
                     NewChatContent(
@@ -1914,6 +1915,8 @@ private fun ChatPageContent(
                         },
                         onWeather = { navController.navigate(Screen.Weather) { launchSingleTop = true } },
                         onFarmEntry = { entry -> openFarmTools(context, entry) },
+                        homeScrollBottomInset = if (homeGlassUnderlap)
+                            chatListBottomPadding(toolbarPlacement) + hostFarmNavPadding else 0.dp,
                     )
                 }
                 
@@ -2239,6 +2242,8 @@ private fun ChatPageContent(
                     onCancelContextCompression = vm::cancelContextOptimization,
                     onDeleteFile = { vm.deleteFile(it) },
                     bottomAccessory = homeBottomAccessory,
+                    hostHomeGlass = showHostFarmNavigation,
+                    hostHomeGlowEnabled = showHostFarmNavigation && chatAnimationsEnabled,
                     showScrollToBottomButton = showScrollToBottomButton,
                     onScrollToBottomClick = {
                         scope.launch {

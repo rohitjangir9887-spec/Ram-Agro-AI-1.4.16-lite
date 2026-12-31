@@ -16,11 +16,11 @@ adb install -r "$test_apk"
 [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == "1" ]]
 adb logcat -c
 adb shell am instrument -w -r \
-  -e class me.rerere.rikkahub.data.ai.PlaceholderRuntimeInstrumentedTest,me.rerere.rikkahub.service.scheduling.UserTaskPersistenceInstrumentedTest,me.rerere.rikkahub.data.ai.FarmVisionOriginTest,me.rerere.rikkahub.data.ai.FarmConfirmedPhotoDispatchTest \
+  -e class me.rerere.rikkahub.data.ai.PlaceholderRuntimeInstrumentedTest,me.rerere.rikkahub.service.scheduling.UserTaskPersistenceInstrumentedTest,me.rerere.rikkahub.data.ai.FarmVisionOriginTest,me.rerere.rikkahub.data.ai.FarmConfirmedPhotoDispatchTest,me.rerere.rikkahub.ExternalLauncherSecurityTest,me.rerere.rikkahub.NetworkSecurityConfigTest \
   lastchat.rikkafork.cocolal.test/androidx.test.runner.AndroidJUnitRunner \
   | tee "$log_root/stable-backend-instrumentation.txt"
 adb logcat -d -b crash > "$log_root/stable-backend-crashes.txt"
-if ! grep -Eq '^[[:space:]]*OK \(15 tests\)[[:space:]]*$' "$log_root/stable-backend-instrumentation.txt"; then
+if ! grep -Eq '^[[:space:]]*OK \(18 tests\)[[:space:]]*$' "$log_root/stable-backend-instrumentation.txt"; then
   tail -n 80 "$log_root/stable-backend-crashes.txt" >&2
   echo "Stable release backend instrumentation failed" >&2
   exit 1

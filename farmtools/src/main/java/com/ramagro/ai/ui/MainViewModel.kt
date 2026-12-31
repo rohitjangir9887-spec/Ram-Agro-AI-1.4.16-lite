@@ -247,18 +247,25 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
         FarmForecastCatalog.indexOf(preset)?.let { selectPublicTown(it) }
     }
 
-    private fun selectPublicTown(index: Int, persist: Boolean = true, language: String = prefs.value.lang) {
+    private fun selectPublicTown(index: Int, persist: Boolean = true, language: String = prefs.value.lang,
+        inheritedFromHost: Boolean = false) {
         val preset = FarmForecastCatalog.at(index) ?: return
         if (_selectedTownIndex.value != index) invalidatePlace()
         _selectedTownIndex.value = index
         _locationName.value = FarmForecastCatalog.label(preset, language)
         _coords.value = GeoPoint(preset.lat, preset.lng) // public town centre only
         _gpsAccuracyM.value = null
-        if (persist) viewModelScope.launch {
-            try { repo.prefs.setSelectedForecastTown(preset.publicId) }
-            catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) {
-                showToast(if (language == "en") "Could not save this town. Check storage and retry." else "नगर सेव नहीं हुआ। स्टोरेज जाँचें और फिर कोशिश करें।")
+        if (persist) {
+            // Manual selection (including reselecting the same town, a favourite, or GPS-derived town)
+            // is independent. Restoring stored prefs does not change its provenance.
+            com.ramagro.ai.FarmHostSetup.recordSharedWeatherTown(getApplication(),
+                preset.publicId.takeIf { inheritedFromHost })
+            viewModelScope.launch {
+                try { repo.prefs.setSelectedForecastTown(preset.publicId) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) {
+                    showToast(if (language == "en") "Could not save this town. Check storage and retry." else "नगर सेव नहीं हुआ। स्टोरेज जाँचें और फिर कोशिश करें।")
+                }
             }
         }
         // Restore dated local forecast on restart/selection without network or new location consent.
@@ -274,25 +281,29 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
         }
     }
 
-    /** Restore a saved Home area locally only if this independent native tool has no selected town.
-     * Wait for real DataStore hydration before deciding, so default empty state cannot override a saved town.
-     * Forecast network consent is separate and is not inferred here. */
-    suspend fun hydrateSavedHostTown(publicId: String, replaceOnHostChange: Boolean = false): Boolean {
+    /** Restore a saved Home area locally only when native has no valid selection, or the current
+     * native town was actually inherited from Home. The last inherited ID survives temporary host
+     * clearing, but any explicit native selection clears it. Forecast consent remains separate. */
+    suspend fun hydrateSavedHostTown(publicId: String): Boolean {
         val before = _selectedTownIndex.value
         val stored = repo.prefs.prefsFlow.first()
         val index = FarmForecastCatalog.indexOfPublicId(publicId) ?: return false
         // Do not race an explicit user selection while initial preferences are hydrating.
         if (_selectedTownIndex.value != before && _selectedTownIndex.value != null &&
             _selectedTownIndex.value != FarmForecastCatalog.indexOfPublicId(stored.selectedForecastTownId)) return false
-        if (!replaceOnHostChange && (_selectedTownIndex.value != null || stored.selectedForecastTownId.isNotBlank())) return true
-        if (_selectedTownIndex.value != index) selectPublicTown(index, language = stored.lang)
+        val nativeId = _selectedTownIndex.value?.let(FarmForecastCatalog::at)?.publicId
+            ?: FarmForecastCatalog.indexOfPublicId(stored.selectedForecastTownId)?.let(FarmForecastCatalog::at)?.publicId
+        val inheritedId = com.ramagro.ai.FarmHostSetup.lastSharedWeatherTown(getApplication())
+        if (!com.ramagro.ai.FarmSharedWeatherPolicy.canInheritHostTown(publicId, nativeId, inheritedId)) return false
+        if (_selectedTownIndex.value != index) selectPublicTown(index, language = stored.lang, inheritedFromHost = true)
+        else com.ramagro.ai.FarmHostSetup.recordSharedWeatherTown(getApplication(), publicId)
         return true
     }
 
     /** Explicit local reuse from the saved Home weather selection, never a new location acquisition. */
     fun selectSavedHostTown(publicId: String): Boolean {
         val index = FarmForecastCatalog.indexOfPublicId(publicId) ?: return false
-        selectPublicTown(index)
+        selectPublicTown(index, inheritedFromHost = true)
         return true
     }
 

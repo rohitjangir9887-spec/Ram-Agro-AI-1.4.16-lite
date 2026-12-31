@@ -716,7 +716,7 @@ private fun AttachmentRow(
                     }
                     ZoomableAsyncImage(
                         model = attachment.url,
-                        contentDescription = null,
+                        contentDescription = stringResource(R.string.chat_image_attachment),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .clip(MaterialTheme.shapes.medium)

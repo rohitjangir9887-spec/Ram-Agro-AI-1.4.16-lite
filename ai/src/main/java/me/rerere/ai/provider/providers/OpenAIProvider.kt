@@ -547,8 +547,12 @@ class OpenAIProvider(
             requireCurrentNvidiaConnection(healthRevision, providerSetting)
             chatCompletionsAPI.generateText(providerSetting, requestMessages, params.forNvidiaModel(model, photoAnswerRequired)) {
                 requireCurrentNvidiaConnection(healthRevision, providerSetting)
-            }.also {
-                check(it.hasNvidiaContent()) { "Model returned no usable response" }
+            }.also { reply ->
+                val parts = reply.choices.flatMap { it.message?.parts.orEmpty() + it.delta?.parts.orEmpty() }
+                check(if (photoAnswerRequired)
+                    parts.any { it is me.rerere.ai.ui.UIMessagePart.Text && it.text.isNotBlank() } &&
+                        parts.none { it is me.rerere.ai.ui.UIMessagePart.ToolCall }
+                else reply.hasNvidiaContent()) { "Model returned no usable response" }
             }
         }
     } else if (providerSetting.isNvidiaNim()) {

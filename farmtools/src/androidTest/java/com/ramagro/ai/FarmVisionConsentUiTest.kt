@@ -43,6 +43,7 @@ class FarmVisionConsentUiTest {
             ui.runOnIdle { assertTrue(calls.isEmpty()) }
             ui.onNodeWithText("OCR", substring = false).performScrollTo().performClick()
             ui.runOnIdle { assertTrue(calls.isEmpty()) }
+            ui.waitUntil(10_000) { ui.onAllNodes(hasTestTag("scanner_direct_ai_send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
             action.performScrollTo().assertIsEnabled().performClick()
             ui.waitUntil(10_000) { calls.isNotEmpty() }
             ui.runOnIdle {
@@ -57,5 +58,26 @@ class FarmVisionConsentUiTest {
             calls.forEach { it.first.delete() }
             image.delete()
         }
+    }
+    @Test fun unreadablePhotoDisablesAiAndOffersOfflineGuide() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = File(context.cacheDir, "farm-scan-staging").apply { mkdirs() }
+        val image = File.createTempFile("corrupt-fixture-", ".jpg", directory)
+        image.writeText("not an image")
+        try {
+            ui.setContent {
+                RamAgroTheme {
+                    ScannerScreen(lang = "en", initialImagePath = Uri.fromFile(image).toString(),
+                        nimKeySet = false, onClose = {}, onAnalyze = { _, _, _, _ -> },
+                        onShowToast = {}, onVisionDraft = { _, _ -> fail("Unreadable photo dispatched"); false })
+                }
+            }
+            ui.waitUntil(10_000) {
+                ui.onAllNodesWithText("Photo unavailable").fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNodeWithTag("scanner_direct_ai_send").performScrollTo().assertIsNotEnabled()
+            ui.onNodeWithText("Take or choose another photo").assertExists()
+            ui.onNodeWithText("Offline symptom guide").performScrollTo().assertIsDisplayed()
+        } finally { image.delete() }
     }
 }

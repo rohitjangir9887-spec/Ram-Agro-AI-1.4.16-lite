@@ -464,6 +464,13 @@ object IntentHelper {
         "https://commons.wikimedia.org/wiki/File:Vermicompost.jpg",
         "https://commons.wikimedia.org/wiki/File:Neem_Leaves.jpg",
         "https://www.niti.gov.in/node/2214",
+        "https://www.niti.gov.in/sites/default/files/2026-03/Training-Manual-English.pdf#page=79",
+        "https://www.niti.gov.in/sites/default/files/2026-03/Training-Manual-English.pdf#page=81",
+        "https://www.niti.gov.in/sites/default/files/2026-03/Training-Manual-English.pdf#page=83",
+        "https://www.niti.gov.in/sites/default/files/2026-03/Training-Manual-English.pdf#page=85",
+        "https://www.niti.gov.in/sites/default/files/2026-03/Training-Manual-English.pdf#page=88",
+        "https://www.niti.gov.in/sites/default/files/2026-03/Training-Manual-English.pdf#page=89",
+        "https://www.niti.gov.in/sites/default/files/2026-03/Training-Manual-English.pdf#page=97",
         "https://maps.isric.org/soilgrids.html",
         "https://mausam.imd.gov.in/responsive/agromet_adv_ser_block_current_en.php",
         "https://mausamgram.imd.gov.in",
@@ -483,8 +490,12 @@ object IntentHelper {
         "https://rajkisan.rajasthan.gov.in/Rajkisanweb/News",
         "https://rajkisan.rajasthan.gov.in/citizen/ApplicationStatus",
         "https://soilhealth.dac.gov.in",
-        "https://webgis.imd.gov.in/agro"
-    )
+        "https://webgis.imd.gov.in/agro",
+        "https://www.openstreetmap.org/copyright",
+        com.ramagro.ai.FarmVisionDraft.ICAR.trimEnd('/'),
+        com.ramagro.ai.FarmVisionDraft.KVK.trimEnd('/')
+        // Only fixed bundled public source URLs, not arbitrary domains or supplied URLs.
+    ) + com.ramagro.ai.CropDiseaseReference.cards.map { it.source.trimEnd('/') }
     internal fun isAllowedReferenceUrl(url: String): Boolean = url.trimEnd('/') in referenceUrls
     fun openUrl(context: Context, url: String) {
         val fixed = url.trimEnd('/')

@@ -124,4 +124,22 @@ class ShareIntentResolverTest {
             extractReadableHtmlText(html)
         )
     }
+
+    @Test fun externalShareNeverConsumesUrlOrMarksLocalTextReviewed() {
+        val raw = buildRawSharePayload("See https://example.org/verify?private=fixture", null, "text/plain", emptyList())
+        val draft = localShareDraft(raw, emptyList())
+        assertEquals(raw.text, draft.text)
+        assertTrue(draft.attachments.isEmpty())
+        assertFalse(draft.reviewedFarmTextDraft)
+        assertFalse(draft.canOpenReviewedFarmTextDirectly())
+    }
+    @Test fun externalUriImportCannotReadRawFileOrOwnProviderAuthority() {
+        val pkg = "lastchat.rikkafork.cocolal"
+        assertFalse(isExternalShareAuthority("file", null, pkg))
+        assertFalse(isExternalShareAuthority("https", "example.org", pkg))
+        assertFalse(isExternalShareAuthority("content", pkg + ".fileprovider", pkg))
+        assertFalse(isExternalShareAuthority("content", pkg + ".documents", pkg))
+        assertFalse(isExternalShareAuthority("content", "0@" + pkg + ".fileprovider", pkg))
+        assertTrue(isExternalShareAuthority("content", "com.android.providers.media.documents", pkg))
+    }
 }

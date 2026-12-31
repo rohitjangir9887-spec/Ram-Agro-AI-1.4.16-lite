@@ -29,7 +29,9 @@ class FarmAskCompactSheetTest {
         ui.setContent {
             RamAgroTheme {
                 FarmAskAiReview("en", null, null, "Local farm summary: example",
-                    initialQuestion = "What should I plant?", onDismiss = {}, onOpenDraft = { opened += it })
+                    initialQuestion = "What should I plant?", onDismiss = {}, onOpenDraft = { opened += it },
+                    onAskQuestion = { fail("Selected private summary must remain an explicitly reviewed draft") },
+                    inlineReply = true)
             }
         }
         ui.onNodeWithTag("farm_ai_add_context").performClick()
@@ -49,9 +51,10 @@ class FarmAskCompactSheetTest {
             RamAgroTheme {
                 FarmAskAiReview("en", "Public town weather: hidden", null, "Local farm summary: hidden",
                     initialQuestion = "What should I plant?", onDismiss = {},
-                    onOpenDraft = { drafts += it }, onAskQuestion = { asked += it })
+                    onOpenDraft = { drafts += it }, onAskQuestion = { asked += it }, inlineReply = true)
             }
         }
+        ui.onNodeWithText("Ask here").assertExists()
         ui.runOnIdle { assertTrue(asked.isEmpty() && drafts.isEmpty()) }
         ui.onNodeWithTag("farm_ai_open_draft").performScrollTo().performClick()
         ui.runOnIdle {

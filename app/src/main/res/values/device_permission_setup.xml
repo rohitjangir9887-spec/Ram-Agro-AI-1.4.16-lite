@@ -31,8 +31,8 @@
     <string name="device_permission_camera_use">Take a crop photo when you choose to scan or attach with the camera.</string>
     <string name="device_permission_location">Approximate location</string>
     <string name="device_permission_location_use">Find local weather and a nearby town when you request it. No background location is requested.</string>
-    <string name="device_permission_notification_access">Read device notifications</string>
-    <string name="device_permission_notification_access_use">Optional and separate from receiving alerts. This may expose private text from other apps to Ram Agro AI and to your selected AI model if you use notification tools. Enable only if you want this access.</string>
+    <string name="device_permission_notification_access">Legacy notification access</string>
+    <string name="device_permission_notification_access_use">Ram Agro AI reads only its own active notifications. Access to other apps is not needed. You may revoke any previous access.</string>
     <string name="device_permission_manage_settings">Permission off. Manage in Settings → Permissions &amp; Connections.</string>
     <string name="lite_setup_nvidia_title">Connect NVIDIA NIM</string>
     <string name="lite_setup_nvidia_explanation">Save your NVIDIA API key on this phone. No connection test is required to save. The app discovers available models when used; saving does not confirm key validity or guarantee free availability.</string>
@@ -77,6 +77,6 @@
     <string name="wizard_bg_ready">Unrestricted</string>
     <string name="wizard_advanced_note">Optional advanced access (Phone Control, Notification Reader) can be managed anytime in Settings → Permissions &amp; Connections.</string>
     <string name="wizard_find_now">Find weather now</string>
-    <string name="wizard_notification_reader_disclosure">Optional. Separate from receiving alerts. Android notification access may expose sensitive text from other apps. Ram Agro AI keeps up to 20 recent notification excerpts in memory; if you use notification tools, contents may be shared with your selected AI model. You can continue without enabling this and revoke it later.</string>
+    <string name="wizard_notification_reader_disclosure">Optional legacy access, separate from receiving alerts. Ram Agro AI neither reads nor stores other apps’ notifications. Only its own active notification contents may be sent to the selected AI after your approval. This permission is not needed.</string>
     <string name="wizard_notification_reader_settings">Open notification access settings</string>
 </resources>

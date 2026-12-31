@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -200,12 +201,10 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
                     val town = selection?.publicId
                     hostWeatherSelection = selection
                     vm.updateSharedHostWeatherTown(town)
-                    if (town != null) {
-                        val last = FarmHostSetup.lastSharedWeatherTown(context)
-                        // Preserve a separately selected farm town on the first handoff.
-                        val accepted = vm.hydrateSavedHostTown(town, replaceOnHostChange = last != null && last != town)
-                        if (accepted) FarmHostSetup.recordSharedWeatherTown(context, town)
-                    } else FarmHostSetup.recordSharedWeatherTown(context, null)
+                    // Selection ownership is decided inside the ViewModel after real native preferences
+                    // hydrate. A temporarily forgotten host selection stops host authorization, but
+                    // does not erase the provenance of an actually inherited native town.
+                    if (town != null) vm.hydrateSavedHostTown(town)
                     hostWeatherHydrated = true
                 }
             }
@@ -348,14 +347,27 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
     }
 
     var questionDispatched by remember { mutableStateOf(false) }
+    val inlineQuestion = currentRoute != "home"
+    val inlineDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    // Inline result is another translucent activity; re-enable only when this page resumes.
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) questionDispatched = false
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     fun sendFarmQuestion(question: String) {
         val exact = question.trim()
         if (!hostAskAvailable || questionDispatched || !FarmAskDraftContract.validQuestion(exact) ||
             !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         questionDispatched = true
         runCatching { context.startActivity(farmAskHostIntent(context).setAction(FarmAskDraftContract.ACTION_ASK_QUESTION)
-            .putExtra(FarmAskDraftContract.EXTRA_TEXT, exact)) }
-            .onSuccess { showFarmAsk = false; onExit() }
+            .putExtra(FarmAskDraftContract.EXTRA_TEXT, exact)
+            .putExtra(FarmAskDraftContract.EXTRA_INLINE_REPLY, inlineQuestion)
+            .putExtra(FarmAskDraftContract.EXTRA_INLINE_ENGLISH, en)
+            .putExtra(FarmAskDraftContract.EXTRA_INLINE_DARK, inlineDark)) }
+            .onSuccess { showFarmAsk = false; if (!inlineQuestion) onExit() }
             .onFailure {
                 questionDispatched = false
                 vm.showToast(if (en) "Ram Agro AI could not open. Retry." else "Ram Agro AI नहीं खुला। दोबारा प्रयास करें।")
@@ -380,6 +392,7 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
             regionSummary = publicCalendarTown?.takeIf { currentRoute == "calendar" }?.let { "Selected public town for crop advice (not device GPS): $it." },
             onDismiss = { showFarmAsk = false },
             onAskQuestion = ::sendFarmQuestion,
+            inlineReply = inlineQuestion,
             onOpenDraft = { exact ->
                 if (FarmAskDraftContract.validDraft(exact) && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                     runCatching { context.startActivity(farmAskHostIntent(context).putExtra(FarmAskDraftContract.EXTRA_TEXT, exact)) }

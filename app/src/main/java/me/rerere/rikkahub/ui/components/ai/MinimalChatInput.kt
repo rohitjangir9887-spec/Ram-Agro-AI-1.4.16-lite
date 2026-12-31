@@ -35,6 +35,10 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Spacer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.runtime.DisposableEffect
 import me.rerere.rikkahub.ui.activity.PrepareAssistantDialog
 import com.ramagro.ai.FarmEntry
 import me.rerere.rikkahub.ui.pages.chat.openFarmTools
@@ -49,6 +53,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.zIndex
@@ -57,7 +62,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.verticalScroll
 import androidx.core.net.toUri
-import androidx.compose.foundation.background
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -142,6 +146,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
@@ -149,6 +154,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -159,7 +169,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -267,6 +276,8 @@ fun MinimalChatInput(
     onCancelContextCompression: () -> Unit = {},
     onDeleteFile: (Uri) -> Unit = {},
     bottomAccessory: @Composable (() -> Unit)? = null,
+    hostHomeGlass: Boolean = false,
+    hostHomeGlowEnabled: Boolean = false,
     showScrollToBottomButton: Boolean = false,
     onScrollToBottomClick: () -> Unit = {},
     bottomPadding: androidx.compose.ui.unit.Dp = 24.dp,
@@ -361,6 +372,10 @@ fun MinimalChatInput(
     val amoledMode by me.rerere.rikkahub.ui.hooks.rememberAmoledDarkMode()
     val isDarkMode = me.rerere.rikkahub.ui.theme.LocalDarkMode.current
     val isAmoled = amoledMode && isDarkMode
+    val useHomeGlass = hostHomeGlass && isDarkMode
+    val homeGlassFill = Color(0xFF101411).copy(alpha = .79f)
+    val homeGlassAddEdge = BorderStroke(.8.dp, Color(0xFF808782).copy(alpha = .60f))
+    val homeGlassRim = if (useHomeGlass) rememberHomeGlassComposerRimModifier(hostHomeGlowEnabled) else Modifier
     // Picker sheet styling - optical roundness: outer (40dp) = button corners (24dp) + padding (16dp)
     // Sheet uses surfaceContainerLow always, buttons inside handle OLED colors
     val pickerSheetColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -890,11 +905,11 @@ fun MinimalChatInput(
                                     }
                                 }
                             },
-                            containerColor = blurredContainerColor(MaterialTheme.colorScheme.surfaceContainer),
-                            border = lastChatSoftEdgeBorder(),
+                            containerColor = if (useHomeGlass) homeGlassFill else blurredContainerColor(MaterialTheme.colorScheme.surfaceContainer),
+                            border = if (useHomeGlass) homeGlassAddEdge else lastChatSoftEdgeBorder(),
                             modifier = Modifier
                                 .size(AppSize.ChromePill)
-                                .lastChatBlurEffect(MaterialTheme.colorScheme.surfaceContainer, CircleShape),
+                                .then(if (useHomeGlass) Modifier else Modifier.lastChatBlurEffect(MaterialTheme.colorScheme.surfaceContainer, CircleShape)),
                         ) {
                             Icon(
                                 imageVector = if (sttRecording) Icons.Rounded.Stop else Icons.Rounded.Add,
@@ -908,12 +923,12 @@ fun MinimalChatInput(
                     // Corner radius = 24dp (user confirmed this was correct)
                     val inputShape = LastChatComposerInputShape
                     LastChatComposerCapsule(
-                        containerColor = blurredContainerColor(MaterialTheme.colorScheme.surfaceContainer),
-                        border = lastChatSoftEdgeBorder(),
+                        containerColor = if (useHomeGlass) homeGlassFill else blurredContainerColor(MaterialTheme.colorScheme.surfaceContainer),
+                        border = if (useHomeGlass) homeGlassAddEdge else lastChatSoftEdgeBorder(),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = AppSize.ChromePill)
-                            .lastChatBlurEffect(MaterialTheme.colorScheme.surfaceContainer, inputShape),
+                            .then(if (useHomeGlass) homeGlassRim else Modifier.lastChatBlurEffect(MaterialTheme.colorScheme.surfaceContainer, inputShape)),
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth()
@@ -2916,3 +2931,58 @@ internal fun chatInputHintColor(): Color =
     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = CHAT_INPUT_HINT_ALPHA)
 
 internal const val CHAT_INPUT_HINT_ALPHA = 0.5f
+
+/** A native moving green glint. Phase is read only in draw, so it never recomposes the chat input. */
+@Composable
+private fun rememberHomeGlassComposerRimModifier(animate: Boolean): Modifier {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var resumed by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, _ ->
+            resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val motionAllowed = animate && resumed && android.animation.ValueAnimator.areAnimatorsEnabled() &&
+        !me.rerere.rikkahub.ui.motion.LocalMotionPolicy.current.reduceMotion
+    // Snapshot state is written at ~16.7 fps and observed only in onDrawWithContent.
+    // Coroutine cancels on Home dismissal, lifecycle pause or reduced-motion selection.
+    val phase = remember { mutableStateOf(.18f) }
+    LaunchedEffect(motionAllowed) {
+        if (!motionAllowed) {
+            phase.value = .18f
+            return@LaunchedEffect
+        }
+        val started = android.os.SystemClock.elapsedRealtime()
+        while (isActive) {
+            phase.value = ((android.os.SystemClock.elapsedRealtime() - started) % 3200L) / 3200f
+            delay(60L)
+        }
+    }
+    return Modifier.drawWithCache {
+        val strokeWidth = 1.dp.toPx()
+        val inset = strokeWidth / 2f
+        val ringSize = Size((size.width - strokeWidth).coerceAtLeast(0f),
+            (size.height - strokeWidth).coerceAtLeast(0f))
+        val corner = (minOf(AppShapes.MessageBubbleRadius.toPx(), ringSize.minDimension / 2f) - inset)
+            .coerceAtLeast(0f)
+        val edge = Color(0xFF65716B).copy(alpha = .58f)
+        val lime = Color(0xFFA7ED77).copy(alpha = .92f)
+        onDrawWithContent {
+            drawContent()
+            if (ringSize.width > 0f && ringSize.height > 0f) {
+                val currentPhase = phase.value
+                val colors = List(17) { index ->
+                    val distance = kotlin.math.abs(index / 16f - currentPhase)
+                    val wrapped = minOf(distance, 1f - distance)
+                    val highlight = (1f - wrapped * 4.5f).coerceIn(0f, 1f)
+                    androidx.compose.ui.graphics.lerp(edge, lime, highlight * .8f)
+                }
+                drawRoundRect(brush = Brush.sweepGradient(colors), topLeft = Offset(inset, inset),
+                    size = ringSize, cornerRadius = CornerRadius(corner, corner),
+                    style = Stroke(width = strokeWidth))
+            }
+        }
+    }
+}

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_image_unavailable">फ़ोटो उपलब्ध नहीं</string>
+    <string name="chat_image_attachment">संलग्न फ़ोटो</string>
+</resources>

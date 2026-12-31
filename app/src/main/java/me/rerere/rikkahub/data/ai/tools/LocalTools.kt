@@ -151,12 +151,12 @@ fun LocalToolOption.toDefinitionPreviews(): List<LocalToolDefinitionPreview> = w
         ),
         LocalToolDefinitionPreview(
             name = "get_notifications",
-            description = "Get recent notifications from the device",
+            description = "Read active Ram Agro AI notifications only, never other apps. Requires user approval because notification contents will be returned to the selected AI.",
             schema = InputSchema.Obj(
                 properties = buildJsonObject {
                     put("limit", buildJsonObject {
                         put("type", "integer")
-                        put("description", "Max number of notifications to retrieve (default 10)")
+                        put("description", "Maximum number of active app notifications (1–20, default 10)")
                     })
                 }
             )
@@ -571,13 +571,14 @@ class LocalTools(
             ),
             Tool(
                 name = "get_notifications",
-                description = "Get recent notifications from the device",
+                description = "Read active Ram Agro AI notifications only, never other apps. Requires user approval because notification contents will be returned to the selected AI.",
+                approvalMode = ToolApprovalMode.RequiresApproval,
                 parameters = {
                     InputSchema.Obj(
                         properties = buildJsonObject {
                             put("limit", buildJsonObject {
                                 put("type", "integer")
-                                put("description", "Max number of notifications to retrieve (default 10)")
+                                put("description", "Maximum number of active app notifications (1–20, default 10)")
                             })
                         }
                     )

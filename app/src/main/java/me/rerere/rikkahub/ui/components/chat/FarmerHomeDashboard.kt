@@ -46,11 +46,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -84,6 +84,7 @@ internal fun FarmerHomeDashboard(
     assistant: Assistant, headerStyle: NewChatHeaderStyle,
     onWeather: () -> Unit, onFarmEntry: (FarmEntry) -> Unit, onCropAdvice: () -> Unit,
     modifier: Modifier = Modifier,
+    homeScrollBottomInset: Dp = 0.dp,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -173,7 +174,10 @@ internal fun FarmerHomeDashboard(
         !me.rerere.rikkahub.ui.motion.LocalMotionPolicy.current.reduceMotion
 
     Column(
-        modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            // Inside the scroll content: final tile still scrolls above the dock.
+            .padding(bottom = homeScrollBottomInset),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -414,90 +418,100 @@ internal fun FarmerHomeDashboard(
 private data class HomeTile(val icon: ImageVector, val title: Int, val subtitle: Int, val color: Color, val action: () -> Unit)
 
 @Composable private fun HomeTileGrid(tiles: List<HomeTile>, animationEnabled: Boolean) {
+    val density = LocalDensity.current
+    val titleStyle = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val density = LocalDensity.current
-        val textMeasurer = rememberTextMeasurer()
-        val titleStyle = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-        val subtitleStyle = MaterialTheme.typography.labelMedium
         // Keep two columns on ordinary phones; preserve legibility at large text sizes.
         val columns = if (maxWidth < 275.dp || density.fontScale > 1.25f ||
             titleStyle.fontSize.value > 17f) 1 else 2
-        val columnGapPx = with(density) { 10.dp.roundToPx() }
-        // Use the smaller pixel-rounded width allocated by Row.weight; never assume the nominal 320dp.
-        val tileWidthPx = ((constraints.maxWidth - columnGapPx * (columns - 1)) / columns).coerceAtLeast(1)
-        val stackedIcon = with(density) { tileWidthPx.toDp() } < 144.dp
-        val paddingPx = with(density) { 8.dp.roundToPx() }
-        val iconPx = with(density) { 30.dp.roundToPx() }
-        val horizontalGapPx = with(density) { 6.dp.roundToPx() }
-        val stackedGapPx = with(density) { 4.dp.roundToPx() }
-        val textGapPx = with(density) { 2.dp.roundToPx() }
-        val textWidthPx = (tileWidthPx - 2 * paddingPx -
-            (if (stackedIcon) 0 else iconPx + horizontalGapPx)).coerceAtLeast(1)
-        val minHeightPx = with(density) { 72.dp.roundToPx() }
-        // Use actual wrapped text measurements at final card width. Intrinsic heights on
-        // nested weighted Text/Row layouts can underestimate the final wrapped lines.
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             tiles.chunked(columns).forEach { pair ->
-                val labels = pair.map { tile ->
-                    stringResource(tile.title) to stringResource(tile.subtitle)
-                }
-                val tallestPx = labels.maxOf { (title, subtitle) ->
-                    val titleHeight = textMeasurer.measure(AnnotatedString(title), style = titleStyle,
-                        constraints = Constraints(maxWidth = textWidthPx)).size.height
-                    val subtitleHeight = textMeasurer.measure(AnnotatedString(subtitle), style = subtitleStyle,
-                        constraints = Constraints(maxWidth = textWidthPx)).size.height
-                    val textHeight = titleHeight + textGapPx + subtitleHeight
-                    val contentHeight = if (stackedIcon) iconPx + stackedGapPx + textHeight
-                        else maxOf(iconPx, textHeight)
-                    // A small rounding allowance protects against one-pixel weight/font rounding.
-                    maxOf(minHeightPx, contentHeight + 2 * paddingPx + textGapPx)
-                }
-                val rowHeight = with(density) { tallestPx.toDp() }
-                Row(Modifier.fillMaxWidth().height(rowHeight), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    pair.forEachIndexed { index, tile ->
-                        val (title, subtitle) = labels[index]
-                        val interaction = remember { MutableInteractionSource() }
-                        val pressed by interaction.collectIsPressedAsState()
-                        val scale by animateFloatAsState(if (animationEnabled && pressed) .97f else 1f,
-                            animationSpec = tween(if (animationEnabled) 130 else 0), label = "farm-tool-touch")
-                        val tileIcon: @Composable () -> Unit = {
-                            Box(Modifier.size(30.dp).clip(RoundedCornerShape(10.dp)).background(tile.color.copy(alpha = .17f)),
-                                contentAlignment = Alignment.Center) {
-                                Icon(tile.icon, null, tint = tile.color, modifier = Modifier.size(21.dp))
-                            }
-                        }
-                        val tileLabels: @Composable (Modifier) -> Unit = { modifier ->
-                            Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(title, style = titleStyle)
-                                Text(subtitle, style = subtitleStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        Surface(
-                            onClick = tile.action, interactionSource = interaction, shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                                .testTag("farm_home_tile_${tile.title}")
-                                .graphicsLayer { scaleX = scale; scaleY = scale }
-                        ) {
-                            if (stackedIcon) {
-                                // At 320dp the icon must not steal a third of the label's width.
-                                Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    tileIcon()
-                                    tileLabels(Modifier.fillMaxWidth())
-                                }
-                            } else {
-                                Row(Modifier.fillMaxSize().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    tileIcon()
-                                    tileLabels(Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-                    repeat(columns - pair.size) { Spacer(Modifier.weight(1f)) }
-                }
+                HomeTilePair(pair, columns, animationEnabled)
             }
+        }
+    }
+}
+
+@Composable private fun HomeTilePair(pair: List<HomeTile>, columns: Int, animationEnabled: Boolean) {
+    // Measure the exact same composed body used inside each visible card, at its final pixel
+    // width and without a vertical cap. Predicting text sizes separately missed wrapped lines
+    // for some platform fonts. Measure-only slots are never placed or exposed as clickable tiles.
+    SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
+        val gap = 10.dp.roundToPx()
+        val width = ((constraints.maxWidth - gap * (columns - 1)) / columns).coerceAtLeast(1)
+        val stackedIcon = width.toDp() < 144.dp
+        val natural = Constraints(minWidth = width, maxWidth = width)
+        val naturalHeight = pair.indices.maxOf { index ->
+            subcompose("probe-$index") {
+                HomeTileBody(pair[index], stackedIcon)
+            }.single().measure(natural).height
+        }
+        // Both cards have identical dimensions. A small gutter above/below allows for
+        // pixel rounding without shrinking text, while keeping the existing minimum height.
+        val rowHeight = maxOf(72.dp.roundToPx(), naturalHeight + 4.dp.roundToPx())
+        val finalConstraints = Constraints.fixed(width, rowHeight)
+        val visible = pair.indices.map { index ->
+            subcompose("visible-$index") {
+                HomeTileCard(pair[index], stackedIcon, animationEnabled)
+            }.single().measure(finalConstraints)
+        }
+        val totalWidth = width * columns + gap * (columns - 1)
+        val offset = ((constraints.maxWidth - totalWidth) / 2).coerceAtLeast(0)
+        layout(constraints.maxWidth, rowHeight) {
+            visible.forEachIndexed { index, placeable ->
+                placeable.placeRelative(offset + index * (width + gap), 0)
+            }
+        }
+    }
+}
+
+@Composable private fun HomeTileCard(tile: HomeTile, stackedIcon: Boolean, animationEnabled: Boolean) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (animationEnabled && pressed) .97f else 1f,
+        animationSpec = tween(if (animationEnabled) 130 else 0), label = "farm-tool-touch")
+    Surface(
+        onClick = tile.action, interactionSource = interaction, shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxSize()
+            .testTag("farm_home_tile_" + tile.title)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            // The body is the same natural-height composition measured above.
+            HomeTileBody(tile, stackedIcon)
+        }
+    }
+}
+
+@Composable private fun HomeTileBody(tile: HomeTile, stackedIcon: Boolean) {
+    val titleStyle = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+    val subtitleStyle = MaterialTheme.typography.labelMedium
+    val title = stringResource(tile.title)
+    val subtitle = stringResource(tile.subtitle)
+    val icon: @Composable () -> Unit = {
+        Box(Modifier.size(30.dp).clip(RoundedCornerShape(10.dp)).background(tile.color.copy(alpha = .17f)),
+            contentAlignment = Alignment.Center) {
+            Icon(tile.icon, null, tint = tile.color, modifier = Modifier.size(21.dp))
+        }
+    }
+    val labels: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = titleStyle)
+            Text(subtitle, style = subtitleStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (stackedIcon) {
+        Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            icon()
+            labels(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            icon()
+            labels(Modifier.weight(1f))
         }
     }
 }

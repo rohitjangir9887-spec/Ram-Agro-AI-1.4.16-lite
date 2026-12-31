@@ -351,7 +351,7 @@ ad shell am force-stop "$app" >/dev/null
 # Isolated emulator only; no account or provider is configured by this script.
 ad logcat -b crash -c >/dev/null
 started=1
-ad shell am start -W -n "$app/me.rerere.rikkahub.RouteActivity" > "$out/launch.txt" 2>&1 || die startup "ADB launch failed"
+ad shell am start -W -n "$app/me.rerere.rikkahub.LauncherActivity" > "$out/launch.txt" 2>&1 || die startup "ADB launch failed"
 grep -Eq 'Status:[[:space:]]*ok' "$out/launch.txt" || die startup "Android did not return Status: ok"
 
 

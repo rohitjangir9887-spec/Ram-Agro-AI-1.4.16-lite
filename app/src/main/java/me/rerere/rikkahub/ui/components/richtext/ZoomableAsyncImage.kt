@@ -1,6 +1,14 @@
 package me.rerere.rikkahub.ui.components.richtext
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import coil3.request.CachePolicy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,7 +44,7 @@ fun ZoomableAsyncImage(
     onSuccess: (() -> Unit)? = null,
     onError: (() -> Unit)? = null,
 ) {
-    var showImageViewer by remember { mutableStateOf(false) }
+    var showImageViewer by remember(model) { mutableStateOf(false) }
     val context = LocalContext.current
     val placeholder = if (LocalDarkMode.current) R.drawable.placeholder_dark else R.drawable.placeholder
     val export = LocalExportContext.current
@@ -48,21 +56,30 @@ fun ZoomableAsyncImage(
             .allowHardware(!export)
             .apply {
                 if (model != null && model.startsWith("data:")) {
-                    // Avoid hashing massive base64 strings on the main thread
-                    memoryCacheKey(model.take(200))
+                    // Base64 prefixes can be identical for different photos. Never cache inline images.
+                    memoryCachePolicy(CachePolicy.DISABLED)
+                    diskCachePolicy(CachePolicy.DISABLED)
                 }
             }
             .build()
     }
     var loading by remember(model) { mutableStateOf(!model.isNullOrBlank()) }
     var failed by remember(model) { mutableStateOf(false) }
+    if (failed || model.isNullOrBlank()) {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            Text(stringResource(R.string.chat_image_unavailable),
+                modifier = Modifier.padding(4.dp), color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+        }
+        return
+    }
     AsyncImage(
         model = coilModel,
         contentDescription = contentDescription,
         modifier = modifier
             .shimmer(isLoading = loading)
             .then(
-                if (!failed && !model.isNullOrBlank()) {
+                if (!loading && !failed && !model.isNullOrBlank()) {
                     Modifier.clickable { showImageViewer = true }
                 } else {
                     Modifier

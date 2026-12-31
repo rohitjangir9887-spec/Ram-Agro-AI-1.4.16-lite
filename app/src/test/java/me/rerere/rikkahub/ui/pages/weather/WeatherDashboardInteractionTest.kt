@@ -53,9 +53,9 @@ private object InlineWeatherPickerHost : WeatherPickerHost {
 class WeatherDashboardInteractionTest {
     @get:Rule val compose=createAndroidComposeRule<ComponentActivity>()
     private val start=LocalDateTime.parse("2026-04-12T08:00")
-    private fun fixture(): ForecastUi {
+    private fun fixture(surfaceSoilMoisture: Double? = null): ForecastUi {
         val place=WeatherPlace(1,"Fixture town","Test district","Test",10.0,10.0)
-        val now=WeatherNow(start,18.0,null,62,12.0,0.0,900,true,WeatherKind.PartlyCloudy)
+        val now=WeatherNow(start,18.0,null,62,12.0,0.0,900,true,WeatherKind.PartlyCloudy, surfaceSoilMoisture = surfaceSoilMoisture)
         val days=(0..3).map { i ->
             val date=start.toLocalDate().plusDays(i.toLong())
             WeatherDay(date,WeatherKind.Rain,10.0+i,20.0+i,date.atTime(6,0),date.atTime(18,0),60,5.0,3.0+i)
@@ -142,10 +142,18 @@ class WeatherDashboardInteractionTest {
         compose.onNodeWithText("Rabi").performClick()
         compose.onNodeWithText("Indo-Gangetic plains",substring=true).assertIsDisplayed()
     }
-    @Test fun soilTileOpensDisconnectedExplanationEvenBeforeLocationSelection(){
+    @Test fun soilTileExplainsMissingEstimateEvenBeforeLocationSelection(){
         mount(ForecastUi())
-        compose.onNodeWithText("Soil Moisture Sensor").performScrollTo().performClick()
-        compose.onNodeWithText("No soil sensor is paired",substring=true).assertIsDisplayed()
+        compose.onNodeWithText("Soil moisture (0–1 cm)").performScrollTo().performClick()
+        compose.onNodeWithText("Soil moisture estimate unavailable").assertIsDisplayed()
+        compose.onNodeWithText("No hardware is connected",substring=true).assertIsDisplayed()
+    }
+    @Test fun soilTileDisplaysModeledValueAndTimestampNotFieldSensorClaim(){
+        mount(fixture(0.245))
+        compose.onNodeWithText("Soil moisture (0–1 cm)").performScrollTo().performClick()
+        compose.onNodeWithText("Open-Meteo estimate: 24.5% by volume",substring=true).assertIsDisplayed()
+        compose.onNodeWithText("Conditions at 08:00",substring=true).assertIsDisplayed()
+        compose.onNodeWithText("not a field sensor",substring=true).assertIsDisplayed()
     }
     @Test fun plannerRoutesTheTappedDayWithTheActualProviderAmounts(){
         mount()
