@@ -166,7 +166,8 @@ internal fun recordNvidiaDirectStream(
             attempt.observe(chunk)
             emit(chunk)
         }
-        if (sawAnswer) NvidiaModelHealth.update(healthRevision, model, NvidiaHealth.WORKING)
+        check(sawAnswer) { "Model returned no usable response" }
+        NvidiaModelHealth.update(healthRevision, model, NvidiaHealth.WORKING)
         attempt.finish(NvidiaAttemptOutcome.SUCCEEDED)
     } catch (cancelled: CancellationException) {
         attempt.finish(NvidiaAttemptOutcome.CANCELLED)
@@ -186,7 +187,8 @@ internal suspend fun recordNvidiaDirectResponse(
     try {
         return request().also {
             attempt.observe(it)
-            if (it.hasNvidiaContent()) NvidiaModelHealth.update(healthRevision, model, NvidiaHealth.WORKING)
+            check(it.hasNvidiaContent()) { "Model returned no usable response" }
+            NvidiaModelHealth.update(healthRevision, model, NvidiaHealth.WORKING)
             attempt.finish(NvidiaAttemptOutcome.SUCCEEDED)
         }
     } catch (cancelled: CancellationException) {

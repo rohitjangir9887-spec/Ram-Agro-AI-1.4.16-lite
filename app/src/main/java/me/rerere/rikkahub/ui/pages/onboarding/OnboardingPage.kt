@@ -98,6 +98,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import me.rerere.rikkahub.data.datastore.liteAutomaticProvider
+import me.rerere.rikkahub.ui.pages.setting.hasSetupKey
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -139,7 +142,12 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
     val haptics = rememberPremiumHaptics(enabled = settings.displaySetting.enableUIHaptics)
     val context = LocalContext.current
     var page by rememberSaveable {
-        mutableStateOf(if (FarmHostSetup.language(context) == null) SetupPage.Language else SetupPage.DisplayName)
+        mutableStateOf(when {
+            FarmHostSetup.language(context) == null -> SetupPage.Language
+            DevicePermissionPrefs.isNvidiaReviewed(context) -> SetupPage.Summary
+            DevicePermissionPrefs.isSetupReviewed(context) -> SetupPage.NvidiaKey
+            else -> SetupPage.DisplayName
+        })
     }
     var languageError by remember { mutableStateOf(false) }
     var displayName by rememberSaveable { mutableStateOf(settings.displaySetting.userNickname) }
@@ -148,6 +156,13 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
     var apiKey by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf(false) }
+    var finishError by remember { mutableStateOf(false) }
+
+    fun reviewSummary() {
+        apiKey = ""
+        DevicePermissionPrefs.markNvidiaReviewed(context)
+        page = SetupPage.Summary
+    }
 
     fun finishToChat() {
         apiKey = ""
@@ -164,8 +179,9 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
             SetupPage.NvidiaKey -> {
                 apiKey = ""
                 saveError = false
-                page = SetupPage.Permissions
+                page = if (DevicePermissionPrefs.isNvidiaReviewed(context)) SetupPage.Summary else SetupPage.Permissions
             }
+            SetupPage.Summary -> page = SetupPage.NvidiaKey
         }
     }
 
@@ -278,6 +294,7 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
                         modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                     ) {
+                        Text(stringResource(R.string.wizard_step_counter, 9, 10), style = MaterialTheme.typography.labelMedium)
                         Text(androidx.compose.ui.res.stringResource(R.string.lite_setup_nvidia_title),
                             style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         Text(androidx.compose.ui.res.stringResource(R.string.lite_setup_nvidia_explanation))
@@ -297,9 +314,9 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
                         onClick = {
                             saving = true
                             saveError = false
-                            vm.saveNvidiaKeyDirect(apiKey) { saved ->
+                            vm.saveNvidiaKeyDirect(apiKey, completeSetup = false) { saved ->
                                 saving = false
-                                if (saved) finishToChat() else saveError = true
+                                if (saved) reviewSummary() else saveError = true
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -309,11 +326,49 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
                     }
                     TextButton(
                         enabled = !saving,
-                        onClick = { apiKey = ""; vm.skipSetup(::finishToChat) },
+                        onClick = { reviewSummary() },
                         modifier = Modifier.align(Alignment.CenterHorizontally),
                     ) {
                         Text(androidx.compose.ui.res.stringResource(R.string.lite_setup_nvidia_skip))
                     }
+                }
+                SetupPage.Summary -> Column(
+                    modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                        .padding(SetupEdgePadding).testTag("onboarding_final_summary"),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(stringResource(R.string.wizard_step_counter, 10, 10), style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.wizard_final_summary), style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.wizard_final_summary_desc), style = MaterialTheme.typography.bodyMedium)
+                        val keySaved = settings.liteAutomaticProvider()?.hasSetupKey() == true
+                        Surface(Modifier.fillMaxWidth(), shape = AppShapes.CardMedium,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(stringResource(R.string.lite_setup_nvidia_title), style = MaterialTheme.typography.titleMedium)
+                                Text(stringResource(if (keySaved) R.string.wizard_key_saved_unverified
+                                    else R.string.wizard_key_not_saved), style = MaterialTheme.typography.bodySmall)
+                                TextButton(enabled = !saving, onClick = { page = SetupPage.NvidiaKey }) {
+                                    Text(stringResource(R.string.wizard_fix_key))
+                                }
+                            }
+                        }
+                        // Same live settings cards/actions; chooser capability is not a grant.
+                        DevicePermissionSetupPanel(firstLaunch = false, showAdvanced = false)
+                    }
+                    if (finishError) Text(stringResource(R.string.wizard_finalize_failed),
+                        color = MaterialTheme.colorScheme.error)
+                    Button(enabled = !saving, modifier = Modifier.fillMaxWidth().testTag("onboarding_final_continue"),
+                        shape = AppShapes.ButtonRounded, onClick = {
+                            saving = true
+                            finishError = false
+                            vm.completeSetup { saved ->
+                                saving = false
+                                if (saved) finishToChat() else finishError = true
+                            }
+                        }) { Text(stringResource(R.string.device_permission_continue)) }
                 }
             }
         }
@@ -1461,7 +1516,7 @@ private fun setupCardColor(): Color {
     return MaterialTheme.colorScheme.surfaceContainerLow
 }
 
-private enum class SetupPage { Language, DisplayName, Permissions, NvidiaKey }
+private enum class SetupPage { Language, DisplayName, Permissions, NvidiaKey, Summary }
 
 @Composable
 private fun CustomProviderKeyPage(

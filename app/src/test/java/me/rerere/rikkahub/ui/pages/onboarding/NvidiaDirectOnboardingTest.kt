@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.pages.onboarding
 
 import android.app.Application
 import me.rerere.ai.provider.ApiKeyEntry
+import me.rerere.ai.provider.SubscriptionAccountType
 import me.rerere.ai.provider.buildEffectiveApiKeyPool
 import me.rerere.ai.util.SmartKeyRoulette
 import me.rerere.ai.provider.ProviderSetting
@@ -42,6 +43,20 @@ class NvidiaDirectOnboardingTest {
         assertTrue(saved.setupCompleted)
     }
 
+    @Test fun retainedSubscriptionCannotReceiveOrdinaryNvidiaKeyOrBeOverwritten() {
+        val seed = DEFAULT_PROVIDERS.filterIsInstance<ProviderSetting.OpenAI>().first { it.isNvidiaNim() }
+        val legacy = seed.copy(subscriptionAccount = SubscriptionAccountType.CHATGPT, apiKeyPool = listOf(ApiKeyEntry(name = "Legacy", key = "fixture-legacy")))
+        val saved = Settings(providers = listOf(legacy)).withOnboardingNvidiaKey("fixture-new")
+        assertEquals(legacy, saved.providers.first())
+        assertEquals(2, saved.providers.size)
+        val actual = saved.providers.last() as ProviderSetting.OpenAI
+        assertNull(actual.subscriptionAccount)
+        assertTrue(actual.isNvidiaNim())
+        assertNotEquals(legacy.id, actual.id)
+        assertEquals("fixture-new", actual.apiKeyPool.single().key)
+        assertEquals(actual.models.single { it.isNvidiaAuto() }.id, saved.chatModelId)
+        assertFalse(legacy.models.any { it.id == saved.chatModelId })
+    }
     @Test fun newDirectKeyReplacesStickySelectionButRetainsExistingPoolRecords() {
         val seed = DEFAULT_PROVIDERS.filterIsInstance<ProviderSetting.OpenAI>().first { it.isNvidiaNim() }
         val old = ApiKeyEntry(name = "Old active entry", key = "synthetic-old", exportable = false)
@@ -63,4 +78,13 @@ class NvidiaDirectOnboardingTest {
         }
     }
 
+    @Test fun savingFirstLaunchKeyCanDeferCompletionUntilPermissionSummary() {
+        val seed = DEFAULT_PROVIDERS.filterIsInstance<ProviderSetting.OpenAI>().first { it.isNvidiaNim() }
+        val saved = Settings(setupCompleted = false, providers = listOf(seed))
+            .withOnboardingNvidiaKey("synthetic-test", completeSetup = false)
+        assertFalse(saved.setupCompleted)
+        assertEquals("synthetic-test", (saved.providers.single() as ProviderSetting.OpenAI).apiKeyPool.first().key)
+        assertTrue(saved.copy(setupCompleted = true)
+            .withOnboardingNvidiaKey("another-test", completeSetup = false).setupCompleted)
+    }
 }

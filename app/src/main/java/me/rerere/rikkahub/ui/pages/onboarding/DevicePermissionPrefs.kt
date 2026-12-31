@@ -2,6 +2,11 @@ package me.rerere.rikkahub.ui.pages.onboarding
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
+import me.rerere.rikkahub.utils.getActivity
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
@@ -15,7 +20,9 @@ import androidx.core.content.ContextCompat
 internal object DevicePermissionPrefs {
     private const val PREFS = "ram_agro_permission_ledger"
     private const val KEY_SETUP_REVIEWED = "setup_reviewed"
+    private const val KEY_NVIDIA_REVIEWED = "nvidia_reviewed"
     private const val KEY_ATTEMPTED_PREFIX = "attempted_"
+    private const val KEY_SKIPPED_PREFIX = "skipped_"
 
     const val KEY_NOTIFICATIONS = "notifications"
     const val KEY_CAMERA = "camera"
@@ -29,7 +36,24 @@ internal object DevicePermissionPrefs {
         prefs(context).getBoolean(KEY_ATTEMPTED_PREFIX + key, false)
 
     fun markAttempted(context: Context, key: String) {
-        prefs(context).edit().putBoolean(KEY_ATTEMPTED_PREFIX + key, true).apply()
+        prefs(context).edit().putBoolean(KEY_ATTEMPTED_PREFIX + key, true).remove(KEY_SKIPPED_PREFIX + key).apply()
+    }
+
+    fun markSkipped(context: Context, key: String) {
+        prefs(context).edit().putBoolean(KEY_SKIPPED_PREFIX + key, true).apply()
+    }
+    fun skipped(context: Context, key: String): Boolean = prefs(context).getBoolean(KEY_SKIPPED_PREFIX + key, false)
+    fun rationale(context: Context, permission: String): Boolean =
+        context.getActivity()?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, permission) } == true
+
+    fun status(context: Context, key: String, granted: Boolean, permission: String,
+        runtimeSupported: Boolean = true): OptionalPermissionStatus =
+        optionalPermissionStatus(granted, hasAttempted(context, key), skipped(context, key),
+            rationale(context, permission), runtimeSupported)
+
+    fun isNvidiaReviewed(context: Context): Boolean = prefs(context).getBoolean(KEY_NVIDIA_REVIEWED, false)
+    fun markNvidiaReviewed(context: Context) {
+        prefs(context).edit().putBoolean(KEY_NVIDIA_REVIEWED, true).commit()
     }
 
     fun isSetupReviewed(context: Context): Boolean =
@@ -58,16 +82,27 @@ internal object DevicePermissionPrefs {
     fun isFineLocationGranted(context: Context): Boolean =
         isPermissionGranted(context, Manifest.permission.ACCESS_FINE_LOCATION)
 
-    fun locationRequestPermissions(): Array<String> = arrayOf(
-        Manifest.permission.ACCESS_FINE_LOCATION,
-        Manifest.permission.ACCESS_COARSE_LOCATION,
-    )
+    // Weather is approximate. Fine location remains a separate explicit farm measurement action.
+    fun locationRequestPermissions(): Array<String> = arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION)
 
     /**
      * Android 10+ uses the privacy-safe Photo Picker & SAF (no broad storage popup required).
      */
+    fun isPhotoPickerAvailable(context: Context): Boolean = runCatching {
+        ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context) ||
+            ActivityResultContracts.PickVisualMedia().createIntent(context,
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                .resolveActivity(context.packageManager) != null
+    }.getOrDefault(false)
+
+    fun isFileChooserAvailable(context: Context): Boolean = runCatching {
+        ActivityResultContracts.OpenDocument().createIntent(context, arrayOf("*/*"))
+            .resolveActivity(context.packageManager) != null
+    }.getOrDefault(false)
+
+    // Capability, not a permission grant. No URI access is inferred until a chooser is used.
     fun isStorageReady(context: Context): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || true
+        isPhotoPickerAvailable(context) || isFileChooserAvailable(context)
 
     fun isBatteryUnrestricted(context: Context): Boolean =
         runCatching {
@@ -96,7 +131,6 @@ internal object DevicePermissionPrefs {
         if (!isLocationGranted(context) &&
             (includeAlreadyAttempted || !hasAttempted(context, KEY_LOCATION))
         ) {
-            add(Manifest.permission.ACCESS_FINE_LOCATION)
             add(Manifest.permission.ACCESS_COARSE_LOCATION)
         }
         if (!isCameraGranted(context) &&
@@ -114,13 +148,12 @@ internal object DevicePermissionPrefs {
         else -> null
     }
 
-    /** Core connections summary: Notifications, Location, Camera, Photos & Storage. */
+    /** Actual optional permission grants; pickers and optional map/battery are separate. */
     fun coreReadyCount(context: Context): Pair<Int, Int> {
         val states = listOf(
             isNotificationsEnabled(context),
             isLocationGranted(context),
             isCameraGranted(context),
-            isStorageReady(context),
         )
         return states.count { it } to states.size
     }

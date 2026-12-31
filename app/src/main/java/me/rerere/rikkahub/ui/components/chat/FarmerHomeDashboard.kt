@@ -105,27 +105,30 @@ internal fun FarmerHomeDashboard(
     var refreshing by remember { mutableStateOf(false) }
     var refreshMessage by remember { mutableStateOf<Int?>(null) }
     val refreshRequests = remember { Channel<Unit>(Channel.CONFLATED) }
-    LaunchedEffect(lifecycle, context) {
+    LaunchedEffect(lifecycle, context, showLocationConsent) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             resumed = true
             try {
                 val source = AndroidWeatherLocation(context.applicationContext)
                 var manual = false
                 while (true) {
-                    val claimed = withContext(Dispatchers.IO) {
+                    val claimed = if (!showLocationConsent) withContext(Dispatchers.IO) {
                         WeatherAndroid.claimInitialLocation(context, source.hasPermission())
-                    }
-                    if (claimed) {
+                    } else null
+                    if (claimed != null) {
                         initialLocating = true
                         try {
                             val result = locateForWeather(source, areaLabel)
                             when (result) {
                                 is DeviceLocationResult.Area -> if (
                                     lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && source.hasPermission()
-                                ) withContext(Dispatchers.IO) { WeatherAndroid.chooseInitialLocation(context, result.place) }
+                                ) withContext(Dispatchers.IO) { WeatherAndroid.chooseInitialLocation(context, result.place, claimed) }
                                 is DeviceLocationResult.Failed -> initialLocationIssue = result.issue
                             }
-                        } finally { initialLocating = false }
+                        } finally {
+                            WeatherAndroid.releaseInitialLocation(context, claimed)
+                            initialLocating = false
+                        }
                     }
                     now = System.currentTimeMillis()
                     val repository = WeatherAndroid.repository(context)
@@ -353,7 +356,7 @@ internal fun FarmerHomeDashboard(
                                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text(displayWeatherPlace(snapshot.place, locale.language), maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(stringResource(if (snapshot.origin == WeatherOrigin.OfflineCache) R.string.wx_saved_weather_time else R.string.fh_weather_updated, DateFormat.getTimeFormat(context).format(Date(snapshot.fetchedAtMs))),
+                            Text(stringResource(if (snapshot.origin != WeatherOrigin.Network) R.string.wx_saved_weather_time else R.string.fh_weather_updated, DateFormat.getTimeFormat(context).format(Date(snapshot.fetchedAtMs))),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                         }
                     } else {

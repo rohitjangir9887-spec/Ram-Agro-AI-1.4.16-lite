@@ -107,4 +107,12 @@ class DevicePermissionSetupStateTest {
         assertTrue(shouldRequestDevicePermission(true, false, false))
     }
 
+    @Test fun optionalStatusAndRationaleAreNotGrants() {
+        assertEquals(OptionalPermissionStatus.UNASKED, optionalPermissionStatus(false, false, false, false))
+        assertEquals(OptionalPermissionStatus.SKIPPED, optionalPermissionStatus(false, false, true, false))
+        assertEquals(OptionalPermissionStatus.DENIED, optionalPermissionStatus(false, true, false, true))
+        assertEquals(OptionalPermissionStatus.SETTINGS, optionalPermissionStatus(false, true, false, false))
+        assertEquals(OptionalPermissionStatus.GRANTED, optionalPermissionStatus(true, true, true, false))
+        assertTrue(shouldRequestDevicePermission(true, false, true, rationale = true))
+    }
 }

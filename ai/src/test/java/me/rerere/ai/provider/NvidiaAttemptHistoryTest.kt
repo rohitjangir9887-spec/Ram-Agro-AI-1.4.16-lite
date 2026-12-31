@@ -5,6 +5,10 @@ import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
 import kotlinx.serialization.encodeToString
 import me.rerere.ai.ui.MessageChunk
+import me.rerere.ai.ui.UIMessage
+import me.rerere.ai.ui.UIMessageChoice
+import me.rerere.ai.ui.UIMessagePart
+import me.rerere.ai.core.MessageRole
 import me.rerere.ai.util.KeyRequestException
 import org.junit.Assert.*
 import org.junit.Test
@@ -107,7 +111,7 @@ class NvidiaAttemptHistoryTest {
     @Test fun directNvidiaRequestRecordsOneActualModelAndReportedTokens() = runBlocking {
         val ledger = NvidiaAttemptHistory.ledger
         ledger.clear(provider)
-        val chunk = MessageChunk("reply", "manual/model", emptyList(),
+        val chunk = MessageChunk("reply", "manual/model", listOf(UIMessageChoice(index = 0, delta = null, message = UIMessage.assistant("actual reply"), finishReason = "stop")),
             nvidiaReportedUsage = NvidiaReportedUsage(total = 22))
         assertEquals(chunk, recordNvidiaDirectResponse(provider, "manual/model", null) { chunk })
         val entry = ledger.entries.value.single { it.providerId == provider.toString() }
@@ -116,6 +120,28 @@ class NvidiaAttemptHistoryTest {
         assertNull(entry.usage?.input)
         assertEquals(22, entry.usage?.total)
         ledger.clear(provider)
+    }
+
+    @Test fun directEmptyAndReasoningOnlyRepliesAreNotReportedAsSuccess() = runBlocking {
+        val ledger = NvidiaAttemptHistory.ledger
+        val owner = ProviderSetting.OpenAI(id = provider, baseUrl = "https://integrate.api.nvidia.com/v1", apiKey = "dummy-only")
+        val revision = NvidiaModelHealth.capture(owner)
+        assertNotNull(revision)
+        val reasoning = MessageChunk("fixture", "manual/stream", listOf(UIMessageChoice(index = 0, delta = UIMessage(role = MessageRole.ASSISTANT, parts = listOf(UIMessagePart.Reasoning(reasoning = "hidden", finishedAt = null))), message = null, finishReason = "stop")))
+        val empty = MessageChunk("fixture", "manual/empty", emptyList(), nvidiaReportedUsage = NvidiaReportedUsage(total = 2))
+        ledger.clear(provider)
+        try {
+            val streamError = runCatching { recordNvidiaDirectStream(provider, "manual/stream", revision) { flowOf(reasoning) }.toList() }.exceptionOrNull()
+            val emptyError = runCatching { recordNvidiaDirectResponse(provider, "manual/empty", revision) { empty } }.exceptionOrNull()
+            assertEquals("Model returned no usable response", streamError?.message)
+            assertEquals("Model returned no usable response", emptyError?.message)
+            val entries = ledger.entries.value.filter { it.providerId == provider.toString() }
+            assertEquals(2, entries.size)
+            assertTrue(entries.all { it.origin == NvidiaAttemptOrigin.DIRECT && it.outcome == NvidiaAttemptOutcome.FAILED && it.error == NvidiaAttemptError.UNAVAILABLE })
+            assertEquals(NvidiaHealth.INCONCLUSIVE, NvidiaModelHealth.status(provider, "manual/stream"))
+            assertEquals(NvidiaHealth.INCONCLUSIVE, NvidiaModelHealth.status(provider, "manual/empty"))
+            assertEquals(2, entries.single { it.modelId == "manual/empty" }.usage?.total)
+        } finally { ledger.clear(provider) }
     }
 
     @Test fun deletingProviderRemovesHistoryAndRejectsLateCompletion() {

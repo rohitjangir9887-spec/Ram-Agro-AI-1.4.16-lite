@@ -20,7 +20,7 @@ internal fun ProviderSetting.connectionTestSelection(activeModelId: Uuid?): Mode
 /** Single ordered settings transaction. Other assistants, explicit saved models and keys stay intact. */
 internal fun Settings.activateNvidiaAuto(providerId: Uuid, forAssistant: Uuid): Settings {
     val provider = providers.filterIsInstance<ProviderSetting.OpenAI>().firstOrNull { it.id == providerId }
-    require(provider != null && provider.isNvidiaNim() && assistants.any { it.id == forAssistant }) {
+    require(provider != null && provider.isNvidiaNim() && provider.subscriptionAccount == null && assistants.any { it.id == forAssistant }) {
         "Provider or assistant is no longer available."
     }
     val existing = provider.models.firstOrNull { it.isNvidiaAuto() }

@@ -60,6 +60,17 @@ class OnboardingVM(
         }
     }
 
+    /** Only the final optional-summary Continue marks a new setup complete. */
+    fun completeSetup(onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { settingsStore.update { it.copy(setupCompleted = true) } }
+                onDone(true)
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { onDone(false) }
+        }
+    }
+
     /** Local display setting used by the existing chat drawer; no signup or provider call. */
     fun saveOnboardingDisplayName(input: String, context: android.content.Context, onDone: (Boolean) -> Unit) {
         viewModelScope.launch {
@@ -77,7 +88,7 @@ class OnboardingVM(
     }
 
     /** Local persistence only. NVIDIA validates and discovers available models at actual use. */
-    fun saveNvidiaKeyDirect(input: String, onDone: (Boolean) -> Unit) {
+    fun saveNvidiaKeyDirect(input: String, completeSetup: Boolean = true, onDone: (Boolean) -> Unit) {
         viewModelScope.launch {
             val key = input.trim()
                 .replaceFirst(Regex("^(?:Authorization:[ \t]*)?Bearer[ \t]+", RegexOption.IGNORE_CASE), "")
@@ -87,7 +98,7 @@ class OnboardingVM(
             }
             try {
                 settingsStore.update { current ->
-                    current.withOnboardingNvidiaKey(key)
+                    current.withOnboardingNvidiaKey(key, completeSetup)
                 }
                 onDone(true)
             } catch (cancel: CancellationException) {
@@ -185,12 +196,15 @@ data class SetupRoleModels(
 
 /** Preserve all existing settings and model IDs; add only the explicitly supplied key.
  * The seed and the saved NVIDIA provider share a stable ID whenever available. */
-internal fun Settings.withOnboardingNvidiaKey(key: String): Settings {
-    val seed = DEFAULT_PROVIDERS.filterIsInstance<ProviderSetting.OpenAI>().first { it.isNvidiaNim() }
-    val provider = providers.filterIsInstance<ProviderSetting.OpenAI>()
-        .firstOrNull { it.id == seed.id && it.isNvidiaNim() }
-        ?: providers.filterIsInstance<ProviderSetting.OpenAI>().firstOrNull { it.isNvidiaNim() }
-        ?: seed
+internal fun Settings.withOnboardingNvidiaKey(key: String, completeSetup: Boolean = true): Settings {
+    val seed = DEFAULT_PROVIDERS.filterIsInstance<ProviderSetting.OpenAI>().first { it.isNvidiaNim() && it.subscriptionAccount == null }
+    val eligible = providers.filterIsInstance<ProviderSetting.OpenAI>().filter { it.isNvidiaNim() && it.subscriptionAccount == null }
+    val provider = eligible.firstOrNull { it.id == seed.id } ?: eligible.firstOrNull() ?: run {
+        // A retained legacy record may occupy the seed provider/model ID. Never overwrite it.
+        val existingModelIds = providers.flatMap { it.models }.map { it.id }.toSet()
+        if (providers.any { it.id == seed.id } || seed.models.any { it.id in existingModelIds })
+            seed.copy(id = Uuid.random(), models = listOf(nvidiaAutoModel())) else seed
+    }
     val automatic = provider.models.firstOrNull { it.isNvidiaAuto() } ?: nvidiaAutoModel()
     val keyEntry = ApiKeyEntry(name = "NVIDIA NIM", key = key, exportable = false)
     val updated = provider.copy(
@@ -204,7 +218,7 @@ internal fun Settings.withOnboardingNvidiaKey(key: String): Settings {
         apiKeyPool = listOf(keyEntry) + provider.apiKeyPool.map { it.copy(enabled = false) },
     )
     return copy(
-        setupCompleted = true,
+        setupCompleted = setupCompleted || completeSetup,
         providers = if (providers.any { it.id == provider.id }) {
             providers.map { if (it.id == provider.id) updated else it }
         } else providers + updated,

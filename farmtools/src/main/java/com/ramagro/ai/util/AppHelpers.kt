@@ -386,24 +386,40 @@ object GeoMath {
 object AlertNotifier {
     private const val CHANNEL_ID = "ram_agro_alerts"
 
-    fun showLocalAlert(context: Context, id: Int, title: String, body: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-            if (!granted) return
-        }
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(CHANNEL_ID, "Ram Agro Alerts", NotificationManager.IMPORTANCE_DEFAULT)
-            nm.createNotificationChannel(ch)
-        }
-        val notif = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setAutoCancel(true)
-            .build()
-        runCatching { nm.notify(id, notif) }
+    /** Check OS permission, app notification toggle and existing channel (no automatic permission). */
+    internal fun deliveryStatus(context: Context): com.ramagro.ai.FarmAlertDelivery {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return com.ramagro.ai.FarmAlertDelivery.Unavailable
+        return runCatching {
+            val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            val appEnabled = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+            val channelEnabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                nm.getNotificationChannel(CHANNEL_ID)?.importance?.let { it != NotificationManager.IMPORTANCE_NONE }
+            else null
+            com.ramagro.ai.classifyFarmAlertDelivery(granted, appEnabled, channelEnabled)
+        }.getOrDefault(com.ramagro.ai.FarmAlertDelivery.Unavailable)
+    }
+
+    /** True means notify() was requested successfully, not a guarantee of OS display/delivery. */
+    fun showLocalAlert(context: Context, id: Int, title: String, body: String): Boolean {
+        if (deliveryStatus(context) != com.ramagro.ai.FarmAlertDelivery.Ready) return false
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Ram Agro Alerts", NotificationManager.IMPORTANCE_DEFAULT))
+            }
+            if (deliveryStatus(context) != com.ramagro.ai.FarmAlertDelivery.Ready) return false
+            val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+                .build()
+            nm.notify(id, notif)
+            true
+        }.getOrDefault(false)
     }
 }
 

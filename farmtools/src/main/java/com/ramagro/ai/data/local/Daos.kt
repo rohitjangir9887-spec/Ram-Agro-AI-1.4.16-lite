@@ -44,6 +44,12 @@ interface ReportDao {
     @Query("SELECT COUNT(*) FROM reports")
     suspend fun countReports(): Int
 
+    @Query("SELECT * FROM reports WHERE id = :id LIMIT 1")
+    suspend fun findReport(id: String): ReportEntity?
+
+    @Query("SELECT COUNT(*) FROM reports WHERE imagePath = :path")
+    suspend fun countPhotoRefs(path: String): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertReport(report: ReportEntity)
 

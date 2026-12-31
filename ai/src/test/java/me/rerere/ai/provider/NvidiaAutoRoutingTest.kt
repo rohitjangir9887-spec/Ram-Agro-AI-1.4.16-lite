@@ -29,6 +29,15 @@ class NvidiaAutoRoutingTest {
     private val params = TextGenerationParams(model = automatic)
 
     @Test
+    fun providerTimeoutHealthMatchesAttemptHistory() {
+        for (failure in listOf(java.net.SocketTimeoutException("fixture"), me.rerere.ai.util.KeyRequestException(504, "HTTP 504"))) {
+            assertEquals(NvidiaHealth.TIMEOUT, nvidiaHealthFor(failure))
+            assertEquals(NvidiaAttemptError.TIMEOUT, nvidiaAttemptError(failure))
+        }
+        assertEquals(NvidiaHealth.AUTH_ERROR, nvidiaHealthFor(me.rerere.ai.util.KeyRequestException(403, "HTTP 403")))
+    }
+
+    @Test
     fun automaticVisionDoesNotAdvertiseAnImageGenerationEndpoint() {
         val mislabeled = omni.copy(outputModalities = listOf(Modality.TEXT, Modality.IMAGE))
         val configured = provider.copy(models = listOf(mislabeled))

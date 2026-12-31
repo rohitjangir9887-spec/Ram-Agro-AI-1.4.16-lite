@@ -33,6 +33,18 @@ fun NotificationsScreen(vm: MainViewModel, lang: String, onBack: () -> Unit) {
     val c = AgroTheme.colors
     val en = lang == "en"
     val notifications by vm.notifications.collectAsState()
+    val prefs by vm.prefs.collectAsState()
+    val context = LocalContext.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var delivery by remember { mutableStateOf(com.ramagro.ai.util.AlertNotifier.deliveryStatus(context)) }
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME)
+                delivery = com.ramagro.ai.util.AlertNotifier.deliveryStatus(context)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(c.bg)) {
         Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -55,7 +67,23 @@ fun NotificationsScreen(vm: MainViewModel, lang: String, onBack: () -> Unit) {
             item {
                 RaCard {
                     Text(if (en) "On-device notices only" else "केवल स्थानीय सूचनाएँ", fontWeight = FontWeight.Bold, color = c.text)
-                    Text(if (en) "Not a live government alert feed. Weather notices use the optional town forecast." else "लाइव सरकारी चेतावनी फ़ीड नहीं। मौसम सूचना वैकल्पिक नगर पूर्वानुमान पर आधारित है।", color = c.textMuted, fontSize = 12.sp)
+                    Text(if (en) "Weather notices are checked only on a visible forecast refresh, not scheduled or official government alerts. The local inbox can contain notices even when Android delivery is blocked." else "मौसम सूचनाएँ केवल खुले पेज पर पूर्वानुमान अपडेट के समय जाँची जाती हैं, निर्धारित या सरकारी चेतावनी नहीं हैं। Android सूचना बंद होने पर भी स्थानीय सूची में सूचना रह सकती है।", color = c.textMuted, fontSize = 12.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (en) "Weather notice preference" else "मौसम सूचना विकल्प", modifier = Modifier.weight(1f), color = c.text)
+                        Switch(checked = prefs.weatherAlert, onCheckedChange = { vm.toggleWeatherAlert() })
+                    }
+                    Text(when (delivery) {
+                        com.ramagro.ai.FarmAlertDelivery.PermissionDenied -> if (en) "Android notification permission is denied" else "Android सूचना अनुमति नहीं मिली"
+                        com.ramagro.ai.FarmAlertDelivery.AppDisabled -> if (en) "Android app notifications are off" else "Android ऐप सूचनाएँ बंद हैं"
+                        com.ramagro.ai.FarmAlertDelivery.ChannelDisabled -> if (en) "Weather notification channel is off" else "मौसम सूचना चैनल बंद है"
+                        com.ramagro.ai.FarmAlertDelivery.Ready -> if (en) "Android notification delivery is available (not guaranteed)" else "Android सूचना सुविधा उपलब्ध है (गारंटी नहीं)"
+                        com.ramagro.ai.FarmAlertDelivery.Unavailable -> if (en) "Android notification status unavailable" else "Android सूचना स्थिति उपलब्ध नहीं"
+                    }, style = MaterialTheme.typography.bodySmall, color = c.text2)
+                    TextButton(onClick = {
+                        runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+                            .onFailure { vm.showToast(if (en) "Could not open Android notification settings" else "Android सूचना सेटिंग नहीं खुली") }
+                    }) { Text(if (en) "Android notification settings" else "Android सूचना सेटिंग") }
                 }
             }
             if (notifications.isEmpty()) {

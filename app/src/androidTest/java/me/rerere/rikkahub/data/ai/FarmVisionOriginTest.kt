@@ -74,7 +74,7 @@ class FarmVisionOriginTest {
             val original = owned.readBytes()
             val encoded = AndroidPlatformMediaEncoder().encodeImage(restoredUri, true).getOrThrow()
             assertTrue(encoded.startsWith("data:image/jpeg;base64,"))
-            val bytes = Base64.decode(encoded.substringAfter(','), Base64.DEFAULT)
+            val bytes = Base64.decode(encoded.substring("data:image/jpeg;base64,".length), Base64.DEFAULT)
             val expected = checkNotNull(BitmapFactory.decodeFile(owned.path))
             val actual = checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
             try {
@@ -127,7 +127,7 @@ class FarmVisionOriginTest {
             for (input in listOf(Uri.fromFile(photo).toString(), "data:image/jpeg;base64," + Base64.encodeToString(original, Base64.NO_WRAP))) {
                 val output = encoder.encodeImage(input, true).getOrThrow()
                 assertTrue(output.startsWith("data:image/jpeg;base64,"))
-                val bytes = Base64.decode(output.substringAfter(','), Base64.DEFAULT)
+                val bytes = Base64.decode(output.substring("data:image/jpeg;base64,".length), Base64.DEFAULT)
                 val exif = ExifInterface(ByteArrayInputStream(bytes))
                 assertNull(exif.getAttribute(ExifInterface.TAG_GPS_LATITUDE))
                 assertNull(exif.getAttribute(ExifInterface.TAG_GPS_LONGITUDE))
@@ -141,7 +141,7 @@ class FarmVisionOriginTest {
                 } finally { pixels.recycle() }
             }
             assertArrayEquals(original, photo.readBytes())
-            bad.writeText("not a photo")
+            java.nio.file.Files.write(bad.toPath(), "not a photo".toByteArray(java.nio.charset.StandardCharsets.UTF_8))
             assertTrue(encoder.encodeImage(Uri.fromFile(bad).toString(), true).isFailure)
             assertTrue(encoder.encodeImage("data:image/jpeg;base64,bm90IGFuIGltYWdl", true).isFailure)
         } finally { photo.delete(); bad.delete() }

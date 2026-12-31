@@ -14,7 +14,7 @@
     <string name="device_permission_progress">%2$d में से %1$d तैयार</string>
     <string name="device_permission_storage">फ़ोटो और स्टोरेज</string>
     <string name="device_permission_storage_use">फ़सल फ़ोटो, PDF और फ़ाइलों के लिए Android Photo Picker और सुरक्षित फ़ाइल चुनने वाले सिस्टम का उपयोग होता है। अलग स्टोरेज पॉपअप की ज़रूरत नहीं।</string>
-    <string name="device_permission_storage_ready">तैयार · सुरक्षित</string>
+    <string name="device_permission_storage_ready">सिस्टम चयन उपलब्ध · अनुमति नहीं</string>
     <string name="device_permission_battery">बैकग्राउंड विश्वसनीयता</string>
     <string name="device_permission_battery_use">वैकल्पिक: बैटरी सीमा हटाएँ ताकि शेड्यूल किए गए काम और मौसम अपडेट समय पर मिलें।</string>
     <string name="device_permission_battery_optimized">Android द्वारा सीमित</string>
@@ -65,7 +65,7 @@
     <string name="wizard_loc_title">तुरंत मौसम और स्थान</string>
     <string name="wizard_loc_desc">आपके इलाके का मौसम, बारिश का पूर्वानुमान और छिड़काव सलाह तुरंत पाएँ। सिर्फ़ गोल किया गया क्षेत्र सेव होता है — बैकग्राउंड ट्रैकिंग नहीं।</string>
     <string name="wizard_loc_finding">आपका मौसम क्षेत्र खोजा जा रहा है…</string>
-    <string name="wizard_loc_found">स्थानीय मौसम क्षेत्र जुड़ गया</string>
+    <string name="wizard_loc_found">स्थानीय मौसम क्षेत्र सेव है</string>
     <string name="wizard_loc_failed_turn_on">फ़ोन का GPS बंद है। GPS चालू करें या कभी भी मौसम पेज में गाँव/कस्बा चुनें।</string>
     <string name="wizard_cam_title">कैमरा (फ़सल स्कैन)</string>
     <string name="wizard_cam_desc">चैट और फ़सल स्कैनर में पत्तियों, कीटों, मिट्टी या बीज के लेबल की साफ़ फ़ोटो लें।</string>
@@ -79,4 +79,24 @@
     <string name="wizard_find_now">अभी मौसम खोजें</string>
     <string name="wizard_notification_reader_disclosure">वैकल्पिक पुरानी अनुमति, अलर्ट पाने से अलग। Ram Agro AI अन्य ऐप की सूचनाएँ न पढ़ता है, न संग्रह करता है। केवल अपनी सक्रिय सूचनाओं का विवरण आपकी मंज़ूरी के बाद चुने हुए AI को भेजा जा सकता है। यह अनुमति आवश्यक नहीं है।</string>
     <string name="wizard_notification_reader_settings">नोटिफ़िकेशन अनुमति सेटिंग खोलें</string>
+    <string name="device_permission_unasked">अभी नहीं माँगी</string>
+    <string name="device_permission_skipped">छोड़ी गई</string>
+    <string name="device_permission_denied">मना किया · फिर कोशिश कर सकते हैं</string>
+    <string name="device_permission_needs_settings">बंद · सेटिंग देखें</string>
+    <string name="device_permission_chooser_unavailable">कोई समर्थित फ़ाइल चयन उपलब्ध नहीं</string>
+    <string name="device_permission_chooser_test_ok">फ़ाइल चयन काम करता है। कुछ जोड़ा, सेव या अपलोड नहीं हुआ।</string>
+    <string name="device_permission_chooser_cancelled">बिना फ़ाइल चुने बंद किया।</string>
+    <string name="device_permission_test_photo">फ़ोटो चयन जाँचें</string>
+    <string name="device_permission_test_file">फ़ाइल चयन जाँचें</string>
+    <string name="wizard_loc_unavailable">मौसम क्षेत्र नहीं मिला। फिर कोशिश करें या मौसम पेज पर कस्बा चुनें।</string>
+    <string name="wizard_independent_options">दो अलग वैकल्पिक विकल्प</string>
+    <string name="wizard_cancel_location">स्थान खोज रोकें</string>
+    <string name="wizard_final_summary">अनुमतियों की अंतिम समीक्षा</string>
+    <string name="wizard_final_summary_desc">नीचे वास्तविक सेटिंग देखें। वैकल्पिक अनुमतियाँ बंद रह सकती हैं। ठीक करने के लिए कार्ड चुनें या होम पर जाएँ।</string>
+    <string name="wizard_key_saved_unverified">Key सुरक्षित सेव है · लाइव जाँच नहीं हुई</string>
+    <string name="wizard_key_not_saved">Key सेव नहीं है · बाद में जोड़ें</string>
+    <string name="wizard_fix_key">NVIDIA key बदलें</string>
+    <string name="wizard_finalize_failed">सेटअप पूरा नहीं हुआ। फिर कोशिश करें।</string>
+    <string name="wizard_manual_town">कस्बा खुद चुनें</string>
+    <string name="wizard_location_services_off">स्थान सेवा बंद · सेटिंग खोलें</string>
 </resources>

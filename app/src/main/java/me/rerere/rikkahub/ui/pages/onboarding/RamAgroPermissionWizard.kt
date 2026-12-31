@@ -10,6 +10,7 @@ import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -71,6 +72,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -97,6 +99,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ramagro.ai.FarmPublicMapConsent
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.R
@@ -106,6 +111,7 @@ import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.weather.AndroidWeatherLocation
 import me.rerere.rikkahub.weather.DeviceLocationResult
 import me.rerere.rikkahub.weather.WeatherAndroid
+import me.rerere.rikkahub.ui.pages.weather.ManualWeatherTownChooser
 import me.rerere.rikkahub.weather.locateForWeather
 
 private enum class PermissionWizardStep {
@@ -113,7 +119,8 @@ private enum class PermissionWizardStep {
     LOCATION,
     CAMERA,
     STORAGE,
-    BACKGROUND_AND_MAP,
+    BATTERY,
+    ONLINE_MAP,
 }
 
 /**
@@ -141,15 +148,23 @@ internal fun RamAgroPermissionWizard(
     var movingForward by rememberSaveable { mutableStateOf(true) }
     var revision by remember { mutableIntStateOf(0) }
 
-    var weatherFinding by rememberSaveable { mutableStateOf(false) }
-    var weatherFound by rememberSaveable {
+    var weatherFinding by remember { mutableStateOf(false) }
+    var weatherJob by remember { mutableStateOf<Job?>(null) }
+    var pendingWeatherStart by remember { mutableStateOf(false) }
+    var chooserHint by remember { mutableStateOf<String?>(null) }
+    var showManualWeatherTown by remember { mutableStateOf(false) }
+    var weatherFound by remember {
         mutableStateOf(WeatherAndroid.repository(context).selectedPlace() != null)
     }
     var weatherStatusHint by rememberSaveable { mutableStateOf<String?>(null) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) revision++
+            if (event == Lifecycle.Event.ON_RESUME) {
+                revision++
+                weatherFound = WeatherAndroid.repository(context).selectedPlace() != null
+            }
+            if (event == Lifecycle.Event.ON_PAUSE) weatherJob?.cancel()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -168,11 +183,53 @@ internal fun RamAgroPermissionWizard(
     val locationReady = remember(context, revision) {
         DevicePermissionPrefs.isLocationGranted(context)
     }
+    val locationServiceEnabled = remember(context, revision) {
+        runCatching { AndroidWeatherLocation(context.applicationContext).isEnabled() }.getOrDefault(false)
+    }
     val cameraReady = remember(context, revision) {
         DevicePermissionPrefs.isCameraGranted(context)
     }
-    val storageReady = remember(context, revision) {
-        DevicePermissionPrefs.isStorageReady(context)
+    val photoAvailable = remember(context, revision) { DevicePermissionPrefs.isPhotoPickerAvailable(context) }
+    val filesAvailable = remember(context, revision) { DevicePermissionPrefs.isFileChooserAvailable(context) }
+    val storageReady = photoAvailable || filesAvailable
+    val notificationRuntimeGranted = !notificationRuntimeSupported ||
+        DevicePermissionPrefs.isPermissionGranted(context, Manifest.permission.POST_NOTIFICATIONS)
+    val notificationStatus = DevicePermissionPrefs.status(context, DevicePermissionPrefs.KEY_NOTIFICATIONS,
+        notificationsReady, Manifest.permission.POST_NOTIFICATIONS,
+        runtimeSupported = notificationRuntimeSupported && !notificationRuntimeGranted)
+    val locationStatus = DevicePermissionPrefs.status(context, DevicePermissionPrefs.KEY_LOCATION,
+        locationReady, Manifest.permission.ACCESS_COARSE_LOCATION)
+    val cameraStatus = DevicePermissionPrefs.status(context, DevicePermissionPrefs.KEY_CAMERA,
+        cameraReady, Manifest.permission.CAMERA)
+    val photoTest = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        chooserHint = context.getString(if (uri != null) R.string.device_permission_chooser_test_ok else R.string.device_permission_chooser_cancelled)
+        // No read, import, retained grant, upload or history entry.
+    }
+    val filesTest = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        chooserHint = context.getString(if (uri != null) R.string.device_permission_chooser_test_ok else R.string.device_permission_chooser_cancelled)
+    }
+    fun openAppSettings(notifications: Boolean = false) {
+        val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+        val target = if (notifications) Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName) else fallback
+        runCatching { context.startActivity(target) }.onFailure {
+            runCatching { context.startActivity(fallback) }.onFailure {
+                Toast.makeText(context, R.string.device_permission_open_failed, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    fun cancelWeather() {
+        pendingWeatherStart = false
+        weatherJob?.cancel()
+        WeatherAndroid.cancelInitialLocation(context)
+    }
+    fun markSkippedStep(step: PermissionWizardStep) {
+        when (step) {
+            PermissionWizardStep.NOTIFICATIONS -> DevicePermissionPrefs.markSkipped(context, DevicePermissionPrefs.KEY_NOTIFICATIONS)
+            PermissionWizardStep.LOCATION -> { DevicePermissionPrefs.markSkipped(context, DevicePermissionPrefs.KEY_LOCATION); cancelWeather() }
+            PermissionWizardStep.CAMERA -> DevicePermissionPrefs.markSkipped(context, DevicePermissionPrefs.KEY_CAMERA)
+            else -> Unit
+        }
+        revision++
     }
     val batteryUnrestricted = remember(context, revision) {
         DevicePermissionPrefs.isBatteryUnrestricted(context)
@@ -192,34 +249,57 @@ internal fun RamAgroPermissionWizard(
     }
 
     fun goBack() {
+        if (steps[stepIndex] == PermissionWizardStep.LOCATION) cancelWeather()
         movingForward = false
         if (stepIndex > 0) stepIndex-- else onBack()
     }
 
     fun findWeatherImmediately() {
-        if (weatherFinding) return
+        if (weatherFinding || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            !DevicePermissionPrefs.isLocationGranted(context)) return
+        if (WeatherAndroid.repository(context).selectedPlace() != null) { weatherFound = true; return }
         weatherFinding = true
         weatherStatusHint = null
         WeatherAndroid.allowInitialLocation(context)
-        scope.launch {
+        weatherJob = scope.launch {
             val source = AndroidWeatherLocation(context.applicationContext)
-            val result = locateForWeather(source, areaLabel, overallTimeoutMs = 12_000L)
-            when (result) {
-                is DeviceLocationResult.Area -> {
-                    val saved = withContext(Dispatchers.IO) {
-                        val ok = WeatherAndroid.chooseInitialLocation(context, result.place)
-                        WeatherAndroid.repository(context).refreshSelectedHome()
-                        ok || WeatherAndroid.repository(context).selectedPlace() != null
+            var claim: String? = null
+            try {
+                // Claim synchronously before starting a bounded foreground fix.
+                claim = WeatherAndroid.claimInitialLocation(context, source.hasPermission())
+                val token = claim
+                if (token == null) {
+                    weatherStatusHint = context.getString(R.string.wizard_loc_unavailable)
+                    return@launch
+                }
+                when (val result = locateForWeather(source, areaLabel, overallTimeoutMs = 12_000L)) {
+                    is DeviceLocationResult.Area -> {
+                        ensureActive()
+                        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !source.hasPermission()) return@launch
+                        val saved = WeatherAndroid.chooseInitialLocation(context, result.place, token)
+                        weatherFound = saved || WeatherAndroid.repository(context).selectedPlace() != null
+                        weatherStatusHint = if (weatherFound) context.getString(R.string.wizard_loc_found)
+                            else context.getString(R.string.wizard_loc_unavailable)
                     }
-                    weatherFound = saved
-                    weatherStatusHint = if (saved) context.getString(R.string.wizard_loc_found) else null
+                    is DeviceLocationResult.Failed -> weatherStatusHint = context.getString(
+                        if (result.issue == me.rerere.rikkahub.weather.DeviceLocationIssue.Disabled)
+                            R.string.wizard_loc_failed_turn_on else R.string.wizard_loc_unavailable)
                 }
-                is DeviceLocationResult.Failed -> {
-                    weatherStatusHint = context.getString(R.string.wizard_loc_failed_turn_on)
-                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { weatherStatusHint = context.getString(R.string.wizard_loc_unavailable) }
+            finally {
+                claim?.let { WeatherAndroid.releaseInitialLocation(context, it) }
+                weatherFinding = false
+                revision++
             }
-            weatherFinding = false
-            revision++
+        }
+    }
+
+    LaunchedEffect(revision, pendingWeatherStart, stepIndex) {
+        if (pendingWeatherStart && steps[stepIndex] == PermissionWizardStep.LOCATION &&
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            pendingWeatherStart = false
+            findWeatherImmediately()
         }
     }
 
@@ -228,7 +308,7 @@ internal fun RamAgroPermissionWizard(
     ) {
         DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_NOTIFICATIONS)
         revision++
-        goNext()
+        if (DevicePermissionPrefs.isNotificationsEnabled(context)) goNext()
     }
 
     val locationLauncher = rememberLauncherForActivityResult(
@@ -237,11 +317,9 @@ internal fun RamAgroPermissionWizard(
         DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_LOCATION)
         val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (granted) {
-            findWeatherImmediately()
-        }
+        if (granted) pendingWeatherStart = true
         revision++
-        goNext()
+        // Remain on Location until the visible result, or an explicit Next/Skip.
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(
@@ -249,7 +327,7 @@ internal fun RamAgroPermissionWizard(
     ) {
         DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_CAMERA)
         revision++
-        goNext()
+        if (DevicePermissionPrefs.isCameraGranted(context)) goNext()
     }
 
     val batteryLauncher = rememberLauncherForActivityResult(
@@ -279,6 +357,18 @@ internal fun RamAgroPermissionWizard(
     }
 
     val currentStep = steps[stepIndex]
+    if (showManualWeatherTown && currentStep == PermissionWizardStep.LOCATION) {
+        ManualWeatherTownChooser(onDismiss = { showManualWeatherTown = false }, onChoose = { place ->
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                cancelWeather()
+                WeatherAndroid.repository(context).choose(place)
+                weatherFound = WeatherAndroid.repository(context).selectedPlace() != null
+                weatherStatusHint = context.getString(if (weatherFound) R.string.wizard_loc_found else R.string.wizard_loc_unavailable)
+                revision++
+            }
+            showManualWeatherTown = false
+        })
+    }
 
     Column(
         modifier = modifier
@@ -309,7 +399,7 @@ internal fun RamAgroPermissionWizard(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = stringResource(R.string.wizard_step_counter, stepIndex + 1, steps.size),
+                        text = stringResource(R.string.wizard_step_counter, stepIndex + 3, 10),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -318,6 +408,8 @@ internal fun RamAgroPermissionWizard(
             TextButton(
                 onClick = {
                     haptics.perform(HapticPattern.Tick)
+                    steps.drop(stepIndex).forEach(::markSkippedStep)
+                    cancelWeather()
                     DevicePermissionPrefs.markSetupReviewed(context)
                     onComplete()
                 },
@@ -392,10 +484,7 @@ internal fun RamAgroPermissionWizard(
                             title = stringResource(R.string.wizard_notif_title),
                             desc = stringResource(R.string.wizard_notif_desc),
                             ready = notificationsReady,
-                            statusText = stringResource(
-                                if (notificationsReady) R.string.device_permission_enabled
-                                else R.string.device_permission_off
-                            ),
+                            statusText = stringResource(notificationStatus.label),
                         )
                         PermissionWizardStep.LOCATION -> StepMeta(
                             icon = Icons.Rounded.LocationOn,
@@ -405,8 +494,9 @@ internal fun RamAgroPermissionWizard(
                             statusText = when {
                                 weatherFinding -> stringResource(R.string.wizard_loc_finding)
                                 weatherFound -> stringResource(R.string.wizard_loc_found)
+                                locationReady && !locationServiceEnabled -> stringResource(R.string.wizard_location_services_off)
                                 locationReady -> stringResource(R.string.device_permission_enabled)
-                                else -> stringResource(R.string.device_permission_off)
+                                else -> stringResource(locationStatus.label)
                             },
                         )
                         PermissionWizardStep.CAMERA -> StepMeta(
@@ -414,27 +504,31 @@ internal fun RamAgroPermissionWizard(
                             title = stringResource(R.string.wizard_cam_title),
                             desc = stringResource(R.string.wizard_cam_desc),
                             ready = cameraReady,
-                            statusText = stringResource(
-                                if (cameraReady) R.string.device_permission_enabled
-                                else R.string.device_permission_off
-                            ),
+                            statusText = stringResource(cameraStatus.label),
                         )
                         PermissionWizardStep.STORAGE -> StepMeta(
                             icon = Icons.Rounded.FolderOpen,
                             title = stringResource(R.string.wizard_storage_title),
                             desc = stringResource(R.string.wizard_storage_desc),
                             ready = storageReady,
-                            statusText = stringResource(R.string.device_permission_storage_ready),
+                            statusText = stringResource(if (storageReady) R.string.device_permission_storage_ready
+                                else R.string.device_permission_chooser_unavailable),
                         )
-                        PermissionWizardStep.BACKGROUND_AND_MAP -> StepMeta(
+                        PermissionWizardStep.BATTERY -> StepMeta(
                             icon = Icons.Rounded.BatteryChargingFull,
-                            title = stringResource(R.string.wizard_bg_title),
-                            desc = stringResource(R.string.wizard_bg_desc),
-                            ready = batteryUnrestricted && publicMapEnabled,
-                            statusText = stringResource(
-                                if (batteryUnrestricted) R.string.wizard_bg_ready
-                                else R.string.device_permission_battery_optimized
-                            ),
+                            title = stringResource(R.string.device_permission_battery),
+                            desc = stringResource(R.string.device_permission_battery_use),
+                            ready = batteryUnrestricted,
+                            statusText = stringResource(if (batteryUnrestricted) R.string.wizard_bg_ready
+                                else R.string.device_permission_battery_optimized),
+                        )
+                        PermissionWizardStep.ONLINE_MAP -> StepMeta(
+                            icon = Icons.Rounded.Map,
+                            title = stringResource(R.string.device_permission_public_map),
+                            desc = stringResource(R.string.device_permission_public_map_use),
+                            ready = publicMapEnabled,
+                            statusText = stringResource(if (publicMapEnabled) R.string.device_permission_enabled
+                                else R.string.device_permission_off),
                         )
                     }
 
@@ -457,7 +551,16 @@ internal fun RamAgroPermissionWizard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            if (step == PermissionWizardStep.LOCATION && weatherFinding) {
+                            if (step == PermissionWizardStep.LOCATION) {
+                        TextButton(enabled = !weatherFinding, onClick = { showManualWeatherTown = true }) {
+                            Text(stringResource(R.string.wizard_manual_town))
+                        }
+                        if (locationReady && !locationServiceEnabled) TextButton(onClick = {
+                            runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+                                .onFailure { Toast.makeText(context, R.string.device_permission_open_failed, Toast.LENGTH_LONG).show() }
+                        }) { Text(stringResource(R.string.wizard_location_services_off)) }
+                    }
+                    if (step == PermissionWizardStep.LOCATION && weatherFinding) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(14.dp),
                                     strokeWidth = 2.dp,
@@ -500,14 +603,7 @@ internal fun RamAgroPermissionWizard(
                         )
                     }
 
-                    if (step == PermissionWizardStep.NOTIFICATIONS && (notificationReaderSupported || notificationAccessGranted)) {
-                        WizardNotificationReaderChoice(notificationAccessGranted) {
-                            runCatching {
-                                context.startActivity(PermissionChecker.createSpecialAccessIntent(PermissionChecker.SpecialAccess.NotificationListener)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            }.onFailure { Toast.makeText(context, R.string.device_permission_open_failed, Toast.LENGTH_LONG).show() }
-                        }
-                    }
+                    // Legacy notification reading is kept in Settings, not normal first-launch setup.
 
                     // Extra interactive controls per step
                     AnimatedVisibility(visible = step == PermissionWizardStep.LOCATION && locationReady && !weatherFound) {
@@ -531,83 +627,55 @@ internal fun RamAgroPermissionWizard(
                         )
                     }
 
-                    if (step == PermissionWizardStep.BACKGROUND_AND_MAP) {
-                        // Direct battery optimization popup card + Online Public Map toggle
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = AppShapes.CardLarge,
+                    if (step == PermissionWizardStep.STORAGE) {
+                        if (photoAvailable) OutlinedButton(onClick = {
+                            runCatching { photoTest.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                                .onFailure { chooserHint = context.getString(R.string.device_permission_chooser_unavailable) }
+                        }) { Text(stringResource(R.string.device_permission_test_photo)) }
+                        if (filesAvailable) OutlinedButton(onClick = {
+                            runCatching { filesTest.launch(arrayOf("*/*")) }
+                                .onFailure { chooserHint = context.getString(R.string.device_permission_chooser_unavailable) }
+                        }) { Text(stringResource(R.string.device_permission_test_file)) }
+                        chooserHint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    }
+                    if (step == PermissionWizardStep.LOCATION) {
+                        TextButton(enabled = !weatherFinding, onClick = { showManualWeatherTown = true }) {
+                            Text(stringResource(R.string.wizard_manual_town))
+                        }
+                        if (locationReady && !locationServiceEnabled) TextButton(onClick = {
+                            runCatching { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+                                .onFailure { Toast.makeText(context, R.string.device_permission_open_failed, Toast.LENGTH_LONG).show() }
+                        }) { Text(stringResource(R.string.wizard_location_services_off)) }
+                    }
+                    if (step == PermissionWizardStep.LOCATION && weatherFinding) {
+                        TextButton(onClick = ::cancelWeather) { Text(stringResource(R.string.wizard_cancel_location)) }
+                    }
+
+                    if (step == PermissionWizardStep.BATTERY && !batteryUnrestricted) {
+                        OutlinedButton(onClick = ::launchBatteryPopup, shape = AppShapes.ButtonRounded,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Rounded.BatteryChargingFull, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.wizard_bg_allow_btn))
+                        }
+                    }
+                    if (step == PermissionWizardStep.ONLINE_MAP) {
+                        Surface(modifier = Modifier.fillMaxWidth(), shape = AppShapes.CardLarge,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (publicMapEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                                else MaterialTheme.colorScheme.surfaceContainerHighest
-                                            ),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Map,
-                                            contentDescription = null,
-                                            tint = if (publicMapEnabled) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            text = stringResource(R.string.device_permission_public_map),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.device_permission_public_map_use),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Switch(
-                                        checked = publicMapEnabled,
-                                        onCheckedChange = { enabled ->
-                                            haptics.perform(HapticPattern.Tick)
-                                            FarmPublicMapConsent.setEnabled(context, enabled)
-                                            revision++
-                                        },
-                                        modifier = Modifier.semantics {
-                                            contentDescription = context.getString(R.string.device_permission_public_map)
-                                        },
-                                    )
-                                }
-                                if (!batteryUnrestricted) {
-                                    OutlinedButton(
-                                        onClick = ::launchBatteryPopup,
-                                        shape = AppShapes.ButtonRounded,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Icon(Icons.Rounded.BatteryChargingFull, null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(stringResource(R.string.wizard_bg_allow_btn))
-                                    }
-                                }
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(stringResource(R.string.device_permission_public_map), modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleSmall)
+                                Switch(checked = publicMapEnabled,
+                                    onCheckedChange = { enabled ->
+                                        haptics.perform(HapticPattern.Tick)
+                                        FarmPublicMapConsent.setEnabled(context, enabled)
+                                        revision++
+                                    },
+                                    modifier = Modifier.semantics { contentDescription = context.getString(R.string.device_permission_public_map) })
                             }
                         }
-                        Text(
-                            text = stringResource(R.string.wizard_advanced_note),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 8.dp),
-                        )
                     }
                 }
             }
@@ -619,47 +687,58 @@ internal fun RamAgroPermissionWizard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val primaryNeedsPopup = when (currentStep) {
-                PermissionWizardStep.NOTIFICATIONS -> notificationRuntimeSupported && !notificationsReady
-                PermissionWizardStep.LOCATION -> !locationReady
-                PermissionWizardStep.CAMERA -> !cameraReady
+                PermissionWizardStep.NOTIFICATIONS -> notificationRuntimeSupported && !notificationRuntimeGranted &&
+                    shouldRequestDevicePermission(true, false, DevicePermissionPrefs.hasAttempted(context, DevicePermissionPrefs.KEY_NOTIFICATIONS),
+                        DevicePermissionPrefs.rationale(context, Manifest.permission.POST_NOTIFICATIONS))
+                PermissionWizardStep.LOCATION -> !locationReady && shouldRequestDevicePermission(true, false,
+                    DevicePermissionPrefs.hasAttempted(context, DevicePermissionPrefs.KEY_LOCATION),
+                    DevicePermissionPrefs.rationale(context, Manifest.permission.ACCESS_COARSE_LOCATION))
+                PermissionWizardStep.CAMERA -> !cameraReady && shouldRequestDevicePermission(true, false,
+                    DevicePermissionPrefs.hasAttempted(context, DevicePermissionPrefs.KEY_CAMERA),
+                    DevicePermissionPrefs.rationale(context, Manifest.permission.CAMERA))
                 PermissionWizardStep.STORAGE -> false
-                PermissionWizardStep.BACKGROUND_AND_MAP -> false
+                PermissionWizardStep.BATTERY, PermissionWizardStep.ONLINE_MAP -> false
+            }
+            val needsSettings = when (currentStep) {
+                PermissionWizardStep.NOTIFICATIONS -> !notificationsReady && !primaryNeedsPopup
+                PermissionWizardStep.LOCATION -> !locationReady && !primaryNeedsPopup
+                PermissionWizardStep.CAMERA -> !cameraReady && !primaryNeedsPopup
+                else -> false
             }
             val primaryLabel = when {
-                currentStep == PermissionWizardStep.BACKGROUND_AND_MAP -> stringResource(R.string.wizard_finish)
+                needsSettings -> stringResource(R.string.device_permission_settings)
+                primaryNeedsPopup && currentStep == PermissionWizardStep.LOCATION -> stringResource(R.string.device_permission_request)
                 primaryNeedsPopup -> stringResource(R.string.wizard_allow_and_next)
                 else -> stringResource(R.string.wizard_next)
             }
             Button(
+                enabled = !weatherFinding,
                 onClick = {
                     haptics.perform(HapticPattern.Pop)
                     when (currentStep) {
                         PermissionWizardStep.NOTIFICATIONS -> {
-                            if (notificationRuntimeSupported && !notificationsReady) {
+                            if (primaryNeedsPopup) {
                                 DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_NOTIFICATIONS)
                                 runCatching { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                                    .onFailure { goNext() }
-                            } else goNext()
+                                    .onFailure { openAppSettings(true) }
+                            } else if (needsSettings) openAppSettings(true) else goNext()
                         }
                         PermissionWizardStep.LOCATION -> {
-                            if (!locationReady) {
+                            if (primaryNeedsPopup) {
                                 DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_LOCATION)
                                 runCatching { locationLauncher.launch(DevicePermissionPrefs.locationRequestPermissions()) }
-                                    .onFailure { goNext() }
-                            } else {
-                                if (!weatherFound) findWeatherImmediately()
-                                goNext()
-                            }
+                                    .onFailure { openAppSettings() }
+                            } else if (needsSettings) openAppSettings() else goNext()
                         }
                         PermissionWizardStep.CAMERA -> {
-                            if (!cameraReady) {
+                            if (primaryNeedsPopup) {
                                 DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_CAMERA)
                                 runCatching { cameraLauncher.launch(Manifest.permission.CAMERA) }
-                                    .onFailure { goNext() }
-                            } else goNext()
+                                    .onFailure { openAppSettings() }
+                            } else if (needsSettings) openAppSettings() else goNext()
                         }
                         PermissionWizardStep.STORAGE -> goNext()
-                        PermissionWizardStep.BACKGROUND_AND_MAP -> goNext()
+                        PermissionWizardStep.BATTERY, PermissionWizardStep.ONLINE_MAP -> goNext()
                     }
                 },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -681,10 +760,8 @@ internal fun RamAgroPermissionWizard(
                     Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.wizard_back))
                 }
-                if (currentStep != PermissionWizardStep.BACKGROUND_AND_MAP) {
-                    TextButton(onClick = { haptics.perform(HapticPattern.Tick); goNext() }) {
-                        Text(stringResource(R.string.wizard_skip))
-                    }
+                TextButton(onClick = { haptics.perform(HapticPattern.Tick); markSkippedStep(currentStep); goNext() }) {
+                    Text(stringResource(R.string.wizard_skip))
                 }
             }
         }

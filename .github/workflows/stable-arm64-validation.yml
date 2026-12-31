@@ -107,16 +107,17 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
-      - uses: actions/cache@v4
+      - name: Restore resolved Gradle and Robolectric dependencies
+        id: gradle_deps
+        uses: actions/cache/restore@v4
         with:
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/modules-2
             ~/.gradle/wrapper
             ~/.m2/repository/org/robolectric
-          key: stable-validation-v2-${{ runner.os }}-${{ hashFiles('**/*.gradle*', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          key: stable-dependencies-v3-${{ runner.os }}-${{ hashFiles('**/*.gradle*', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
-            stable-validation-v2-${{ runner.os }}-
-            stable-validation-${{ runner.os }}-
+            stable-dependencies-v3-${{ runner.os }}-
       - name: Configure stable build
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -164,6 +165,17 @@ jobs:
             -Pkotlin.compiler.execution.strategy=in-process '-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8'
           test -s "$RUNNER_TEMP/widget-preview/widget_generical_calm.png"
           cp "$RUNNER_TEMP/widget-preview/widget_generical_calm.png" app/src/main/res/drawable-nodpi/widget_generical_still.png
+      # Preserve the resolved test dependencies even if a subsequent UI assertion fails.
+      # Only the trusted, manually dispatched default-branch workflow may publish this cache.
+      - name: Save resolved Gradle and Robolectric dependencies
+        if: ${{ success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && steps.gradle_deps.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+            ~/.m2/repository/org/robolectric
+          key: ${{ steps.gradle_deps.outputs.cache-primary-key }}
       - name: Run feature and persistence regression tests
         env:
           LASTCHAT_ARMHF_ARCHIVE: ${{ runner.temp }}/alpine-armv7.tar.gz
@@ -185,7 +197,7 @@ jobs:
             --tests '*PromptPlaceholdersTest' --tests '*PromptHistoryBoundaryTest' \
             --tests '*AssistantInitialMessagesTest' --tests '*ChatGenerationTransformersTest' \
             --tests '*WeatherDashboardInteractionTest' --tests '*HomeDaylightTest' --tests '*FarmerHomeActionAuditTest' --tests '*HostFarmBottomNavigation*Test' --tests '*AgroLogoOrbitTest' --tests '*AddonPagerLayoutTest' --tests '*OneUITopAppBarTest' \
-            --tests '*SkillEditPersistenceTest' --tests '*PromptEditorBehaviorTest' \
+            --tests '*SkillEditPersistenceTest' --tests '*PromptEditorBehaviorTest' --tests '*ImageAspectFollowUpTest' --tests '*ChatPhotoLibraryTest' --tests '*OnboardingDisplayNameTest' --tests '*StockAgroAssistantMigrationTest' \
             --tests '*LocalSpeechModelSettingsSyncTest' \
             --tests '*WidgetReliabilityTest' --tests '*WidgetAvatarRendererTest' \
             --tests '*Tts*Test' --tests '*DirectAppCommandTest' --tests '*ForegroundAppLauncherTest' --tests '*SettingsShortcutTest' --tests '*PhonePermissionStatusTest' --tests '*ReplyStyleTest' --tests '*AssistantReplyStyleUiTest' --tests '*MarkdownMathParsingTest' --tests '*ContextUsageMenuTest' \
@@ -281,6 +293,8 @@ jobs:
             app/build/reports/tests/
             app/build/test-results/
             ai/build/test-results/
+            common/build/test-results/
+            local-llm/build/test-results/
             workspace/build/test-results/
             speech/build/test-results/
             tts/build/test-results/

@@ -1,5 +1,6 @@
 package com.ramagro.ai.data.repository
 
+import androidx.room.withTransaction
 import com.ramagro.ai.data.local.*
 import com.ramagro.ai.data.model.*
 import com.ramagro.ai.data.remote.ZeroCostApiService
@@ -71,14 +72,15 @@ class AgriRepository(
     }
 
     suspend fun deleteReport(id: String) = db.reportDao().deleteReport(id)
+    suspend fun isReportPhotoReferenced(path: String): Boolean = db.reportDao().countPhotoRefs(path) > 0
     suspend fun markAllNotificationsRead() = db.notificationDao().markAllRead()
 
-    suspend fun insertDedupedNotification(type: String, title: String, body: String, dedupeKey: String): Boolean {
-        if (dedupeKey.isNotBlank() && db.notificationDao().countByDedupeKey(dedupeKey) > 0) return false
+    suspend fun insertDedupedNotification(type: String, title: String, body: String, dedupeKey: String): Boolean = db.withTransaction {
+        if (dedupeKey.isNotBlank() && db.notificationDao().countByDedupeKey(dedupeKey) > 0) return@withTransaction false
         db.notificationDao().insertAll(
             listOf(NotificationEntity(type = type, title = title, body = body, dedupeKey = dedupeKey, isRead = false, createdAt = nowIso()))
         )
-        return true
+        true
     }
 
     suspend fun addPestReport(report: PestRadarReport): Boolean {

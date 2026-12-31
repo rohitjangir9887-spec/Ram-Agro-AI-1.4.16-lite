@@ -67,4 +67,18 @@ class FarmVisionDraftTest {
         val link = URLDecoder.decode(FarmVisionDraft.googleImageSearchUrl(secret, secret, secret), "UTF-8")
         assertFalse(link.contains(secret)); assertTrue(link.endsWith("&tbm=isch")); assertTrue(link.contains("Unknown crop"))
     }
+    @Test fun explicitSelectedFieldsRemainBoundedAndNeverReplacePhotoEvidence() {
+        val crop = com.ramagro.ai.data.seed.AgriData.SCAN_CROPS.first()
+        val selection = FarmVisionSelection(crop, "leaf", "disease")
+        val request = FarmVisionContract.visibleRequest(false, true, true, selection)
+        assertTrue(FarmVisionContract.isShortRequest(request))
+        assertTrue(FarmVisionContract.wantsPublicReference(request))
+        val prompt = requireNotNull(FarmVisionContract.transportPromptFor(request))
+        assertTrue(prompt.contains("Crop=$crop"))
+        assertTrue(prompt.contains("Part=leaf"))
+        assertTrue(prompt.contains("not visual evidence"))
+        assertFalse(FarmVisionContract.isShortRequest(request + "; arbitrary private text"))
+        assertEquals(FarmVisionContract.visibleRequest(true, true),
+            FarmVisionContract.visibleRequest(true, true, selection = selection))
+    }
 }

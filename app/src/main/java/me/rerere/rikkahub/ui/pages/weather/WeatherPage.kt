@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
 import com.ramagro.ai.FarmEntry
 import me.rerere.rikkahub.ui.pages.chat.openFarmTools
@@ -58,25 +59,35 @@ import java.time.format.FormatStyle
     var menu by remember { mutableStateOf(false) }
     var moon by rememberSaveable { mutableStateOf(false) }
     var autoLocating by remember { mutableStateOf(false) }
+    // ViewModel generation is cancelled whenever this screen leaves the foreground.
+    // Picker state must not accidentally start a duplicate forecast refresh.
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try { vm.restoreSavedPlace(); awaitCancellation() }
+            finally { vm.stopVisibleWork() }
+        }
+    }
     LaunchedEffect(lifecycle, context, city, forget, rename) {
         if (!city && !forget && !rename) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            vm.restoreSavedPlace()
             val source = AndroidWeatherLocation(context.applicationContext)
             // No automatic permission request: only a disclosed, already-granted initial
             // area selection can be claimed here, and only while this page is visible.
             val claimed = withContext(Dispatchers.IO) {
                 WeatherAndroid.claimInitialLocation(context, source.hasPermission())
             }
-            if (claimed) {
+            if (claimed != null) {
                 autoLocating = true
                 try {
                     val result = locateForWeather(source, areaLabel)
                     if (result is DeviceLocationResult.Area && source.hasPermission() &&
                         lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                        withContext(Dispatchers.IO) { WeatherAndroid.chooseInitialLocation(context, result.place) }
-                        vm.restoreSavedPlace()
+                        val saved = withContext(Dispatchers.IO) { WeatherAndroid.chooseInitialLocation(context, result.place, claimed) }
+                        if (saved) vm.restoreSavedPlace()
                     }
-                } finally { autoLocating = false }
+                } finally {
+                    WeatherAndroid.releaseInitialLocation(context, claimed)
+                    autoLocating = false
+                }
             }
         }
     }
@@ -146,7 +157,7 @@ import java.time.format.FormatStyle
     if (city) WeatherPlacePicker(
         results = results, language = locale.language, search = vm::search, reset = vm::resetSearch,
         onDismiss = { city = false; vm.resetSearch() },
-        onChoose = { place -> vm.choose(place); city = false },
+        onChoose = { place -> WeatherAndroid.cancelInitialLocation(context); vm.choose(place); city = false },
     )
     if (rename) AlertDialog(onDismissRequest={rename=false}, title={Text(stringResource(R.string.wx_rename_area))},
         text={ Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {

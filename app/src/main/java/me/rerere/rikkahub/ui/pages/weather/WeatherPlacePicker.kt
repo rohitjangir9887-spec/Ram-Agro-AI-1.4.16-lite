@@ -56,11 +56,12 @@ private object AndroidWeatherPickerHost : WeatherPickerHost {
     search: (String, String) -> Unit, reset: () -> Unit, onDismiss: () -> Unit,
     onChoose: (WeatherPlace) -> Unit, device: WeatherLocationSource? = null,
     host: WeatherPickerHost = AndroidWeatherPickerHost,
+    allowDeviceLocation: Boolean = true,
 ) {
     var deviceMode by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val keyboard = LocalSoftwareKeyboardController.current
-    if (deviceMode) {
+    if (deviceMode && allowDeviceLocation) {
         WeatherUseLocationDialog(onBack = { deviceMode = false }, onChoose = onChoose, device = device, host = host, startOnEntry = true)
         return
     }
@@ -73,11 +74,13 @@ private object AndroidWeatherPickerHost : WeatherPickerHost {
     host.Render(onDismiss = onDismiss, title = { Text(stringResource(R.string.wx_choose)) },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.wx_short_consent), style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = { keyboard?.hide(); reset(); deviceMode = true }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Rounded.MyLocation, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.wx_use_location))
+                if (allowDeviceLocation) {
+                    Text(stringResource(R.string.wx_short_consent), style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { keyboard?.hide(); reset(); deviceMode = true }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Rounded.MyLocation, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.wx_use_location))
+                    }
                 }
                 Text(stringResource(R.string.wx_privacy), style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(query, { query = it.take(100); reset() }, singleLine = true,

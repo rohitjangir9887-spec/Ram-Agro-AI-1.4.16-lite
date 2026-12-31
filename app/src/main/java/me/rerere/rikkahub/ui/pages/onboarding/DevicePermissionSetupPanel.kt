@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -134,7 +135,7 @@ private fun openBatterySettings(context: Context) {
  * - Never requests any permission automatically without an explicit user tap.
  */
 @Composable
-internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaunch: Boolean = false) {
+internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaunch: Boolean = false, showAdvanced: Boolean = true) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = rememberPremiumHaptics()
@@ -156,7 +157,16 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
     }
     val cameraGranted = remember(context, revision) { DevicePermissionPrefs.isCameraGranted(context) }
     val locationGranted = remember(context, revision) { DevicePermissionPrefs.isLocationGranted(context) }
-    val storageReady = remember(context, revision) { DevicePermissionPrefs.isStorageReady(context) }
+    val photoAvailable = remember(context, revision) { DevicePermissionPrefs.isPhotoPickerAvailable(context) }
+    val filesAvailable = remember(context, revision) { DevicePermissionPrefs.isFileChooserAvailable(context) }
+    val storageReady = photoAvailable || filesAvailable
+    var chooserHint by remember { mutableStateOf<String?>(null) }
+    val photoTest = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        chooserHint = context.getString(if (uri != null) R.string.device_permission_chooser_test_ok else R.string.device_permission_chooser_cancelled)
+    }
+    val filesTest = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        chooserHint = context.getString(if (uri != null) R.string.device_permission_chooser_test_ok else R.string.device_permission_chooser_cancelled)
+    }
     val batteryUnrestricted = remember(context, revision) { DevicePermissionPrefs.isBatteryUnrestricted(context) }
     val publicMapEnabled = remember(context, revision) { FarmPublicMapConsent.enabled(context) }
     val phoneStatus = rememberPhonePermissionStatus()
@@ -171,7 +181,7 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
         notificationReaderSupported = notificationReaderSupported || notificationAccessGranted,
     )
 
-    val coreStates = listOf(notificationsEnabled, locationGranted, cameraGranted, storageReady)
+    val coreStates = listOf(notificationsEnabled, locationGranted, cameraGranted)
     val readyCount = coreStates.count { it }
     val totalCount = coreStates.size
     val animatedProgress by animateFloatAsState(
@@ -183,25 +193,17 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { revision++ }
     var weatherRequestPending by rememberSaveable { mutableStateOf(false) }
     var weatherOptedIn by rememberSaveable { mutableStateOf(false) }
-    val weatherLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (weatherRequestPending && firstLaunch && granted) {
-            WeatherAndroid.allowInitialLocation(context)
-            weatherOptedIn = true
-        }
-        weatherRequestPending = false
-        revision++
-    }
     val batchLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         results.keys.forEach { perm ->
             DevicePermissionPrefs.permissionKeyFor(perm)?.let { DevicePermissionPrefs.markAttempted(context, it) }
         }
-        if (firstLaunch && (results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+        if (weatherRequestPending && firstLaunch && (results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
                 results[Manifest.permission.ACCESS_COARSE_LOCATION] == true)
         ) {
             WeatherAndroid.allowInitialLocation(context)
             weatherOptedIn = true
         }
-        DevicePermissionPrefs.markSetupReviewed(context)
+        weatherRequestPending = false
         revision++
     }
 
@@ -221,9 +223,12 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
         DevicePermissionPrefs.pendingCoreRuntimePermissions(context, includeAlreadyAttempted = false)
     }
 
-    val requestNotifications = shouldRequestDevicePermission(notificationRuntimeSupported, notificationsGranted, notificationsAttempted)
-    val requestCamera = shouldRequestDevicePermission(true, cameraGranted, cameraAttempted)
-    val requestLocation = shouldRequestDevicePermission(true, locationGranted, locationAttempted)
+    val requestNotifications = shouldRequestDevicePermission(notificationRuntimeSupported, notificationsGranted, notificationsAttempted,
+        DevicePermissionPrefs.rationale(context, Manifest.permission.POST_NOTIFICATIONS))
+    val requestCamera = shouldRequestDevicePermission(true, cameraGranted, cameraAttempted,
+        DevicePermissionPrefs.rationale(context, Manifest.permission.CAMERA))
+    val requestLocation = shouldRequestDevicePermission(true, locationGranted, locationAttempted,
+        DevicePermissionPrefs.rationale(context, Manifest.permission.ACCESS_COARSE_LOCATION))
 
     fun setupNotifications() {
         haptics.perform(HapticPattern.Tick)
@@ -394,7 +399,9 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
                                     }
                                 }
                             }
+                            weatherRequestPending = firstLaunch && Manifest.permission.ACCESS_COARSE_LOCATION in pendingBatch
                             runCatching { batchLauncher.launch(pendingBatch.toTypedArray()) }.onFailure {
+                                weatherRequestPending = false
                                 openPermissionSettings(context, notifications = false)
                             }
                         },
@@ -424,6 +431,8 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
             granted = notificationsEnabled,
             request = requestNotifications,
             showGrantedSettings = true,
+            statusOverride = stringResource(DevicePermissionPrefs.status(context, DevicePermissionPrefs.KEY_NOTIFICATIONS,
+                notificationsEnabled, Manifest.permission.POST_NOTIFICATIONS, notificationRuntimeSupported && !notificationsGranted).label),
             onSetup = ::setupNotifications,
         )
         AnimatedPermissionCard(
@@ -437,6 +446,8 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
                 if (locationGranted || requestLocation) R.string.device_permission_initial_weather_action
                 else R.string.device_permission_settings
             ) else null,
+            statusOverride = stringResource(DevicePermissionPrefs.status(context, DevicePermissionPrefs.KEY_LOCATION,
+                locationGranted, Manifest.permission.ACCESS_COARSE_LOCATION).label),
             onSetup = ::setupLocation,
         )
         AnimatedPermissionCard(
@@ -446,19 +457,29 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
             granted = cameraGranted,
             request = requestCamera,
             showGrantedSettings = true,
+            statusOverride = stringResource(DevicePermissionPrefs.status(context, DevicePermissionPrefs.KEY_CAMERA,
+                cameraGranted, Manifest.permission.CAMERA).label),
             onSetup = ::setupCamera,
         )
-        // Storage & Photos (privacy-safe Photo Picker & SAF — zero broad storage prompt needed)
-        AnimatedPermissionCard(
-            icon = Icons.Rounded.FolderOpen,
-            title = stringResource(R.string.device_permission_storage),
-            description = stringResource(R.string.device_permission_storage_use),
-            granted = storageReady,
-            request = false,
-            showGrantedSettings = false,
-            statusOverride = stringResource(R.string.device_permission_storage_ready),
-            onSetup = {},
-        )
+        // Chooser capability is separate from the actual permission grant total.
+        Surface(Modifier.fillMaxWidth(), shape = AppShapes.CardMedium,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.device_permission_storage), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.device_permission_storage_use), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(if (storageReady) R.string.device_permission_storage_ready
+                    else R.string.device_permission_chooser_unavailable), style = MaterialTheme.typography.labelSmall)
+                if (photoAvailable) OutlinedButton(onClick = {
+                    runCatching { photoTest.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                        .onFailure { chooserHint = context.getString(R.string.device_permission_chooser_unavailable) }
+                }) { Text(stringResource(R.string.device_permission_test_photo)) }
+                if (filesAvailable) OutlinedButton(onClick = {
+                    runCatching { filesTest.launch(arrayOf("*/*")) }
+                        .onFailure { chooserHint = context.getString(R.string.device_permission_chooser_unavailable) }
+                }) { Text(stringResource(R.string.device_permission_test_file)) }
+                chooserHint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
 
         // Public Online Map toggle (OpenStreetMap)
         Surface(
@@ -531,8 +552,8 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
         )
 
         // Optional Advanced Access Section
-        val showPhone = !firstLaunch || DeviceSetupPermission.PHONE_CONTROL in availableFirstLaunch
-        val showReader = !firstLaunch || DeviceSetupPermission.NOTIFICATION_ACCESS in availableFirstLaunch
+        val showPhone = showAdvanced && DeviceSetupPermission.PHONE_CONTROL in availableFirstLaunch
+        val showReader = showAdvanced && DeviceSetupPermission.NOTIFICATION_ACCESS in availableFirstLaunch
         if (showPhone || showReader) {
             Text(
                 text = stringResource(R.string.device_permission_section_advanced),
@@ -550,7 +571,7 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
                 onSetup = { if (firstLaunch) openNotificationAccess() else notificationDisclosure = true },
             )
         }
-        if (!firstLaunch) {
+        if (!firstLaunch && showAdvanced) {
             Text(
                 stringResource(R.string.device_permission_email_note),
                 style = MaterialTheme.typography.bodySmall,
@@ -728,7 +749,6 @@ internal fun rememberNotificationSetupIncomplete(): Boolean {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     return remember(context, revision) {
-        !NotificationManagerCompat.from(context).areNotificationsEnabled() ||
-            !PermissionChecker.hasNotificationListenerAccess(context)
+        !DevicePermissionPrefs.isNotificationsEnabled(context)
     }
 }

@@ -30,7 +30,7 @@ class FarmVisionConsentUiTest {
                 RamAgroTheme {
                     ScannerScreen(lang = "en", initialImagePath = Uri.fromFile(image).toString(),
                         nimKeySet = false, onClose = {}, onAnalyze = { _, _, _, _ -> fail("Offline guide dispatched") },
-                        onShowToast = {}, onVisionDraft = { staged, request ->
+                        onShowToast = {}, onVisionDraft = { staged, request, _ ->
                             calls += staged to request
                             true
                         })
@@ -73,7 +73,7 @@ class FarmVisionConsentUiTest {
                 RamAgroTheme {
                     ScannerScreen(lang = "en", initialImagePath = Uri.fromFile(image).toString(),
                         nimKeySet = false, onClose = {}, onAnalyze = { _, _, _, _ -> },
-                        onShowToast = {}, onVisionDraft = { _, _ -> fail("Unreadable photo dispatched"); false })
+                        onShowToast = {}, onVisionDraft = { _, _, _ -> fail("Unreadable photo dispatched"); false })
                 }
             }
             ui.waitUntil(10_000) {
@@ -85,5 +85,31 @@ class FarmVisionConsentUiTest {
             ui.onNodeWithText("Take or choose another photo").assertExists()
             ui.onNodeWithText("Offline symptom guide").performScrollTo().assertIsDisplayed()
         } finally { image.delete() }
+    }
+    @Test fun savedDraftOpensOnlyWhenResumeIsTapped() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dir = File(context.cacheDir, FarmVisionContract.STAGING_DIR).apply { mkdirs() }
+        val image = File.createTempFile("review-", ".jpg", dir)
+        val bitmap = Bitmap.createBitmap(32, 24, Bitmap.Config.ARGB_8888)
+        image.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+        bitmap.recycle()
+        val store = FarmPendingVisionStore(context)
+        val resumed = java.util.concurrent.atomic.AtomicInteger()
+        store.load()?.let { store.discard(it) }
+        val draft = requireNotNull(store.save(image, FarmVisionContract.visibleRequest(true, true), FarmVisionSelection()))
+        try {
+            ui.setContent {
+                RamAgroTheme {
+                    ScannerScreen(lang = "en", nimKeySet = false, onClose = {},
+                        onAnalyze = { _, _, _, _ -> fail("Unexpected offline dispatch") }, onShowToast = {},
+                        onVisionDraft = { _, _, _ -> fail("Restored photo auto-dispatched"); false },
+                        onResumeVisionDraft = { pending -> assertEquals(draft, pending); resumed.incrementAndGet(); true })
+                }
+            }
+            ui.onNodeWithTag("scanner_resume_pending_photo").assertIsDisplayed()
+            ui.runOnIdle { assertEquals(0, resumed.get()); assertEquals(draft, store.load()) }
+            ui.onNodeWithTag("scanner_resume_pending_photo").performClick()
+            ui.runOnIdle { assertEquals(1, resumed.get()); assertEquals(draft, store.load()) }
+        } finally { store.discard(draft); image.delete() }
     }
 }

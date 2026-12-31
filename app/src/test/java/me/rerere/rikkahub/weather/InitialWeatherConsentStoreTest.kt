@@ -21,43 +21,43 @@ class InitialWeatherConsentStoreTest {
     }
 
     @Test fun grantedPermissionAloneDoesNotArmWeather() {
-        assertFalse(WeatherAndroid.claimInitialLocation(context, true))
+        assertNull(WeatherAndroid.claimInitialLocation(context, true))
     }
 
     @Test fun oneAreaConsentAllowsAtMostThreeDurableSpacedAttempts() {
         val now = 1_000_000L
         WeatherAndroid.allowInitialLocation(context, now)
-        assertTrue(WeatherAndroid.claimInitialLocation(context, true, now))
-        assertFalse(WeatherAndroid.claimInitialLocation(context, true, now + 59_999L))
-        assertTrue(WeatherAndroid.claimInitialLocation(context, true, now + 60_000L))
-        assertTrue(WeatherAndroid.claimInitialLocation(context, true, now + 120_000L))
-        assertFalse(WeatherAndroid.claimInitialLocation(context, true, now + 180_000L))
+        assertNotNull(WeatherAndroid.claimInitialLocation(context, true, now))
+        assertNull(WeatherAndroid.claimInitialLocation(context, true, now + 59_999L))
+        assertNotNull(WeatherAndroid.claimInitialLocation(context, true, now + 60_000L))
+        assertNotNull(WeatherAndroid.claimInitialLocation(context, true, now + 120_000L))
+        assertNull(WeatherAndroid.claimInitialLocation(context, true, now + 180_000L))
     }
 
     @Test fun legacyConsentRemainsOneShotAndExpiryDoesNotReplay() {
         val now = 1_000_000L
         context.getSharedPreferences("lastchat_weather_v1", Context.MODE_PRIVATE)
             .edit().putLong("initial_weather_consent_at", now).commit()
-        assertTrue(WeatherAndroid.claimInitialLocation(context, true, now))
-        assertFalse(WeatherAndroid.claimInitialLocation(context, true, now + 60_000L))
+        assertNotNull(WeatherAndroid.claimInitialLocation(context, true, now))
+        assertNull(WeatherAndroid.claimInitialLocation(context, true, now + 60_000L))
         WeatherAndroid.allowInitialLocation(context, now)
-        assertFalse(WeatherAndroid.claimInitialLocation(context, true, now + 1_800_001L))
+        assertNull(WeatherAndroid.claimInitialLocation(context, true, now + 1_800_001L))
     }
 
     @Test fun successClearsPendingRetryAndPersistsArea() {
         val now = 1_000_000L
         WeatherAndroid.allowInitialLocation(context, now)
-        assertTrue(WeatherAndroid.claimInitialLocation(context, true, now))
+        val claim = requireNotNull(WeatherAndroid.claimInitialLocation(context, true, now))
         val area = approximateWeatherPlace(27.123, 76.678, "Current area")!!
-        assertTrue(WeatherAndroid.chooseInitialLocation(context, area))
+        assertTrue(WeatherAndroid.chooseInitialLocation(context, area, claim))
         assertEquals(area, WeatherAndroid.repository(context).selectedPlace())
-        assertFalse(WeatherAndroid.claimInitialLocation(context, true, now + 60_000L))
+        assertNull(WeatherAndroid.claimInitialLocation(context, true, now + 60_000L))
     }
 
     @Test fun denialConsumesConsentAndLaterGrantCannotReplay() {
         WeatherAndroid.allowInitialLocation(context)
-        assertFalse(WeatherAndroid.claimInitialLocation(context, false))
-        assertFalse(WeatherAndroid.claimInitialLocation(context, true))
+        assertNull(WeatherAndroid.claimInitialLocation(context, false))
+        assertNull(WeatherAndroid.claimInitialLocation(context, true))
     }
 
     @Test fun manualPlaceClearsPendingConsentAndCannotBeOverwritten() {
@@ -65,15 +65,40 @@ class InitialWeatherConsentStoreTest {
         val manual = WeatherPlace(1L, "Jaipur", "Rajasthan", "India", 26.9, 75.8)
         val automatic = approximateWeatherPlace(27.123, 76.678, "Current area")!!
         val repo = WeatherAndroid.repository(context)
+        val claim = requireNotNull(WeatherAndroid.claimInitialLocation(context, true))
         repo.choose(manual)
-        assertFalse(WeatherAndroid.claimInitialLocation(context, true))
-        assertFalse(WeatherAndroid.chooseInitialLocation(context, automatic))
+        assertNull(WeatherAndroid.claimInitialLocation(context, true))
+        assertFalse(WeatherAndroid.chooseInitialLocation(context, automatic, claim))
         assertEquals(manual, repo.selectedPlace())
     }
 
     @Test fun forgettingClearsPendingConsent() {
         WeatherAndroid.allowInitialLocation(context)
         WeatherAndroid.repository(context).forget()
-        assertFalse(WeatherAndroid.claimInitialLocation(context, true))
+        assertNull(WeatherAndroid.claimInitialLocation(context, true))
+    }
+    @Test fun forgettingOrSkippingRejectsAnAlreadyReservedLateCallback() {
+        val automatic = approximateWeatherPlace(27.123, 76.678, "Current area")!!
+        val repo = WeatherAndroid.repository(context)
+        WeatherAndroid.allowInitialLocation(context)
+        val first = requireNotNull(WeatherAndroid.claimInitialLocation(context, true))
+        repo.forget()
+        assertFalse(WeatherAndroid.chooseInitialLocation(context, automatic, first))
+        assertNull(repo.selectedPlace())
+        WeatherAndroid.allowInitialLocation(context)
+        val second = requireNotNull(WeatherAndroid.claimInitialLocation(context, true))
+        WeatherAndroid.cancelInitialLocation(context)
+        assertFalse(WeatherAndroid.chooseInitialLocation(context, automatic, second))
+        assertNull(WeatherAndroid.claimInitialLocation(context, true))
+    }
+    @Test fun releasingAnOldClaimDoesNotCancelNewAttempt() {
+        val now = 1_000_000L
+        val area = approximateWeatherPlace(27.123, 76.678, "Current area")!!
+        WeatherAndroid.allowInitialLocation(context, now)
+        val first = requireNotNull(WeatherAndroid.claimInitialLocation(context, true, now))
+        val next = requireNotNull(WeatherAndroid.claimInitialLocation(context, true, now + 60_000))
+        WeatherAndroid.releaseInitialLocation(context, first)
+        assertFalse(WeatherAndroid.chooseInitialLocation(context, area, first))
+        assertTrue(WeatherAndroid.chooseInitialLocation(context, area, next))
     }
 }

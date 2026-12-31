@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.pages.onboarding
 
 import me.rerere.rikkahub.phoneuse.PhonePermissionStatus
+import me.rerere.rikkahub.R
 
 /** Review, not a grant. Declining a step never prevents ordinary chat or later manual setup. */
 internal enum class DeviceSetupPermission {
@@ -42,4 +43,23 @@ internal fun shouldRequestDevicePermission(
     runtimeSupported: Boolean,
     granted: Boolean,
     attemptedThisReview: Boolean,
-): Boolean = runtimeSupported && !granted && !attemptedThisReview
+    rationale: Boolean = false,
+): Boolean = runtimeSupported && !granted && (!attemptedThisReview || rationale)
+
+internal enum class OptionalPermissionStatus(val label: Int) {
+    GRANTED(R.string.device_permission_enabled),
+    UNASKED(R.string.device_permission_unasked),
+    SKIPPED(R.string.device_permission_skipped),
+    DENIED(R.string.device_permission_denied),
+    SETTINGS(R.string.device_permission_needs_settings),
+}
+
+internal fun optionalPermissionStatus(granted: Boolean, attempted: Boolean, skipped: Boolean,
+    rationale: Boolean, runtimeSupported: Boolean = true): OptionalPermissionStatus = when {
+    granted -> OptionalPermissionStatus.GRANTED
+    !runtimeSupported -> OptionalPermissionStatus.SETTINGS
+    skipped && !attempted -> OptionalPermissionStatus.SKIPPED
+    !attempted -> OptionalPermissionStatus.UNASKED
+    rationale -> OptionalPermissionStatus.DENIED
+    else -> OptionalPermissionStatus.SETTINGS
+}

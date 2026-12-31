@@ -26,8 +26,8 @@ def matches(e,labels):
     # Compose can flatten the caption and description of a single clickable row.
     def hit(v,l):
         if l=="@history_count": return bool(re.fullmatch(r"View model history \([0-9]+\)",v))
-        if l in ("@permission_row","@prompt_row","@style_anchor"):
-            title={"@permission_row":"Accessibility permission","@prompt_row":"Prompt","@style_anchor":"Adaptive"}[l]
+        if l in ("@permission_row","@permissions_hub","@prompt_row","@style_anchor"):
+            title={"@permission_row":"Accessibility permission","@permissions_hub":"Permissions & Connections","@prompt_row":"Prompt","@style_anchor":"Adaptive"}[l]
             return v==title or v.startswith((title+"\n",title+", "))
         return v==l
     return any(hit(v,l) for v in (e.get("text",""),e.get("content-desc","")) for l in labels)
@@ -40,7 +40,7 @@ def find(root,p,labels):
         re.search(r"Ram Agro AI Phone Control[^\w]*(?:Off|On)\b",v) for v in vals))
     for l in labels:
         if l=="@settings_root":
-            rows=("Advanced Settings","Characters","Add-ons","Default Models","Providers","Plugins","Web Access","Permissions","Workspace","Data Management","Chat Storage","About")
+            rows=("Advanced Settings","Characters","Add-ons","Default Models","Providers","Plugins","Web Access","@permissions_hub","Workspace","Data Management","Chat Storage","About")
             if has("Settings","General Settings","Models & Services","Data Settings") and (sum(has(v) for v in rows)>=2 or (phone_card and has("Settings"))): return True
         elif l=="@phone_card":
             if phone_card: return True
@@ -58,7 +58,9 @@ def find(root,p,labels):
         elif l=="@style_menu":
             if all(has(t) for t in ("Concise","Detailed","Model default")): return True
         elif l=="@integration":
-            if has("Permissions") and not has("Settings") and (phone_card or has("Try It","Digital Assistant")): return True
+            if has("@permissions_hub") and not has("Settings") and (
+                has("Manage every app connection in one place. Permissions asked once are remembered so Ram Agro AI does not keep prompting you repeatedly. Ordinary chat works even if optional permissions are off.") or
+                has("Core connections") and has("Notifications","Camera","Approximate location","Photos & Storage")): return True
         elif l=="@app_notices":
             if has("App notifications") and has("Current active Ram Agro AI notifications only (up to 100). Dismissed notifications are not retained here. Other apps are never read.") and has("No active app notifications.","Notifications are turned off in Android. Results may still be available in your chats or scheduled tasks.") and has("Notification settings"): return True
         elif l=="@farmer_home":
@@ -94,19 +96,20 @@ def find(root,p,labels):
             # Clickable Compose rows may merge title and disabled hint in one text node.
             def row(title):
                 return any(local(e,p) and any(v==title or v.startswith((title+"\n",title+", ",title+". ",title+" ")) for v in (e.get("text",""),e.get("content-desc",""))) for e in root.iter("node"))
-            if has("AI Power") and row("Scheduled tasks") and not row("Live voice"): return True
+            if has("AI Power") and row("Search") and not any(row(t) for t in ("Live voice","Scheduled tasks","Share")): return True
         elif l=="@ai_power":
             if has("AI Power") and has("Choose speed or deeper reasoning. Available modes depend on your AI model and provider; Max may be slower.","This model does not expose adjustable reasoning power.","Choose a chat model first."): return True
-        elif l=="@lite_permissions":
-            if has("Continue with selected permissions") and has("Permissions","@permission_row","Notifications","Camera","Approximate location","Read device notifications"): return True
-        elif l=="@first_accessibility":
-            if has("Continue with selected permissions") and has("@permission_row"): return True
-        elif l=="@first_notifications":
-            if has("Continue with selected permissions") and has("Notifications"): return True
-        elif l=="@first_camera":
-            if has("Continue with selected permissions") and has("Camera"): return True
-        elif l=="@first_location":
-            if has("Continue with selected permissions") and has("Approximate location"): return True
+        elif l=="@onboarding_name":
+            if all(has(t) for t in ("What should we call you?","Your name (optional)","Skip")): return True
+        elif l in ("@wizard_notifications","@wizard_location","@wizard_camera","@wizard_storage","@wizard_battery","@wizard_map"):
+            number,title={
+                "@wizard_notifications":(3,"Background Notifications"), "@wizard_location":(4,"Instant Weather Location"),
+                "@wizard_camera":(5,"Camera for Crop Scan"), "@wizard_storage":(6,"Photos & Files Storage"),
+                "@wizard_battery":(7,"Background reliability"), "@wizard_map":(8,"Online public map")
+            }[l]
+            if all(has(t) for t in (f"Step {number} of 10",title,"Skip","Skip all")): return True
+        elif l=="@final_summary":
+            if all(has(t) for t in ("Step 10 of 10","Final permission summary","Continue")): return True
         elif l=="@lite_setup_key":
             if has("Connect NVIDIA NIM") and has("NVIDIA API key") and has("Set up later"): return True
         elif l=="@lite_models":
@@ -234,18 +237,24 @@ if cmd=="self-test":
     other=ET.SubElement(root_drawer,"node",{"package":"com.android.systemui","text":"01:01","bounds":"[0,0][100,20]"})
     assert signature(root_drawer,p)==signature(fixture("Search chats and messages","Weather","All AGRO AI Features"),p)
     assert not signature(fixture(),p)
-    menu=fixture("AI Power","Scheduled tasks\nSend a message in this normal chat first.")
+    menu=fixture("AI Power","Search")
     assert find(menu,p,["@chat_options"])
     assert not find(fixture("AI Power","Live voice"),p,["@chat_options"])
-    assert not find(fixture("AI Power","Scheduled tasks","Live voice"),p,["@chat_options"])
-    assert find(fixture("Permissions","Notifications","Continue with selected permissions"),p,["@lite_permissions"])
-    assert not find(fixture("Permissions","Notifications"),p,["@lite_permissions"])
-    assert find(fixture("Permissions","Accessibility permission","Continue with selected permissions"),p,["@first_accessibility"])
-    assert not find(fixture("Accessibility permission"),p,["@first_accessibility"])
-    assert find(fixture("Notifications","Continue with selected permissions"),p,["@first_notifications"])
-    assert find(fixture("Camera","Continue with selected permissions"),p,["@first_camera"])
-    assert find(fixture("Approximate location","Continue with selected permissions"),p,["@first_location"])
-    assert not find(fixture("Camera","Permissions"),p,["@first_camera"])
+    assert not find(fixture("AI Power","Search","Scheduled tasks"),p,["@chat_options"])
+    assert not find(fixture("AI Power","Search","Live voice"),p,["@chat_options"])
+    assert not find(fixture("AI Power","Search","Share"),p,["@chat_options"])
+    assert find(fixture("What should we call you?","Your name (optional)","Skip"),p,["@onboarding_name"])
+    assert not find(fixture("What should we call you?","Skip"),p,["@onboarding_name"])
+    for mark,step,title in (
+        ("@wizard_notifications",3,"Background Notifications"), ("@wizard_location",4,"Instant Weather Location"),
+        ("@wizard_camera",5,"Camera for Crop Scan"), ("@wizard_storage",6,"Photos & Files Storage"),
+        ("@wizard_battery",7,"Background reliability"), ("@wizard_map",8,"Online public map")
+    ):
+        assert find(fixture(f"Step {step} of 10",title,"Skip","Skip all"),p,[mark])
+        assert not find(fixture(f"Step {step-1} of 10",title,"Skip","Skip all"),p,[mark])
+        assert not find(fixture(f"Step {step} of 10",title,"Skip all"),p,[mark])
+    assert find(fixture("Step 10 of 10","Final permission summary","Continue"),p,["@final_summary"])
+    assert not find(fixture("Step 9 of 10","Final permission summary","Continue"),p,["@final_summary"])
     assert find(fixture("Connect NVIDIA NIM","NVIDIA API key","Set up later"),p,["@lite_setup_key"])
     assert find(fixture("Default Models","Automatic · NVIDIA","AI Power"),p,["@lite_models"])
     assert not find(fixture("Default Models","AI Power","Automatic image and video creation"),p,["@lite_models"])
@@ -267,7 +276,9 @@ if cmd=="self-test":
     assert find(fixture("Accessibility permission","Open accessibility settings","Cancel"),p,["@phone_disclosure"])
     assert find(fixture("Settings","Accessibility permission","Ram Agro AI Phone Control · Off"),p,["@settings_root"])
     assert not find(fixture("Settings","Accessibility permission","Ram Agro AI Phone Control · Off"),p,["@integration"])
-    assert find(fixture("Permissions","Accessibility permission","Ram Agro AI Phone Control · Off"),p,["@integration"])
+    assert find(fixture("Permissions & Connections","Core connections","Notifications"),p,["@integration"])
+    assert not find(fixture("Permissions & Connections","Core connections"),p,["@integration"])
+    assert find(fixture("Permissions & Connections\n0 of 3 core ready"),p,["@permissions_hub"])
     assert find(fixture("App notifications","Current active Ram Agro AI notifications only (up to 100). Dismissed notifications are not retained here. Other apps are never read.","No active app notifications.","Notification settings"),p,["@app_notices"])
     assert not find(fixture("App notifications"),p,["@app_notices"])
     assert find(fixture("Characters","AGRO AI"),p,["@characters"])
@@ -405,8 +416,10 @@ tap_here() {
   # Exhaustive allow-list of passive navigation. Never allow Connect, Generate,
   # Send, Test, grants, purchases, logins, entering API credentials or external links.
   case "$l" in
-    "English"|"Skip intro"|"Permissions"|"Continue with selected permissions"|"Set up later"|"Manage key and connection diagnostics"|"Messages"|"Settings"|"Providers"|"NVIDIA NIM"|"@history_count"|"More Options"|"AI Power"|"Cancel"|"App notifications"|\
-    "Advanced Settings"|"Characters"|"Add-ons"|"Default Models"|"Plugins"|"Web Access"|"Permissions"|\
+    "Skip") ui find "$LAST" "$app" @onboarding_name @wizard_notifications @wizard_location @wizard_camera @wizard_storage @wizard_battery @wizard_map || return 1 ;;
+    "Continue") ui find "$LAST" "$app" @final_summary || return 1 ;;
+    "English"|"Skip intro"|"@permissions_hub"|"Set up later"|"Manage key and connection diagnostics"|"Messages"|"Settings"|"Providers"|"NVIDIA NIM"|"@history_count"|"More Options"|"AI Power"|"Cancel"|"App notifications"|\
+    "Advanced Settings"|"Characters"|"Add-ons"|"Default Models"|"Plugins"|"Web Access"|\
     "Workspace"|"Chat Storage"|"About"|"Statistics"|"Imagine"|"Weather"|"Farm Tools"|"All AGRO AI Features"|"Choose a location"|"Weather options"|"Change location"|"Use my location"|"Enter a town instead"|"Next 12 hours"|"Next 24 hours"|"@permission_row"|"AGRO AI"|"@prompt_row"|"@style_anchor") ;;
     *) return 1;;
   esac
@@ -439,7 +452,7 @@ seek_tap() {
   return 1
 }
 capture_named_scroll_section() {
-  local name="$1" marker="$2" section="${3:-@lite_permissions}" dir p a b c d
+  local name="$1" marker="$2" section="$3" dir p a b c d
   expect "$section" || return 1
   if show "$name" "$marker"; then return 0; fi
   # Keep the permission buttons untouched. Scroll only the permission list
@@ -554,33 +567,22 @@ providers() {
   back_expect @settings_root || die providers-return "Settings did not return"
 }
 
-# The source cold-start screenshot may precede onboarding. Name it from the
-# observed page instead of reporting a home picture as an onboarding picture.
-expect @lite_language @lite_permissions || die cold-start "No foreground setup language or permission UI"
-if ui find "$LAST" "$app" @lite_language; then
-  show onboarding @lite_language || die onboarding "No stable unified language capture"
-  tap_here "English" || die onboarding-language "English choice not uniquely actionable"
-fi
-if expect "What should we call you?"; then
-  show onboarding-name "What should we call you?" || die onboarding-name "Optional display-name screen unavailable"
-  tap_here "Skip" || die onboarding-name "Could not skip the optional display name"
-fi
-if expect @lite_permissions; then
-  show first-launch-permissions @lite_permissions || die onboarding-permissions "First-launch review unavailable"
-  capture_named_scroll_section setup-accessibility @first_accessibility ||
-    die setup-accessibility "First-launch Accessibility option missing"
-  capture_named_scroll_section setup-notifications @first_notifications ||
-    die setup-notifications "First-launch notifications option missing"
-  capture_named_scroll_section setup-camera @first_camera ||
-    die setup-camera "First-launch camera option missing"
-  capture_named_scroll_section setup-location @first_location ||
-    die setup-location "First-launch approximate location option missing"
-  tap_here "Continue with selected permissions" && show first-launch-nvidia @lite_setup_key ||
-    die onboarding-nvidia "NVIDIA direct-save screen missing"
-  tap_here "Set up later" || die onboarding-later "Could not continue without API key"
-else
-  die onboarding-permissions "Fresh install must expose optional Android permission review before model setup"
-fi
+# Fresh disposable setup: capture all six permission screens, decline each
+# separately, skip key setup and acknowledge the truthful final summary.
+# No permission request, map toggle, battery exception or provider call is tapped.
+show onboarding @lite_language || die onboarding "No stable unified language capture"
+tap_from @lite_language "English" || die onboarding-language "English choice not uniquely actionable"
+show onboarding-name @onboarding_name || die onboarding-name "Optional display-name screen unavailable"
+tap_from @onboarding_name "Skip" || die onboarding-name "Could not skip the optional display name"
+for step in "setup-notifications:@wizard_notifications" "setup-location:@wizard_location" "setup-camera:@wizard_camera" "setup-storage:@wizard_storage" "setup-background-reliability:@wizard_battery" "setup-online-map:@wizard_map"; do
+  page_name="${step%%:*}"; page_marker="${step#*:}"
+  show "$page_name" "$page_marker" || die "$page_name" "Named optional permission screen not found"
+  tap_from "$page_marker" "Skip" || die "$page_name" "Could not skip this optional permission without a grant"
+done
+show first-launch-nvidia @lite_setup_key || die onboarding-nvidia "NVIDIA direct-save screen missing"
+tap_from @lite_setup_key "Set up later" || die onboarding-later "Could not continue without API key"
+show final-permission-summary @final_summary || die final-permission-summary "Final permission summary missing"
+tap_from @final_summary "Continue" || die final-permission-summary "Could not continue without granting optional permissions"
 show home-chat @farmer_home || die home-chat "Combined branded farming greeting and weather were not verified"
 capture_named_scroll_section home-scanner-tools @farmer_tools @home || die home-scanner-tools "Real scanner and farm tools must both appear after scrolling on this same Home"
 # Restore Home's actual top without opening or transmitting anything.
@@ -597,8 +599,8 @@ back_expect @home || die app-notifications-return "Could not return from app ale
 # New chats expose the overflow as well. Record the actual menu now so a later
 # optional settings page cannot consume the entire evidence budget.
 tap_from @home "More Options" && show chat-options @chat_options ||
-  die chat-options "Fresh chat must expose the menu, AI Power and schedule without voice"
-record schedule "NOT OPENED" "Visible entry; no chat sent or task queued"
+  die chat-options "Fresh chat must expose AI Power and Search without Scheduled tasks, Share or voice"
+record schedule PASS "Scheduled tasks removed from toolbar overflow as requested; no task queued"
 record live-voice PASS "Removed voice entry not present"
 tap_here "AI Power" && show ai-power @ai_power ||
   die ai-power "AI Power must open its explanatory sheet on the fresh installation"
@@ -616,7 +618,9 @@ capture_named_scroll_section automatic-media @lite_media "Default Models" ||
   die automatic-media "Separate consent-off media card missing after scrolling the same Default Models page"
 back_expect @settings_root || die automatic-models-return "Could not return to Settings"
 providers
-settings_page android-integration "Permissions" @integration
+seek_tap @settings_root "@permissions_hub" && show android-integration @integration || die android-integration "Permissions & Connections settings hub not verified"
+capture_named_scroll_section setup-accessibility @phone_card "Permissions & Connections" || die setup-accessibility "Accessibility review card missing in Settings"
+back_expect @settings_root || die android-integration-return "Could not return to Settings"
 settings_page chat-storage "Chat Storage" "App storage" "Memory embeddings"
 settings_page about "About" "Source Code" "Architecture" "Device"
 back_expect @home @drawer || die settings-return "Cannot safely return to the original chat or drawer"

@@ -289,17 +289,23 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
     fun requestGps() {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || gpsBusy || permissionPage != null) return
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        when (farmPermissionAction(granted, embeddedLaunch)) {
+        when (farmPermissionAction(granted, embeddedLaunch,
+            attemptedThisVisit = farmPermissionAttempted(context, "location"),
+            canRequestAgain = farmPermissionRationale(context, Manifest.permission.ACCESS_COARSE_LOCATION))) {
             FarmPermissionAction.USE_GRANTED -> fetchGpsLocation(locationPage)
             FarmPermissionAction.OPEN_SETTINGS -> {
-                // The host reviewed permission access during main setup. Do not re-prompt from a tool.
+                // A previously denied/blocked request needs Android Settings unless rationale permits retry.
                 gpsFailure = FarmLocationPolicy.Failure.PERMISSION
                 if (!FarmHostSetup.openAppPermissionSettings(context))
                     vm.showToast(if (en) "Open Ram Agro AI permissions in Android Settings." else "Android सेटिंग में Ram Agro AI की अनुमतियाँ खोलें।")
             }
             FarmPermissionAction.REQUEST_RUNTIME -> {
                 permissionPage = locationPage
-                gpsPermLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                markFarmPermissionAttempted(context, "location")
+                runCatching { gpsPermLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }.onFailure {
+                    permissionPage = null
+                    gpsFailure = FarmLocationPolicy.Failure.PERMISSION
+                }
             }
         }
     }
@@ -533,13 +539,28 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
                             },
                             onShowToast = { vm.showToast(it) },
                             permissionsInHostSettings = embeddedLaunch,
-                            onVisionDraft = if (hostAskAvailable) ({ staged, prompt ->
+                            onVisionDraft = if (hostAskAvailable) ({ staged, prompt, selection ->
                                 if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) false else runCatching {
                                     context.startActivity(farmAskHostIntent(context).apply {
                                         action = FarmVisionContract.ACTION
                                         putExtra(FarmAskDraftContract.EXTRA_TEXT, prompt)
                                         putExtra(FarmVisionContract.EXTRA_PHOTO, android.net.Uri.fromFile(staged).toString())
                                         putExtra(FarmVisionContract.EXTRA_CONFIRMED_SEND, FarmVisionContract.isShortRequest(prompt))
+                                        putExtra(FarmVisionContract.EXTRA_SELECTED_CROP, selection.crop)
+                                        putExtra(FarmVisionContract.EXTRA_SELECTED_PART, selection.part)
+                                        putExtra(FarmVisionContract.EXTRA_SELECTED_MODE, selection.mode)
+                                    })
+                                    onExit()
+                                    true
+                                }.getOrDefault(false)
+                            }) else null,
+                            onResumeVisionDraft = if (hostAskAvailable) ({ pending ->
+                                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) false else runCatching {
+                                    context.startActivity(farmAskHostIntent(context).apply {
+                                        action = FarmVisionContract.ACTION
+                                        putExtra(FarmAskDraftContract.EXTRA_TEXT, pending.request)
+                                        putExtra(FarmVisionContract.EXTRA_PHOTO, android.net.Uri.fromFile(pending.file).toString())
+                                        putExtra(FarmVisionContract.EXTRA_RESUME_PENDING, true)
                                     })
                                     onExit()
                                     true

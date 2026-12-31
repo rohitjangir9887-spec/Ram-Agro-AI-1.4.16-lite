@@ -13,6 +13,21 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import com.ramagro.ai.FarmPendingVisionDraft
+import com.ramagro.ai.FarmPendingVisionStore
+import com.ramagro.ai.FarmVisionSelection
+import com.ramagro.ai.FarmEntry
+import com.ramagro.ai.FarmHostSetup
+import com.ramagro.ai.FarmToolsActivity
+import me.rerere.ai.provider.ProviderSetting
+import me.rerere.ai.provider.isNvidiaNim
+import me.rerere.rikkahub.ui.pages.onboarding.withOnboardingNvidiaKey
+import me.rerere.rikkahub.ui.pages.setting.activateNvidiaAuto
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -76,7 +91,7 @@ class FarmAskHostActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val text = intent.getStringExtra(FarmAskDraftContract.EXTRA_TEXT)
-        if (savedInstanceState != null || !FarmAskDraftContract.validDraft(text)) {
+        if ((savedInstanceState != null && intent.action != FarmVisionContract.ACTION) || !FarmAskDraftContract.validDraft(text)) {
             finish()
             return
         }
@@ -136,12 +151,31 @@ class FarmAskHostActivity : ComponentActivity() {
                     finish()
                     return
                 }
+                val pendingStore = FarmPendingVisionStore(this)
+                if (savedInstanceState != null || intent.getBooleanExtra(FarmVisionContract.EXTRA_RESUME_PENDING, false)) {
+                    // A restored or explicitly resumed activity can only review a saved draft.
+                    // Never execute a previous confirmation again.
+                    val draft = pendingStore.load()?.takeIf { it.file == staged && it.request == text }
+                    if (draft != null) showPendingPhoto(draft, pendingStore) else finish()
+                    return
+                }
                 lifecycleScope.launch {
+                    var retained = false
                     try {
                         val direct = intent.getBooleanExtra(FarmVisionContract.EXTRA_CONFIRMED_SEND, false) &&
                             FarmVisionContract.isShortRequest(text!!)
                         if (direct && resolveConfirmedFarmPhotoAssistant(settingsStore.settingsFlow.first { !it.init }) == null) {
-                            showMissingNvidia()
+                            val selection = FarmVisionSelection(
+                                intent.getStringExtra(FarmVisionContract.EXTRA_SELECTED_CROP),
+                                intent.getStringExtra(FarmVisionContract.EXTRA_SELECTED_PART),
+                                intent.getStringExtra(FarmVisionContract.EXTRA_SELECTED_MODE),
+                            )
+                            val draft = pendingStore.save(staged, text!!, selection)
+                            if (draft == null) showFailure()
+                            else {
+                                retained = true
+                                showPendingPhoto(draft, pendingStore)
+                            }
                             return@launch
                         }
                         val imported = ChatAttachmentManager.importChatFile(Uri.fromFile(staged), "crop-photo.jpg", "image/jpeg")
@@ -162,14 +196,150 @@ class FarmAskHostActivity : ComponentActivity() {
                     } catch (_: Exception) {
                         showFailure()
                     } finally {
-                        staged.delete()
-                        finish()
+                        if (!retained) {
+                            staged.delete()
+                            finish()
+                        }
                     }
                 }
             }
             else -> finish()
         }
     }
+    /** Review is local only. Saving a key or selecting Automatic never sends the image. */
+    private fun showPendingPhoto(draft: FarmPendingVisionDraft, store: FarmPendingVisionStore) {
+        val english = draft.request.startsWith("Analyze") || draft.request.startsWith("Read")
+        fun t(hi: String, en: String) = if (english) en else hi
+        fun retake() {
+            store.discard(draft)
+            startActivity(Intent(this, FarmToolsActivity::class.java)
+                .putExtra(FarmEntry.EXTRA, FarmEntry.CropObservation.name)
+                .putExtra(FarmHostSetup.EMBEDDED_EXTRA, true))
+            finish()
+        }
+        setContent {
+            val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
+            val assistant = resolveConfirmedFarmPhotoAssistant(settings)
+            val keyProvider = settings.providers.filterIsInstance<ProviderSetting.OpenAI>()
+                .firstOrNull { it.isNvidiaNim() && it.subscriptionAccount == null && it.hasSetupKey() }
+            val scope = rememberCoroutineScope()
+            var key by remember { mutableStateOf("") } // Never saved in a Bundle or draft metadata.
+            var busy by remember { mutableStateOf(false) }
+            var failure by remember { mutableStateOf(false) }
+            var readyImage by remember { mutableStateOf(false) }
+            var imageError by remember { mutableStateOf(false) }
+            var expired by remember { mutableStateOf(false) }
+            LaunchedEffect(draft) {
+                val remaining = (FarmPendingVisionStore.MAX_AGE_MS - (System.currentTimeMillis() - draft.createdAt)).coerceAtLeast(0L)
+                kotlinx.coroutines.delay(remaining)
+                expired = store.load() != draft
+            }
+            me.rerere.rikkahub.ui.theme.RikkahubTheme {
+                AlertDialog(
+                    onDismissRequest = { if (!busy) finish() }, // Keep locally for later; no send.
+                    title = { Text(t("फ़ोटो भेजने से पहले समीक्षा", "Review before sending photo")) },
+                    text = {
+                        Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val request = remember(draft.file) { ImageRequest.Builder(this@FarmAskHostActivity)
+                                .data(draft.file).memoryCachePolicy(CachePolicy.DISABLED).diskCachePolicy(CachePolicy.DISABLED)
+                                .networkCachePolicy(CachePolicy.DISABLED).build() }
+                            if (!expired && !imageError) AsyncImage(model = request,
+                                contentDescription = t("सहेजी गई स्थानीय फ़ोटो", "Saved local photo"),
+                                modifier = Modifier.fillMaxWidth().height(170.dp).testTag("pending_farm_photo_preview"),
+                                contentScale = ContentScale.Fit,
+                                onSuccess = { readyImage = true }, onError = { imageError = true; readyImage = false })
+                            Text(draft.request)
+                            Text(t("केवल पुष्टि के बाद फ़ोटो NVIDIA को भेजी जाएगी। सार्वजनिक संदर्भ के लिए केवल पौधे का सार्वजनिक नाम खोजा जा सकता है।",
+                                "Only after confirmation is the photo sent to NVIDIA. A public plant name may be used for an optional public reference."),
+                                style = MaterialTheme.typography.bodySmall)
+                            listOfNotNull(draft.selection.crop, draft.selection.part, draft.selection.mode).takeIf { it.isNotEmpty() }?.let {
+                                Text(t("स्थानीय चयन: ", "Local selection: ") + it.joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(t("यह स्थानीय ड्राफ्ट 24 घंटे बाद समाप्त हो जाता है। API key सहेजने से फ़ोटो नहीं भेजी जाती। भेजने के लिए अलग बटन दबाएँ।",
+                                "This local draft expires after 24 hours. Saving the API key does not send it. Tap Send separately."),
+                                style = MaterialTheme.typography.bodySmall)
+                            if (expired || imageError) Text(t("फ़ोटो उपलब्ध नहीं है। नई फ़ोटो लें।", "Photo unavailable. Take another photo."),
+                                color = MaterialTheme.colorScheme.error)
+                            if (!expired && !imageError && assistant == null) {
+                                if (keyProvider == null) {
+                                    OutlinedTextField(value = key, onValueChange = { if (it.length <= 4096) key = it },
+                                        label = { Text("NVIDIA API key") }, singleLine = true, enabled = !busy,
+                                        visualTransformation = PasswordVisualTransformation(),
+                                        modifier = Modifier.fillMaxWidth().testTag("pending_farm_nvidia_key"))
+                                    Button(enabled = key.isNotBlank() && !busy && !settings.init, onClick = {
+                                        val input = key.trim().replaceFirst(Regex("^(?:Authorization:[ \t]*)?Bearer[ \t]+", RegexOption.IGNORE_CASE), "")
+                                        if (input.equals("Bearer", true) || !Regex("[A-Za-z0-9._~+/=-]+").matches(input)) {
+                                            failure = true
+                                        } else {
+                                            busy = true; failure = false
+                                            scope.launch {
+                                                try {
+                                                    settingsStore.update { current ->
+                                                        require(current.providers.filterIsInstance<ProviderSetting.OpenAI>().none { it.isNvidiaNim() && it.subscriptionAccount == null && it.hasSetupKey() })
+                                                        current.withOnboardingNvidiaKey(input)
+                                                    }
+                                                    key = ""
+                                                } catch (cancel: CancellationException) { throw cancel }
+                                                catch (_: Exception) { failure = true }
+                                                finally { busy = false }
+                                            }
+                                        }
+                                    }, modifier = Modifier.testTag("pending_farm_save_key")) { Text(t("Key सहेजें", "Save key")) }
+                                } else {
+                                    Button(enabled = !busy && !settings.init, onClick = {
+                                        busy = true; failure = false
+                                        scope.launch {
+                                            try {
+                                                settingsStore.update { current ->
+                                                    current.activateNvidiaAuto(keyProvider.id, current.getCurrentAssistant().id)
+                                                }
+                                            } catch (cancel: CancellationException) { throw cancel }
+                                            catch (_: Exception) { failure = true }
+                                            finally { busy = false }
+                                        }
+                                    }) { Text(t("NVIDIA Automatic चुनें", "Use NVIDIA Automatic")) }
+                                }
+                            }
+                            if (failure) Text(t("सेटअप या भेजना शुरू नहीं हुआ। फिर कोशिश करें।", "Setup or sending could not start. Try again."),
+                                color = MaterialTheme.colorScheme.error)
+                            TextButton(enabled = !busy, onClick = ::retake,
+                                modifier = Modifier.testTag("pending_farm_retake")) { Text(t("नई फ़ोटो लें", "Retake")) }
+                            TextButton(enabled = !busy, onClick = { finish() }) { Text(t("बाद के लिए रखें", "Keep for later")) }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(enabled = !busy && readyImage && !expired && !imageError && assistant != null,
+                            modifier = Modifier.testTag("pending_farm_send"), onClick = {
+                                busy = true; failure = false
+                                lifecycleScope.launch {
+                                    val target = resolveConfirmedFarmPhotoAssistant(settingsStore.settingsFlow.first { !it.init })
+                                    if (target == null) { busy = false; failure = true; return@launch }
+                                    val claimed = store.claim(draft)
+                                    if (claimed == null) { busy = false; expired = true; return@launch }
+                                    try {
+                                        val imported = ChatAttachmentManager.importChatFile(Uri.fromFile(claimed.file), "crop-photo.jpg", "image/jpeg")
+                                            ?: error("Could not attach the reviewed photo")
+                                        me.rerere.rikkahub.data.ai.FarmVisionOrigin.remember(this@FarmAskHostActivity, imported.uri)
+                                        if (FarmVisionContract.wantsPublicReference(claimed.request))
+                                            me.rerere.rikkahub.data.ai.FarmVisionOrigin.rememberPublicReference(this@FarmAskHostActivity, imported.uri)
+                                        openConfirmedPhotoChat(claimed.request, imported.uri, target)
+                                    } catch (cancel: CancellationException) { throw cancel }
+                                    catch (_: Exception) { showFailure() }
+                                    finally { claimed.file.delete(); finish() }
+                                }
+                            }) { Text(t("फ़ोटो भेजें", "Send photo")) }
+                    },
+                    dismissButton = {
+                        TextButton(enabled = !busy, modifier = Modifier.testTag("pending_farm_cancel"),
+                            onClick = { store.discard(draft); finish() }) { Text(t("रद्द करें", "Cancel")) }
+                    },
+                )
+            }
+        }
+    }
+
     private fun showInlineQuestion(question: String) {
         val english = intent.getBooleanExtra(FarmAskDraftContract.EXTRA_INLINE_ENGLISH, true)
         val dark = intent.getBooleanExtra(FarmAskDraftContract.EXTRA_INLINE_DARK, true)
@@ -255,9 +425,9 @@ class FarmAskHostActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun openConfirmedPhotoChat(text: String, photo: Uri) {
+    private suspend fun openConfirmedPhotoChat(text: String, photo: Uri, selectedAssistant: Assistant? = null) {
         val settings = settingsStore.settingsFlow.first { !it.init }
-        val assistant = resolveConfirmedFarmPhotoAssistant(settings)
+        val assistant = selectedAssistant ?: resolveConfirmedFarmPhotoAssistant(settings)
         if (assistant == null) {
             showMissingNvidia()
             return

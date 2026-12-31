@@ -401,13 +401,18 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
                     !result.live -> if (lang == "en") "Showing recent cached forecast" else "हाल का सहेजा पूर्वानुमान"
                     else -> if (lang == "en") "Open-Meteo forecast updated" else "Open-Meteo पूर्वानुमान अपडेट हुआ"
                 })
-                if (prefs.value.weatherAlert && result.status == WeatherLoadStatus.READY && result.live && !result.isStale) {
-                    val today = GeoMath.todayIstDate()
-                    result.warnings.filter { it.severity == "high" }.forEach { w ->
-                        val key = "wx_${city}_${w.id}_$today"
-                        if (repo.insertDedupedNotification("weather", w.title, w.detail, key)) {
+                val warnings = com.ramagro.ai.FarmWeatherNoticePolicy.eligibleWarnings(result, prefs.value.weatherAlert, System.currentTimeMillis())
+                val today = GeoMath.todayIstDate()
+                for (w in warnings) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if (!prefs.value.weatherAlert || city != _selectedTownIndex.value || !canAutoLoadForecast(city)) break
+                    val key = "wx_${city}_${w.id}_$today"
+                    // Save an honest local inbox entry even when Android notifications are disabled.
+                    // The database deduplication transaction prevents duplicate concurrent refreshes.
+                    if (repo.insertDedupedNotification("weather", w.title, w.detail, key)) {
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        if (prefs.value.weatherAlert && city == _selectedTownIndex.value && canAutoLoadForecast(city))
                             AlertNotifier.showLocalAlert(getApplication(), key.hashCode(), w.title, w.detail)
-                        }
                     }
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
@@ -474,8 +479,9 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
 
     suspend fun analyzeAndSaveScan(mode: String, crop: String, part: String, imagePath: String): ScanReport {
         val cleanCrop = if (crop == "अन्य / पक्का नहीं") "" else crop
-        val report = repo.analyzePlantOffline(mode, cleanCrop, part, imagePath, _locationName.value)
-        repo.saveReport(report)
+        val report = com.ramagro.ai.withOwnedReportPhoto(getApplication(), imagePath, repo::isReportPhotoReferenced) { retained ->
+            repo.analyzePlantOffline(mode, cleanCrop, part, retained, _locationName.value).also { repo.saveReport(it) }
+        }
         openReport(report)
         return report
     }

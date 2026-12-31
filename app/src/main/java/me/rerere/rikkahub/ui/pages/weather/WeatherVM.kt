@@ -31,7 +31,14 @@ internal class WeatherVM(private val repository: WeatherRepository) : ViewModel(
     private var lookup: Job? = null
     private var fetch: Job? = null
 
-    init { repository.selectedPlace()?.let { load(it, false) } }
+    init { repository.selectedPlace()?.let { forecast.value = ForecastUi(place = it) } }
+
+    /** Called by the visible page on pause/exit: no socket or search continues in background. */
+    fun stopVisibleWork() {
+        fetch?.cancel(); fetch = null
+        resetSearch()
+        forecast.update { it.copy(loading = false) }
+    }
     fun resetSearch() { lookup?.cancel(); placeSearch.value = PlaceSearchUi() }
     fun search(query: String, language: String) {
         resetSearch()
@@ -71,9 +78,13 @@ internal class WeatherVM(private val repository: WeatherRepository) : ViewModel(
                 val cached = withContext(Dispatchers.IO) { repository.cachedHomeSnapshot() }
                 if (cached?.place == place) forecast.value = ForecastUi(place, cached, loading = true)
                 val actual = withContext(Dispatchers.IO) { repository.load(place, forceRefresh = force) }
-                forecast.value = ForecastUi(place, actual)
+                if (repository.selectedPlace() == place) forecast.value = ForecastUi(place, actual)
+                else forecast.value = ForecastUi(place = repository.selectedPlace())
             } catch (e: CancellationException) { throw e }
-            catch (e: WeatherFailure) { forecast.update { it.copy(snapshot = null, loading = false, issue = e.issue) } }
+            catch (e: WeatherFailure) {
+                if (repository.selectedPlace() == place)
+                    forecast.update { it.copy(snapshot = repository.cachedHomeSnapshot()?.takeIf { snap -> snap.place == place }, loading = false, issue = e.issue) }
+            }
         }
     }
 }

@@ -11,6 +11,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ramagro.ai.FarmForegroundLocation
 import com.ramagro.ai.FarmForecastCatalog
 import com.ramagro.ai.FarmPublicMapConsent
+import com.ramagro.ai.FarmHostSetup
+import com.ramagro.ai.FarmPermissionAction
+import com.ramagro.ai.preciseFieldPermissionAction
+import com.ramagro.ai.PRECISE_FIELD_LOCATION_LEDGER_KEY
+import com.ramagro.ai.farmPermissionAttempted
+import com.ramagro.ai.farmPermissionRationale
+import com.ramagro.ai.markFarmPermissionAttempted
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.coroutineScope
@@ -196,18 +203,44 @@ internal fun FieldMapSection(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var pendingFix by remember { mutableStateOf<String?>(null) }
     var singleFix by remember { mutableStateOf(false) }
+    fun startLocalMeasurement(action: String) {
+        if (action == "walk") walkRecordMode = true else if (action == "corner") singleFix = true
+    }
     val precisionPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grant ->
-        if (grant[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
-            if (pendingFix == "walk") walkRecordMode = true else if (pendingFix == "corner") singleFix = true
-        } else vm.showToast(if (en) "Precise GPS not granted. Import your own GeoJSON or use a manual area calculator." else "सटीक GPS अनुमति नहीं मिली। अपना GeoJSON आयात करें या मैनुअल गणना लें।")
+        val action = pendingFix
         pendingFix = null
+        // A permission result authorizes nothing after leaving the private measurement screen.
+        if (action != null && measureMode && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            if (grant[Manifest.permission.ACCESS_FINE_LOCATION] == true &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                startLocalMeasurement(action) // Actual fixes remain RESUMED-only below.
+            } else vm.showToast(if (en) "Precise GPS not granted. Import your own GeoJSON or use a manual area calculator." else "सटीक GPS अनुमति नहीं मिली। अपना GeoJSON आयात करें या मैनुअल गणना लें।")
+        }
     }
     fun requestLocalMeasurement(action: String) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-            if (action == "walk") walkRecordMode = true else singleFix = true
-        } else {
-            pendingFix = action
-            precisionPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+        if (action !in setOf("walk", "corner") || !measureMode || pendingFix != null ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        val preciseGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        when (preciseFieldPermissionAction(preciseGranted,
+            farmPermissionAttempted(context, PRECISE_FIELD_LOCATION_LEDGER_KEY),
+            farmPermissionRationale(context, Manifest.permission.ACCESS_FINE_LOCATION))) {
+            FarmPermissionAction.USE_GRANTED -> startLocalMeasurement(action)
+            FarmPermissionAction.REQUEST_RUNTIME -> {
+                pendingFix = action
+                markFarmPermissionAttempted(context, PRECISE_FIELD_LOCATION_LEDGER_KEY)
+                runCatching {
+                    precisionPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+                }.onFailure {
+                    pendingFix = null
+                    vm.showToast(if (en) "Review precise location permission in Android Settings." else "Android सेटिंग में सटीक स्थान की अनुमति देखें।")
+                }
+            }
+            FarmPermissionAction.OPEN_SETTINGS -> {
+                // Do not start recording from Settings return; farmer taps the GPS control again.
+                if (FarmHostSetup.openAppPermissionSettings(context)) {
+                    vm.showToast(if (en) "Enable precise location, then tap GPS again." else "सटीक स्थान की अनुमति दें, फिर GPS पर टैप करें।")
+                } else vm.showToast(if (en) "Open Ram Agro AI permissions in Android Settings." else "Android सेटिंग में Ram Agro AI की अनुमतियाँ खोलें।")
+            }
         }
     }
     fun setMeasurementMode(enabled: Boolean) {
@@ -582,8 +615,11 @@ internal fun FieldMapSection(
                             icon = Icons.Default.Calculate,
                             variant = ButtonVariant.SOFT,
                             compact = true,
-                            enabled = areaResult.bigha > 0,
-                            onClick = { onUseAreaInCalc(areaResult.sqm / 4046.8564) },
+                            enabled = canUseMeasuredAreaForCalculator(validation, areaResult),
+                            onClick = {
+                                if (canUseMeasuredAreaForCalculator(validation, areaResult))
+                                    onUseAreaInCalc(areaResult.sqm / 4046.8564)
+                            },
                             modifier = Modifier.weight(1f)
                         )
                     }

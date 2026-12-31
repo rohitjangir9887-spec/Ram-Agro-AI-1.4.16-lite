@@ -12,6 +12,7 @@ internal object WeatherAndroid {
     private const val INITIAL_ATTEMPT_LIMIT = "initial_weather_attempt_limit_v2"
     private const val INITIAL_ATTEMPT_COUNT = "initial_weather_attempt_count_v2"
     private const val INITIAL_LAST_ATTEMPT = "initial_weather_last_attempt_v2"
+    private const val ACTIVE_CLAIM = "initial_weather_active_claim_v3"
     internal val lock = Any()
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(WEATHER_PREFS, Context.MODE_PRIVATE)
 
@@ -21,41 +22,58 @@ internal object WeatherAndroid {
         if (store.getString("selected", null) == null) {
             store.edit().putLong(INITIAL_CONSENT, now)
                 .putInt(INITIAL_ATTEMPT_LIMIT, 3).remove(INITIAL_ATTEMPT_COUNT)
-                .remove(INITIAL_LAST_ATTEMPT).commit()
+                .remove(INITIAL_LAST_ATTEMPT).remove(ACTIVE_CLAIM).commit()
         }
         Unit
     }
 
-    /** Durable bounded retry under the one area-selection opt-in, never background tracking.
-     * Legacy one-shot consent without a v2 marker cannot silently expand to multiple reads. */
-    fun claimInitialLocation(context: Context, hasPermission: Boolean, now: Long = System.currentTimeMillis()): Boolean = synchronized(lock) {
+    private fun clearInitial(editor: SharedPreferences.Editor): SharedPreferences.Editor = editor
+        .remove(INITIAL_CONSENT).remove(INITIAL_ATTEMPT_LIMIT).remove(INITIAL_ATTEMPT_COUNT)
+        .remove(INITIAL_LAST_ATTEMPT).remove(ACTIVE_CLAIM)
+
+    /** Explicit Skip/Cancel revokes only pending initial-weather location consent. */
+    fun cancelInitialLocation(context: Context): Unit = synchronized(lock) {
+        clearInitial(prefs(context).edit()).commit()
+        Unit
+    }
+
+    /** Reserve a bounded attempt and return an opaque one-use claim. A revoked, replaced or
+     * late callback cannot recreate a forgotten selection. Legacy consent still permits one attempt. */
+    fun claimInitialLocation(context: Context, hasPermission: Boolean, now: Long = System.currentTimeMillis()): String? = synchronized(lock) {
         val store = prefs(context)
         val timestamp = store.getLong(INITIAL_CONSENT, -1L)
-        if (timestamp < 0L) return@synchronized false
-        fun clearPending() = store.edit().remove(INITIAL_CONSENT).remove(INITIAL_ATTEMPT_LIMIT)
-            .remove(INITIAL_ATTEMPT_COUNT).remove(INITIAL_LAST_ATTEMPT).commit()
+        if (timestamp < 0L) return@synchronized null
         if (!isInitialWeatherLocationAllowed(timestamp, now, hasPermission, store.getString("selected", null) != null)) {
-            clearPending()
-            return@synchronized false
+            clearInitial(store.edit()).commit()
+            return@synchronized null
         }
         val limit = store.getInt(INITIAL_ATTEMPT_LIMIT, 1).coerceIn(1, 3)
         val count = store.getInt(INITIAL_ATTEMPT_COUNT, 0)
         val last = store.getLong(INITIAL_LAST_ATTEMPT, -1L)
         if (count >= limit || last > now) {
-            clearPending()
-            return@synchronized false
+            clearInitial(store.edit()).commit()
+            return@synchronized null
         }
-        if (last >= 0 && now - last < 60_000L) return@synchronized false
-        // Reserve before acquisition so cancellation/process death cannot replay the same attempt.
-        if (count + 1 >= limit) clearPending()
-        else store.edit().putInt(INITIAL_ATTEMPT_COUNT, count + 1).putLong(INITIAL_LAST_ATTEMPT, now).commit()
+        if (last >= 0 && now - last < 60_000L) return@synchronized null
+        val token = java.util.UUID.randomUUID().toString()
+        val editor = store.edit()
+        if (count + 1 >= limit) clearInitial(editor)
+        else editor.putInt(INITIAL_ATTEMPT_COUNT, count + 1).putLong(INITIAL_LAST_ATTEMPT, now)
+        if (editor.putString(ACTIVE_CLAIM, token).commit()) token else null
     }
 
-    /** Do not overwrite a manual place chosen while the foreground fix was in flight. */
-    fun chooseInitialLocation(context: Context, place: WeatherPlace): Boolean = synchronized(lock) {
+    /** Release only the caller's claim. A newer foreground attempt is never cancelled by it. */
+    fun releaseInitialLocation(context: Context, claim: String): Unit = synchronized(lock) {
         val store = prefs(context)
-        if (store.getString("selected", null) != null) return@synchronized false
-        // Commit the rounded area before reporting success; choosing manually/forgetting clears pending consent.
+        if (store.getString(ACTIVE_CLAIM, null) == claim) store.edit().remove(ACTIVE_CLAIM).commit()
+        Unit
+    }
+
+    /** Do not overwrite a manual selection or accept an old callback after forget/skip. */
+    fun chooseInitialLocation(context: Context, place: WeatherPlace, claim: String): Boolean = synchronized(lock) {
+        val store = prefs(context)
+        if (store.getString(ACTIVE_CLAIM, null) != claim || store.getString("selected", null) != null ||
+            !place.isApproximateWeatherArea()) return@synchronized false
         store.edit().clear().putString("selected", WeatherJson.encodePlace(place)).commit()
     }
 

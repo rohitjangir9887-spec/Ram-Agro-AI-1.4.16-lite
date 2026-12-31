@@ -131,12 +131,12 @@ fun nvidiaHealthFor(error: Throwable): NvidiaHealth {
     val message = error.message.orEmpty()
     val code = (error as? me.rerere.ai.util.KeyRequestException)?.statusCode
         ?: Regex("HTTP (\\d{3})").find(message)?.groupValues?.get(1)?.toIntOrNull()
-    if (error is NvidiaStreamTimeout) return NvidiaHealth.TIMEOUT
+    if (error is NvidiaStreamTimeout || error is java.net.SocketTimeoutException) return NvidiaHealth.TIMEOUT
     return when (code) {
         401, 403 -> NvidiaHealth.AUTH_ERROR
         429, 402 -> NvidiaHealth.RATE_LIMITED
         404, 410 -> NvidiaHealth.UNAVAILABLE
-        408 -> NvidiaHealth.TIMEOUT
+        408, 504 -> NvidiaHealth.TIMEOUT
         else -> NvidiaHealth.INCONCLUSIVE
     }
 }

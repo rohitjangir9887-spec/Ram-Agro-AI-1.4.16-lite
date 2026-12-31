@@ -1,6 +1,7 @@
 package com.ramagro.ai
 
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ramagro.ai.data.local.*
 import kotlinx.coroutines.Dispatchers
@@ -71,5 +72,20 @@ class FarmSaveDurabilityTest {
             context.deleteDatabase(name)
         }
         Unit
+    }
+
+    @Test fun reportReferencesRemainUntilLastMatchingRecordIsDeleted() = runBlocking(Dispatchers.IO) {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "report-ref-test-${UUID.randomUUID()}.db"
+        val db = Room.databaseBuilder(ctx, RamAgroDatabase::class.java, name).build()
+        val path = "file:///private/qa-report.jpg"
+        fun row(id: String) = ReportEntity(id=id, crop="wheat", category="disease", diseaseName="", subtitle="", severity="", imagePath=path, chemicalJson="[]", organicJson="[]", tipsJson="[]", createdAt="2026-12-31")
+        try {
+            val dao = db.reportDao(); dao.insertReport(row("a")); dao.insertReport(row("b"))
+            assertEquals(2, dao.countPhotoRefs(path)); assertEquals(path, dao.findReport("a")?.imagePath)
+            db.withTransaction { dao.deleteReport("a"); assertEquals(1, dao.countPhotoRefs(path)) }
+            assertNull(dao.findReport("a")); assertNotNull(dao.findReport("b"))
+            db.withTransaction { dao.deleteReport("b"); assertEquals(0, dao.countPhotoRefs(path)) }
+        } finally { db.close(); ctx.deleteDatabase(name) }; Unit
     }
 }

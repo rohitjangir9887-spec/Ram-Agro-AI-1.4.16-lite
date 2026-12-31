@@ -52,8 +52,14 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import com.ramagro.ai.data.seed.AgriData
 import com.ramagro.ai.FarmHostSetup
+import com.ramagro.ai.FarmPendingVisionDraft
+import com.ramagro.ai.FarmPendingVisionStore
+import com.ramagro.ai.FarmVisionSelection
 import com.ramagro.ai.FarmPermissionAction
 import com.ramagro.ai.farmPermissionAction
+import com.ramagro.ai.markFarmPermissionAttempted
+import com.ramagro.ai.farmPermissionRationale
+import com.ramagro.ai.farmPermissionAttempted
 import com.ramagro.ai.ui.components.*
 import com.ramagro.ai.ui.theme.AgroTheme
 import java.io.File
@@ -75,7 +81,8 @@ fun ScannerScreen(
     onAnalyze: suspend (mode: String, crop: String, part: String, imagePath: String) -> Unit,
     onShowToast: (String) -> Unit,
     onOpenReports: (() -> Unit)? = null,
-    onVisionDraft: ((File, String) -> Boolean)? = null,
+    onVisionDraft: ((File, String, FarmVisionSelection) -> Boolean)? = null,
+    onResumeVisionDraft: ((FarmPendingVisionDraft) -> Boolean)? = null,
     permissionsInHostSettings: Boolean = false,
 ) {
     val c = AgroTheme.colors
@@ -94,6 +101,11 @@ fun ScannerScreen(
     var mode by rememberSaveable(initialMode) { mutableStateOf(guideMode(initialMode)) }
     var crop by rememberSaveable { mutableStateOf(AgriData.SCAN_CROPS.first()) }
     var part by rememberSaveable { mutableStateOf("leaf") }
+    var cropSelected by rememberSaveable { mutableStateOf(false) }
+    var partSelected by rememberSaveable { mutableStateOf(false) }
+    var modeSelected by rememberSaveable { mutableStateOf(false) }
+    val pendingStore = remember(ctx) { FarmPendingVisionStore(ctx) }
+    var pendingDraft by remember(ctx) { mutableStateOf(pendingStore.load()) }
     // Older routes could pass "sample"; never show it as this farmer's own photograph.
     var photo by rememberSaveable(initialImagePath) { mutableStateOf(initialImagePath.takeUnless { it == "sample" }.orEmpty()) }
     var review by rememberSaveable(initialImagePath) { mutableStateOf(initialImagePath.isNotBlank()) }
@@ -110,7 +122,7 @@ fun ScannerScreen(
     var visionBusy by remember { mutableStateOf(false) }
     var visionDispatched by remember { mutableStateOf(false) }
     var visionError by remember { mutableStateOf(false) }
-    // This authorization is deliberately NOT saveable. A restarted activity cannot replay an upload.
+    // Picker mode is local UI intent, not authorization to send.
     var pendingAiGallery by remember { mutableStateOf(false) }
     var ocrOnly by remember { mutableStateOf(false) }
     var transferFailed by rememberSaveable(photo) { mutableStateOf(false) }
@@ -140,20 +152,25 @@ fun ScannerScreen(
     fun sendSelectedPhoto(selected: String, ocr: Boolean) {
         val dispatch = onVisionDraft ?: return
         if (visionBusy || visionDispatched || !scope.isActive) return
+        if (onResumeVisionDraft != null) {
+            pendingDraft = pendingStore.load()
+            if (pendingDraft != null) return
+        }
+        val selection = FarmVisionSelection(crop.takeIf { cropSelected }, part.takeIf { partSelected }, mode.takeIf { modeSelected }).validated()
         if (com.ramagro.ai.resolveLocalFarmPhoto(ctx, selected) == null) {
             visionError = true
             if (photo == selected) previewFailed = true
             return
         }
-        // Only the dedicated AI-labelled action or its successful capture/picker result reaches here.
+        // Only the explicit reviewed AI action reaches here.
         visionBusy = true; visionError = false
         scope.launch {
             var staged: File? = null
             try {
                 val prepared = withContext(Dispatchers.IO) { com.ramagro.ai.prepareFarmVisionPhoto(ctx, selected) }
                 staged = prepared
-                val request = com.ramagro.ai.FarmVisionContract.visibleRequest(ocr, en, publicReference = !ocr)
-                if (dispatch(prepared, request)) { staged = null; visionDispatched = true }
+                val request = com.ramagro.ai.FarmVisionContract.visibleRequest(ocr, en, publicReference = !ocr, selection = selection)
+                if (dispatch(prepared, request, selection)) { staged = null; visionDispatched = true }
                 else visionError = true
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
@@ -166,14 +183,12 @@ fun ScannerScreen(
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasCamera = it }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
-        val send = pendingAiGallery
+        val aiReview = pendingAiGallery
         pendingAiGallery = false
         if (it != null) {
             photo = it.toString(); review = true
-            if (send && onVisionDraft != null) {
-                offlineExpanded = false
-                sendSelectedPhoto(photo, ocrOnly)
-            }
+            // Selecting a photo is not consent to upload it; always open the preview.
+            if (aiReview && onVisionDraft != null) offlineExpanded = false
         }
     }
     fun choosePhoto(send: Boolean) {
@@ -188,11 +203,34 @@ fun ScannerScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 previewRevision++
+                if (onResumeVisionDraft != null) pendingDraft = pendingStore.load()
                 hasCamera = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
             }
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    val pending = pendingDraft
+    if (pending != null && onResumeVisionDraft != null) {
+        Column(Modifier.fillMaxSize().background(c.bg).verticalScroll(rememberScrollState())
+            .navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FarmChromeButton(Icons.AutoMirrored.Rounded.ArrowBack, t("वापस", "Back"), onClose)
+                Text(t("फ़सल स्कैनर", "Crop Scanner"), color = c.text, style = MaterialTheme.typography.titleLarge)
+            }
+            RaCard {
+                Text(t("स्थानीय फ़ोटो ड्राफ्ट", "Saved local photo draft"), style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text(t("NVIDIA सेटअप के लिए सहेजी गई फ़ोटो। 24 घंटे तक उपलब्ध; अपने आप नहीं भेजी जाएगी।",
+                    "Photo saved for NVIDIA setup. Available for up to 24 hours; it will not be sent automatically."), color = c.text2)
+                PrimaryButton(text = t("फ़ोटो देखें और जारी रखें", "Review photo and continue"), icon = Icons.Rounded.PhotoLibrary,
+                    modifier = Modifier.testTag("scanner_resume_pending_photo"),
+                    onClick = { if (!onResumeVisionDraft(pending)) onShowToast(t("ड्राफ्ट नहीं खुला", "Could not open draft")) })
+                TextButton(onClick = {
+                    pendingStore.discard(pending); pendingDraft = pendingStore.load()
+                }, modifier = Modifier.testTag("scanner_discard_pending_photo")) { Text(t("ड्राफ्ट हटाएँ और नई फ़ोटो लें", "Discard draft and take another photo")) }
+            }
+        }
+        return
     }
     val scroll = rememberScrollState()
     val density = LocalDensity.current
@@ -216,7 +254,7 @@ fun ScannerScreen(
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 guideModes.forEach { (id, label, icon) ->
-                    FilterChipPill(text = label, selected = id == mode, onClick = { mode = id },
+                    FilterChipPill(text = label, selected = id == mode, onClick = { mode = id; modeSelected = true },
                         icon = icon, modifier = Modifier.testTag("scanner_mode_$id"))
                 }
             }
@@ -354,15 +392,17 @@ fun ScannerScreen(
             if (aiPhoto) DirectFarmVisionNotice(en, ocrOnly, !capturing && !visionBusy && !visionDispatched) { ocrOnly = it }
             ScannerActionPair {
                 actionModifier ->
-                PrimaryButton(text = if (aiPhoto) t("AI गैलरी से चुनें", "AI gallery photo") else t("गैलरी से चुनें", "Choose gallery photo"), icon = Icons.Rounded.PhotoLibrary,
+                PrimaryButton(text = if (aiPhoto) t("गैलरी से फ़ोटो चुनें", "Choose photo for AI") else t("गैलरी से चुनें", "Choose gallery photo"), icon = Icons.Rounded.PhotoLibrary,
                     variant = ButtonVariant.OUTLINE, enabled = !capturing && !visionBusy && !visionDispatched, modifier = actionModifier.testTag("scanner_gallery_button"), compact = true,
                     onClick = { choosePhoto(aiPhoto) })
                 val actionLabel = when {
                     capturing -> t("सेव हो रहा है", "Saving photo")
-                    !hasCamera && farmPermissionAction(false, permissionsInHostSettings, asked) == FarmPermissionAction.OPEN_SETTINGS -> t("कैमरा सेटिंग", "Camera settings")
+                    !hasCamera && farmPermissionAction(false, permissionsInHostSettings,
+                        attemptedThisVisit = asked || farmPermissionAttempted(ctx, "camera"),
+                        canRequestAgain = farmPermissionRationale(ctx, Manifest.permission.CAMERA)) == FarmPermissionAction.OPEN_SETTINGS -> t("कैमरा सेटिंग", "Camera settings")
                     !hasCamera -> t("कैमरा खोलें", "Open camera")
                     loadFailed -> t("फिर कोशिश करें", "Retry camera")
-                    else -> if (aiPhoto) t("AI स्कैन", "Scan with AI") else t("फ़ोटो लें", "Take photo")
+                    else -> if (aiPhoto) t("AI जाँच के लिए फ़ोटो लें", "Take photo for AI") else t("फ़ोटो लें", "Take photo")
                 }
                 PrimaryButton(text = actionLabel, icon = if (aiPhoto) Icons.Rounded.CenterFocusStrong else Icons.Rounded.PhotoCamera,
                     compact = true,
@@ -370,20 +410,27 @@ fun ScannerScreen(
                     modifier = actionModifier.testTag("scanner_capture_button"), onClick = {
                         when {
                             !hasCamera -> {
-                                when (farmPermissionAction(false, permissionsInHostSettings, asked)) {
+                                when (farmPermissionAction(false, permissionsInHostSettings,
+                        attemptedThisVisit = asked || farmPermissionAttempted(ctx, "camera"),
+                        canRequestAgain = farmPermissionRationale(ctx, Manifest.permission.CAMERA))) {
                                     FarmPermissionAction.OPEN_SETTINGS -> {
                                         if (!FarmHostSetup.openAppPermissionSettings(ctx))
                                             onShowToast(t("Android सेटिंग में कैमरे की अनुमति दें।", "Open camera permissions in Android Settings."))
                                     }
-                                    FarmPermissionAction.REQUEST_RUNTIME -> { asked = true; permission.launch(Manifest.permission.CAMERA) }
+                                    FarmPermissionAction.REQUEST_RUNTIME -> {
+                                        asked = true
+                                        markFarmPermissionAttempted(ctx, "camera")
+                                        runCatching { permission.launch(Manifest.permission.CAMERA) }.onFailure {
+                                            onShowToast(t("कैमरे की अनुमति Android सेटिंग में देखें।", "Review camera permission in Android Settings."))
+                                        }
+                                    }
                                     FarmPermissionAction.USE_GRANTED -> Unit
                                 }
                             }
                             loadFailed -> bindAttempt++
                             else -> {
                                 val cap = capture ?: return@PrimaryButton
-                                val sendAfterCapture = aiPhoto
-                                val captureOcr = ocrOnly
+                                val reviewAfterCapture = aiPhoto
                                 val result = runCatching {
                                     val dir = File(ctx.cacheDir, "farm-scan-staging").apply { mkdirs() }
                                     val file = File.createTempFile("field-", ".jpg", dir)
@@ -394,10 +441,8 @@ fun ScannerScreen(
                                                 if (!scope.isActive) { file.delete(); return }
                                                 capturing = false
                                                 photo = Uri.fromFile(file).toString(); review = true
-                                                if (sendAfterCapture && onVisionDraft != null) {
-                                                    offlineExpanded = false
-                                                    sendSelectedPhoto(photo, captureOcr)
-                                                }
+                                                // A successful camera capture is also local-only.
+                                                if (reviewAfterCapture && onVisionDraft != null) offlineExpanded = false
                                             }
                                             override fun onError(exception: ImageCaptureException) {
                                                 file.delete(); capturing = false
@@ -437,6 +482,29 @@ fun ScannerScreen(
             RaCard {
                 Text(t("Automatic · NVIDIA", "Automatic · NVIDIA"), color = c.primary, style = MaterialTheme.typography.titleMedium)
                 DirectFarmVisionNotice(en, ocrOnly, !saving && !visionBusy && !visionDispatched) { ocrOnly = it }
+                if (!ocrOnly && !unavailablePhoto) {
+                    Text(t("फ़सल और हिस्सा (वैकल्पिक)", "Crop and part (optional)"), style = MaterialTheme.typography.labelLarge, color = c.text)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChipPill(text = t("अपने आप पहचानें", "Identify automatically"), selected = !cropSelected,
+                            onClick = { cropSelected = false })
+                        AgriData.SCAN_CROPS.forEach { name ->
+                            FilterChipPill(text = if (en) cropEnglish(name) else name, selected = cropSelected && crop == name,
+                                onClick = { crop = name; cropSelected = true })
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChipPill(text = t("अपने आप पहचानें", "Identify automatically"), selected = !partSelected,
+                            onClick = { partSelected = false })
+                        listOf("leaf" to t("पत्ती", "Leaf"), "stem" to t("तना", "Stem"),
+                            "fruit" to t("फल / बाली", "Fruit / ear"), "root" to t("जड़", "Root")).forEach { (id, label) ->
+                            FilterChipPill(text = label, selected = partSelected && part == id,
+                                onClick = { part = id; partSelected = true })
+                        }
+                    }
+                    Text(t("चुने गए विकल्प फ़ोटो के साथ संदर्भ के रूप में भेजे जाएँगे; AI वास्तविक फ़ोटो से जाँच करेगी।",
+                        "Selected values are sent only as context; AI still verifies the actual photo."),
+                        style = MaterialTheme.typography.bodySmall, color = c.text2)
+                }
                 PrimaryButton(text = if (visionBusy) t("तैयार हो रहा है…", "Preparing…") else t("AI से जाँच करें", "Analyze with AI"),
                     icon = Icons.Rounded.Search, enabled = availablePhoto && !saving && !visionBusy && !visionDispatched,
                     modifier = Modifier.testTag("scanner_direct_ai_send"),
@@ -464,14 +532,14 @@ fun ScannerScreen(
                 Text(t("फ़सल", "Crop"), color = c.text, style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AgriData.SCAN_CROPS.forEach { name ->
-                        FilterChipPill(text = if (en) cropEnglish(name) else name, selected = crop == name, onClick = { crop = name })
+                        FilterChipPill(text = if (en) cropEnglish(name) else name, selected = crop == name, onClick = { crop = name; cropSelected = true })
                     }
                 }
                 Text(t("कौन सा हिस्सा?", "Which plant part?"), color = c.text, style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("leaf" to t("पत्ती", "Leaf"), "stem" to t("तना", "Stem"),
                         "fruit" to t("फल / बाली", "Fruit / ear"), "root" to t("जड़", "Root")).forEach { (id,label) ->
-                        FilterChipPill(text = label, selected = part == id, onClick = { part = id })
+                        FilterChipPill(text = label, selected = part == id, onClick = { part = id; partSelected = true })
                     }
                 }
                 HorizontalDivider(color = c.divider)
@@ -501,8 +569,7 @@ fun ScannerScreen(
                         saving = true; transferFailed = false
                         scope.launch {
                             try {
-                                val retained = withContext(Dispatchers.IO) { retainFieldPhoto(ctx, chosen) }
-                                onAnalyze(selectedMode, selectedCrop, selectedPart, retained)
+                                onAnalyze(selectedMode, selectedCrop, selectedPart, chosen)
                             } catch (cancelled: CancellationException) { throw cancelled }
                             catch (_: Exception) { transferFailed = true }
                             finally { saving = false }
