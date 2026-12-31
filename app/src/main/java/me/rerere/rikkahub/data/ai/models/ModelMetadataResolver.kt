@@ -373,6 +373,7 @@ private fun String.isCatalogManagedIconUri(): Boolean {
     return lower.contains("/catalog/icons/") ||
         lower.contains("/catalog/refs/heads/") ||
         lower.contains("raw.githubusercontent.com/cocolalilal/lastchat") ||
+        lower.contains("raw.githubusercontent.com/rohitjangir9887-spec/lastchat-new-rohit-") ||
         lower.contains("jsdelivr.net/gh/cocolalilal/lastchat") ||
         (lower.contains("catalog") && lower.contains("icons")) ||
         lower.startsWith("icons/") ||

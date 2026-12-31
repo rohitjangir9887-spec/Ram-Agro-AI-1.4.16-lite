@@ -89,7 +89,7 @@ android {
         applicationId = "lastchat.rikkafork.cocolal"
         minSdk = 28
         targetSdk = 36
-        versionCode = 50
+        versionCode = 51
         versionName = "1.4.16-lite"
 
         // Optional *public* client ID metadata URL approved by Canva for this app and callback.
@@ -255,7 +255,7 @@ android {
             this as com.android.build.gradle.internal.api.ApkVariantOutputImpl
 
             val variantName = baseName
-            val apkName = "LastChat_" + defaultConfig.versionName + "_" + variantName + ".apk"
+            val apkName = "RamAgroAI_" + defaultConfig.versionName + "_" + variantName + ".apk"
 
             outputFileName = apkName
         }

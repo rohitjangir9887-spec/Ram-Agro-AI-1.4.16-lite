@@ -206,7 +206,7 @@ fun Application.configureWebApi(
                     ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
                     ?: effectiveSlug?.toLobeHubIconUrl(theme)
                     ?: assetPath?.let {
-                        "https://raw.githubusercontent.com/Cocolalilal/LastChat/main/catalog/icons/$it"
+                        "https://raw.githubusercontent.com/rohitjangir9887-spec/LastChat-new-rohit-/codex/lastchat-agriculture-lite-1.4.16/catalog/icons/$it"
                     }
                 if (remoteIconUrl != null) {
                     call.response.header(HttpHeaders.CacheControl, "public, max-age=3600")

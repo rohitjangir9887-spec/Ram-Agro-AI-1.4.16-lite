@@ -567,7 +567,7 @@ fun CatalogIcon(
                 iconUri
             } else {
                 val cleanPath = iconUri.trimStart('/')
-                "https://raw.githubusercontent.com/Cocolalilal/LastChat/main/catalog/$cleanPath"
+                "https://raw.githubusercontent.com/rohitjangir9887-spec/LastChat-new-rohit-/codex/lastchat-agriculture-lite-1.4.16/catalog/$cleanPath"
             }
         }
         RemoteIcon(
@@ -781,6 +781,7 @@ private fun String.isCatalogIconUrl(): Boolean {
     return lower.contains("/catalog/icons/") ||
         lower.contains("/catalog/refs/heads/") ||
         lower.contains("raw.githubusercontent.com/cocolalilal/lastchat") ||
+        lower.contains("raw.githubusercontent.com/rohitjangir9887-spec/lastchat-new-rohit-") ||
         lower.contains("jsdelivr.net/gh/cocolalilal/lastchat") ||
         (lower.contains("catalog") && lower.contains("icons")) ||
         lower.startsWith("icons/") ||

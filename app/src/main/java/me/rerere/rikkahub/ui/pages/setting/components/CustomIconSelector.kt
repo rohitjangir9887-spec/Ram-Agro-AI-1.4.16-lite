@@ -450,6 +450,7 @@ private fun String?.isUserCustomIconUri(): Boolean {
     val lower = lowercase()
     return !lower.contains("/catalog/icons/") &&
         !lower.contains("raw.githubusercontent.com/cocolalilal/lastchat") &&
+        !lower.contains("raw.githubusercontent.com/rohitjangir9887-spec/lastchat-new-rohit-") &&
         !lower.startsWith("icons/") &&
         !lower.startsWith("/icons/") &&
         !lower.contains("file:///android_asset/icons/")

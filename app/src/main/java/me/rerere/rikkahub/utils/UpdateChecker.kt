@@ -22,7 +22,7 @@ import me.rerere.common.platform.PlatformHttpRequest
 import me.rerere.rikkahub.BuildConfig
 import me.rerere.rikkahub.R
 
-private const val GITHUB_API_URL = "https://api.github.com/repos/Cocolalilal/LastChat/releases/latest"
+private const val GITHUB_API_URL = "https://api.github.com/repos/rohitjangir9887-spec/LastChat-new-rohit-/releases/latest"
 
 class UpdateChecker(private val client: PlatformHttpClient) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -56,7 +56,7 @@ class UpdateChecker(private val client: PlatformHttpClient) {
                             url = GITHUB_API_URL,
                             headers = mapOf(
                                 "Accept" to "application/vnd.github+json",
-                                "User-Agent" to "LastChat ${BuildConfig.VERSION_NAME} #${BuildConfig.VERSION_CODE}"
+                                "User-Agent" to "RamAgroAI ${BuildConfig.VERSION_NAME} #${BuildConfig.VERSION_CODE}"
                             )
                         )
                     )
