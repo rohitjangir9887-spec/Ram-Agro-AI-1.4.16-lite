@@ -4,19 +4,24 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ramagro.ai.NaturalQuantity
 import com.ramagro.ai.data.seed.NaturalFarmingData
+import com.ramagro.ai.data.seed.NaturalKind
 import com.ramagro.ai.ui.MainViewModel
 import com.ramagro.ai.ui.components.*
 import com.ramagro.ai.ui.theme.AgroTheme
@@ -24,51 +29,88 @@ import com.ramagro.ai.util.IntentHelper
 import java.util.Locale
 
 @Composable
-fun NaturalFarmingScreen(vm: MainViewModel, lang: String, onBack: () -> Unit) {
+fun NaturalFarmingScreen(vm: MainViewModel, lang: String, onBack: () -> Unit,
+    onAskAi: ((String, String?) -> Unit)? = null) {
     val c = AgroTheme.colors
-    val en = lang == "en"
+    var pageLanguage by rememberSaveable(lang) { mutableStateOf(lang) }
+    val en = pageLanguage == "en"
     val context = LocalContext.current
+    val farms by vm.farms.collectAsState()
     fun t(hi: String, english: String) = if (en) english else hi
-    var search by remember { mutableStateOf("") }
-    var area by remember { mutableStateOf("") }
-    var rate by remember { mutableStateOf("") }
-    var unit by remember { mutableStateOf("L") }
-    val acres = area.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 && it <= 100000 }
-    val chosenRate = rate.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 && it <= 100000 }
-    val total = if (acres != null && chosenRate != null) acres * chosenRate else null
+    var search by rememberSaveable { mutableStateOf("") }
+    var area by rememberSaveable { mutableStateOf("") }
+    var rate by rememberSaveable { mutableStateOf("") }
+    var unit by rememberSaveable { mutableStateOf("L") }
+    val quantity = NaturalQuantity.parse(area, rate, unit)
+    val savedAcres = farms.takeIf { it.isNotEmpty() }?.sumOf { it.areaAcre }?.takeIf { it.isFinite() && it > 0 && it <= 100000 }
     val topics = remember(search) { NaturalFarmingData.TOPICS.filter { search.isBlank() || it.en.contains(search, true) || it.hi.contains(search, true) } }
     Column(Modifier.fillMaxSize().background(c.bg)) {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { AppHeader(title = t("प्राकृतिक खेती", "Natural farming"), onBack = onBack) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { RaCard {
-                Text(t("प्रमाणित प्रशिक्षण संदर्भ", "Official training references"), style = MaterialTheme.typography.titleMedium, color = c.text)
-                Text(t("ICAR/KVK प्रशिक्षण में शामिल विषय। पुरानी अप्रमाणित खुराक हटा दी गई है। अपने खेत के लिए स्थानीय विशेषज्ञ से पुष्टि करें।", "Topics documented in ICAR/KVK training. Unverified prefilled recipes and doses have been removed. Confirm crop-specific use with a local expert."), fontSize = 12.sp, color = c.text2)
+            item { RaCard(containerColor = c.greenTint) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Default.Spa, null, tint = c.primary, modifier = Modifier.size(42.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(t("प्राकृतिक खेती सीखें", "Learn natural farming"), style = MaterialTheme.typography.titleLarge, color = c.text)
+                        Text(t("आठ विषय · ICAR/KVK प्रशिक्षण", "Eight topics · ICAR/KVK training"), color = c.text2)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChipPill("हिंदी", !en, { pageLanguage = "hi" }); FilterChipPill("English", en, { pageLanguage = "en" })
+                }
+                Text(t("स्थानीय परिस्थितियों के लिए मार्गदर्शन लें। ये प्रशिक्षण संदर्भ हैं, कोई प्रमाणित सार्वभौमिक खुराक या लाभ का वादा नहीं।", "Confirm practices for local conditions. These training references do not prescribe a universal dose or guarantee benefits."), fontSize = 12.sp, color = c.text2)
                 Spacer(Modifier.height(8.dp))
-                PrimaryButton(text = t("प्राकृतिक खेती सरकारी पोर्टल", "Natural farming government portal"), icon = Icons.AutoMirrored.Filled.OpenInNew, onClick = { IntentHelper.openUrl(context,"https://naturalfarming.dac.gov.in/") })
-            } }
-            item { RaCard {
-                Text(t("आपकी तय मात्रा का हिसाब", "Your chosen quantity calculator"), style = MaterialTheme.typography.titleMedium, color = c.text)
-                Text(t("स्थानीय विशेषज्ञ से तय प्रति एकड़ दर लिखें। यह केवल गुणा है, खाद या दवा की खुराक निर्धारित नहीं करता।", "Enter the rate already selected with local advice. This only multiplies your rate by area; it is not a dosage recommendation."), fontSize = 12.sp, color = c.textMuted)
-                OutlinedTextField(area, { area = it }, label = { Text(t("क्षेत्रफल (एकड़)", "Area (acres)")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(rate, { rate = it }, label = { Text(t("आपकी दर प्रति एकड़", "Your rate per acre")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilterChipPill("L", unit == "L", { unit = "L" }); FilterChipPill("kg", unit == "kg", { unit = "kg" }) }
-                Text(t("कुल मात्रा", "Calculated total") + ": " + (total?.let { "${"%.2f".format(Locale.US,it)} $unit" } ?: "—"), color = c.text, style = MaterialTheme.typography.titleMedium)
+                PrimaryButton(text = t("सरकारी प्राकृतिक खेती पोर्टल", "Government natural farming portal"), icon = Icons.AutoMirrored.Filled.OpenInNew, onClick = { IntentHelper.openUrl(context, NaturalFarmingData.PORTAL) })
+                Spacer(Modifier.height(6.dp))
+                TextButton(onClick = { IntentHelper.openUrl(context, NaturalFarmingData.TRAINING_TOOLKIT) }) {
+                    Text(t("NITI Aayog प्रशिक्षण गाइड", "NITI Aayog training toolkit"))
+                }
             } }
             item { SearchBar(value = search, onValueChange = { search = it }, placeholder = t("प्रशिक्षण विषय खोजें…", "Search training topics…")) }
             items(topics, key = { it.en }) { topic ->
-                RaCard(onClick = { IntentHelper.openUrl(context, topic.source) }) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Default.MenuBook, null, tint = c.primary)
+                val icon = when (topic.kind) {
+                    NaturalKind.LIQUID -> Icons.Default.WaterDrop
+                    NaturalKind.SEED -> Icons.Default.Grass
+                    NaturalKind.SOIL -> Icons.Default.Agriculture
+                    NaturalKind.MULCH -> Icons.Default.Spa
+                    NaturalKind.PEST -> Icons.Default.BugReport
+                }
+                RaCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Surface(shape = RoundedCornerShape(14.dp), color = c.greenTint) {
+                            Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) { Icon(icon, null, tint = c.primary, modifier = Modifier.size(28.dp)) }
+                        }
                         Column(Modifier.weight(1f)) {
                             Text(t(topic.hi, topic.en), style = MaterialTheme.typography.titleMedium, color = c.text)
                             Text(t(topic.detailHi, topic.detailEn), fontSize = 12.sp, color = c.text2)
-                            Text(t("स्रोत: ICAR / KVK · खोलें", "Source: ICAR / KVK · Open"), fontSize = 11.sp, color = c.textMuted)
                         }
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = t("आधिकारिक स्रोत खोलें", "Open official source"), tint = c.text2)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { IntentHelper.openUrl(context, topic.source) }, modifier = Modifier.weight(1f)) {
+                            Text(t("ICAR स्रोत", "ICAR source"))
+                        }
+                        if (onAskAi != null) OutlinedButton(onClick = { onAskAi(topic.question(en), null) }, modifier = Modifier.weight(1f)) {
+                            Text(t("AI से पूछें", "Ask AI"))
+                        }
                     }
                 }
             }
             if (topics.isEmpty()) item { Text(t("कोई मिलान नहीं", "No matching topic"), color = c.textMuted) }
+            item { RaCard {
+                Text(t("आपकी तय मात्रा का हिसाब", "Your chosen quantity calculator"), style = MaterialTheme.typography.titleMedium, color = c.text)
+                Text(t("स्थानीय विशेषज्ञ से तय प्रति एकड़ दर लिखें। यह केवल गुणा है, खुराक की सिफारिश नहीं।", "Enter your locally confirmed per-acre rate. This is arithmetic, not a recommended dose."), fontSize = 12.sp, color = c.textMuted)
+                if (savedAcres != null) TextButton(onClick = { area = String.format(Locale.US, "%.6f", savedAcres) }) {
+                    Text(t("कुल सहेजा खेत क्षेत्रफल भरें", "Use total saved farm area"))
+                }
+                OutlinedTextField(area, { area = it }, label = { Text(t("क्षेत्रफल (एकड़)", "Area (acres)")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth().testTag("natural_acres"))
+                OutlinedTextField(rate, { rate = it }, label = { Text(t("आपकी दर प्रति एकड़", "Your rate per acre")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth().testTag("natural_rate"))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilterChipPill("L", unit == "L", { unit = "L" }); FilterChipPill("kg", unit == "kg", { unit = "kg" }) }
+                Text(t("कुल मात्रा", "Calculated total") + ": " + (quantity?.total?.let { "${"%.2f".format(Locale.US,it)} $unit" } ?: "—"), color = c.text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("natural_total"))
+                if (quantity == null && (area.isNotBlank() || rate.isNotBlank())) Text(t("मान्य क्षेत्रफल और दर लिखें।", "Enter a valid area and rate."), color = c.textMuted)
+                if (onAskAi != null) TextButton(onClick = {
+                    quantity?.let { value -> onAskAi(t("मेरी चुनी दर की गणना समझाएँ; खुराक निर्धारित न करें।", "Explain the math for my chosen rate; do not prescribe a dose."), value.summary()) }
+                }, enabled = quantity != null) { Text(t("गणना की समीक्षा AI से", "Review calculation with AI")) }
+            } }
         }
     }
 }

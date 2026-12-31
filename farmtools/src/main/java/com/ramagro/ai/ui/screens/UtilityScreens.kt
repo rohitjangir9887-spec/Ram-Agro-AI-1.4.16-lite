@@ -175,7 +175,7 @@ fun AllServicesScreen(
             }
             if (onAskAi != null) item("ask_ai") {
                 FarmActionRow(if (en) "Ask in Ram Agro AI" else "Ram Agro AI में पूछें",
-                    if (en) "Review selected local context and prepare a draft" else "चुनी जानकारी जाँचकर चैट का मसौदा बनाएँ",
+                    if (en) "Ask a question; attach context only if needed" else "सवाल पूछें; ज़रूरत पर सारांश जोड़ें",
                     Icons.Rounded.Chat, onAskAi, Modifier.testTag("farm_ask_ai"))
             }
             FarmToolGroup.entries.forEach { group ->
@@ -189,12 +189,6 @@ fun AllServicesScreen(
                         if (en) "e-NAM · opens only when tapped" else "e-NAM · टैप पर खुलेगा",
                         Icons.Rounded.Storefront, { IntentHelper.openUrl(context, "https://enam.gov.in") },
                         Modifier.testTag("farm_market_portal"), external = true)
-                }
-                if (group == FarmToolGroup.GUIDES) item("official_rajkisan") {
-                    FarmActionRow(if (en) "Raj Kisan official portal" else "आधिकारिक राज किसान पोर्टल",
-                        if (en) "Rajasthan agriculture services · browser" else "राजस्थान कृषि सेवाएँ · ब्राउज़र",
-                        Icons.Rounded.AccountBalance, { IntentHelper.openUrl(context, "https://rajkisan.rajasthan.gov.in") },
-                        Modifier.testTag("farm_rajkisan_portal"), external = true)
                 }
             }
         }

@@ -14,10 +14,12 @@ import java.time.LocalDate
 
 /** A local hand-off contract, not an API client. No provider key, URL, photo or database link fits it. */
 object FarmAskDraftContract {
+    const val ACTION_ASK_QUESTION = "me.rerere.rikkahub.action.FARM_ASK_QUESTION_ONCE"
     const val ACTION = "me.rerere.rikkahub.action.FARM_REVIEWED_DRAFT"
     const val EXTRA_TEXT = "me.rerere.rikkahub.extra.FARM_REVIEWED_TEXT"
     const val MAX_DRAFT_LENGTH = 3600
     const val MAX_QUESTION_LENGTH = 1200
+    fun validQuestion(text: String?): Boolean = !text.isNullOrBlank() && text.length <= MAX_QUESTION_LENGTH
     fun validDraft(text: String?): Boolean = !text.isNullOrBlank() && text.length <= MAX_DRAFT_LENGTH
 
     /**
@@ -30,7 +32,7 @@ object FarmAskDraftContract {
         val paragraphs = text.split("\n\n").drop(1)
         val summaryPrefixes = listOf(
             "Public town model forecast (", "Saved observation (", "Local farm summary:",
-            "Local diary summary:", "Saved fertilizer calculation,", "Saved seed calculation,", "Current on-device grain calculator,",
+            "Local diary summary:", "Saved fertilizer calculation,", "Saved seed calculation,", "Current on-device grain calculator,", "Current on-device natural farming calculation,",
             "Local saved record counts only:", "Selected saved/planned sowing date:", "Local crop calendar summary:",
             "Selected public town for crop advice (not device GPS):"
         )

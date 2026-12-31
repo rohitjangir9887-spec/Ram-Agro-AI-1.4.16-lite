@@ -18,7 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.ramagro.ai.ui.theme.AgroTheme
 
-/** Foreground-only shortcut; opens the existing reviewed draft, never sends itself. */
+/** Foreground-only shortcut; opens a compact question composer, never sends itself. */
 @Composable
 internal fun FarmAskFloatingButton(lang: String, route: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
@@ -36,7 +36,7 @@ internal fun FarmAskFloatingButton(lang: String, route: String, onClick: () -> U
         interactionSource = interaction,
     ) {
         Icon(Icons.Default.SmartToy,
-            contentDescription = if (lang == "en") "Ask Ram Agro AI — review chat draft" else "Ram Agro AI से पूछें — चैट ड्राफ्ट देखें",
+            contentDescription = if (lang == "en") "Ask Ram Agro AI" else "Ram Agro AI से पूछें",
             modifier = Modifier.size(25.dp))
     }
 }

@@ -201,7 +201,7 @@ internal fun FarmProfileContent(vm: MainViewModel, lang: String, onNavigate: (St
             }
         }
         item("farms") {
-            FarmActionRow(t("My farms & diary", "मेरे खेत और डायरी"), t("Manage your local farm details", "खेत के स्थानीय रिकॉर्ड संभालें"),
+            FarmActionRow(t("My Farms & Crops", "मेरे खेत और फसलें"), t("Manage your local farm details", "खेत के स्थानीय रिकॉर्ड संभालें"),
                 farmToolIcon("farms"), { onNavigate("farms") })
         }
         item("settings-heading") { FarmSectionHeading(t("Preferences", "प्राथमिकताएँ")) }
@@ -215,7 +215,7 @@ internal fun FarmProfileContent(vm: MainViewModel, lang: String, onNavigate: (St
         }
         item("notices") {
             FarmActionRow(t("Local notices", "स्थानीय सूचनाएँ"), t("View on-device weather and farm notices", "फ़ोन की मौसम और खेत सूचनाएँ"),
-                Icons.Rounded.Notifications, { onNavigate("notifications") })
+                Icons.Rounded.Notifications, { onNavigate("notifications") }, Modifier.testTag("profile_notices_open"))
         }
         item("privacy-heading") { FarmSectionHeading(t("Data & privacy", "डेटा और निजता")) }
         item("privacy") {
@@ -243,7 +243,7 @@ internal fun FarmProfileContent(vm: MainViewModel, lang: String, onNavigate: (St
             }
         }
         if (onAskAi != null) item("ask_ai") {
-            FarmActionRow(t("Ask in Ram Agro AI", "Ram Agro AI में पूछें"), t("Review selected local context before preparing a chat draft", "चैट का मसौदा बनाने से पहले चुनी जानकारी जाँचें"),
+            FarmActionRow(t("Ask in Ram Agro AI", "Ram Agro AI में पूछें"), t("Ask a question; context is optional", "सवाल पूछें; सारांश वैकल्पिक है"),
                 Icons.Rounded.Chat, onAskAi, Modifier.testTag("profile_ask_ai"))
         }
         item("tools") {

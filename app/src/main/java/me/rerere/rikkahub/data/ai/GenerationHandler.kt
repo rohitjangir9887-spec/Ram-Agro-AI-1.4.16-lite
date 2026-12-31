@@ -617,11 +617,12 @@ class GenerationHandler(
         onContextUsage: suspend (ContextUsageBreakdown) -> Unit = {},
         contextUsageSourceKey: Int? = null,
         contextBudgetScale: Double = 1.0,
+        isolatedFarmQuestion: Boolean = false,
     ): Flow<GenerationChunk> = channelFlow {
         // Older app-created skills predate package storage. Materialize their
         // canonical SKILL.md before a workspace starts so resource paths in the
         // prompt always point to a real package.
-        settings.skills.forEach { skill ->
+        if (!isolatedFarmQuestion) settings.skills.forEach { skill ->
             runCatching { SkillExportImport.ensureManagedSkillPackage(context, skill) }
                 .onFailure { Log.w(TAG, "Could not sync skill package") }
         }
@@ -648,7 +649,11 @@ class GenerationHandler(
         val implicitPhotoPrompt = model.isNvidiaAuto() && provider.isNvidiaNim() && latestUser?.parts?.let {
             me.rerere.ai.provider.isNvidiaImplicitImageTurn(it)
         } == true
-        val restrictedReview = reviewedPhotoPrompt || reviewedFarmSummary || implicitPhotoPrompt
+        if (isolatedFarmQuestion) {
+            require(model.isNvidiaAuto() && provider.isNvidiaNim())
+            require(FarmAskDraftContract.validQuestion((latestUser?.parts?.singleOrNull() as? UIMessagePart.Text)?.text))
+        }
+        val restrictedReview = reviewedPhotoPrompt || reviewedFarmSummary || implicitPhotoPrompt || isolatedFarmQuestion
         val providerImpl = providerManager.getProviderByType(provider)
 
         var messages: List<UIMessage> = messages
@@ -819,7 +824,7 @@ class GenerationHandler(
             else if (implicitPhotoPrompt) require(toolCalls.isEmpty()) {
                 "The image review returned an unsupported tool request. No external tool was used."
             }
-            else if (reviewedFarmSummary) require(toolCalls.isEmpty()) {
+            else if (reviewedFarmSummary || isolatedFarmQuestion) require(toolCalls.isEmpty()) {
                 "The reviewed farm context returned an unsupported tool request. No external tool was used."
             }
             send(GenerationChunk.Messages(messages))

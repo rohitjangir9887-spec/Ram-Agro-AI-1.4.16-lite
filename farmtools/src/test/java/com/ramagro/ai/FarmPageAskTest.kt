@@ -99,4 +99,12 @@ class FarmPageAskTest {
         assertNull(FarmAskDraft.currentGrainSummary("गेहूँ", seed, water, area, 6.7, Double.NaN))
     }
 
+
+    @Test fun directQuestionIsNonblankAndBoundedSeparatelyFromReviewedDraft() {
+        assertFalse(FarmAskDraftContract.validQuestion(null))
+        assertFalse(FarmAskDraftContract.validQuestion("  "))
+        assertTrue(FarmAskDraftContract.validQuestion("x".repeat(FarmAskDraftContract.MAX_QUESTION_LENGTH)))
+        assertFalse(FarmAskDraftContract.validQuestion("x".repeat(FarmAskDraftContract.MAX_QUESTION_LENGTH + 1)))
+        assertTrue(FarmAskDraftContract.validDraft("x".repeat(FarmAskDraftContract.MAX_QUESTION_LENGTH + 1)))
+    }
 }

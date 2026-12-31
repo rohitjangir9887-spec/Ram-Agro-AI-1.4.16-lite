@@ -696,7 +696,7 @@ if [[ "$flavor" == stable ]]; then
     die direct-app-open "Foreground typed command did not launch or return its local receipt"
   record direct-app-open PASS "Real composer opened Android Settings; Back returned to the local receipt"
   # Last test: allow the unsent draft to remain open for evidence; never send it or configure a model.
-  python3 tools/ci/check-farm-ai-draft.py "$serial" "$app" "$out/farm-ai-draft" ||
-    die farm-ai-draft "Host Farm review did not produce the real editable unsent chat draft"
-  record farm-ai-draft PASS "Farm reviewed exact question and opened the existing main Ram Agro AI editable unsent chat composer directly; no character chooser"
+  python3 tools/ci/check-farm-ai-draft.py "$serial" "$app" "$out/farm-ai-draft" --fresh-keyless ||
+    die farm-ai-draft "Fresh keyless Farm Ask did not produce the real editable unsent fallback"
+  record farm-ai-draft PASS "Question-only Ask opened the exact editable unsent fallback on the fresh keyless emulator; private-summary review covered separately by Compose"
 fi

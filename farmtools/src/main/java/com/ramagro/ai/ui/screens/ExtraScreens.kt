@@ -201,7 +201,7 @@ fun ArticlesScreen(
     Column(modifier = Modifier.fillMaxSize().background(c.bg)) {
         Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             AppHeader(
-                title = if (active != null) (if (en) "Article" else "कृषि लेख") else (if (en) "News & Guides" else "ताज़ा सलाह व लेख"),
+                title = if (active != null) (if (en) "Article" else "कृषि लेख") else (if (en) "Offline learning articles" else "ऑफ़लाइन खेती के लेख"),
                 onBack = {
                     if (active != null) active = null else onBack()
                 }

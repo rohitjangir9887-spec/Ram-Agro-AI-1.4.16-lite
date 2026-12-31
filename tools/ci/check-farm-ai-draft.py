@@ -1,4 +1,4 @@
-"""Actual stable host Farm->reviewed AI draft smoke, never invokes model Send or permission prompts."""
+"""Fresh keyless emulator: explicit question-only Ask must fall back to a genuine unsent local draft. Private-context review is covered by the hermetic Compose test."""
 import os
 import pathlib
 import re
@@ -11,8 +11,9 @@ APP = "lastchat.rikkafork.cocolal"
 ROUTE = "me.rerere.rikkahub.RouteActivity"
 FARM = "com.ramagro.ai.FarmToolsActivity"
 QUESTION = "FarmDraftSmoke1414"
-EXACT = "Farm question: " + QUESTION
-# Exhaustive, non-communicating navigation only. No Send, login, provider, permission, URL, or Generate taps.
+EXACT = QUESTION
+DIRECT_ASK = {"Ask in chat", "चैट में पूछें"}
+# Ordinary navigation remains non-communicating. Only the verified fresh-keyless check may use the distinct question-only Ask action. Send is never allowed.
 ALLOWED = {
     "Messages", "Farm Tools", "English", "Skip", "छोड़ें", "All farm tools", "सभी औज़ार",
     "Ask in Ram Agro AI", "Ram Agro AI में पूछें", "Review exact text", "पूरा पाठ देखें",
@@ -44,8 +45,9 @@ def matches(node, labels):
     return any(v == l or v.startswith((l + "\n", l + ", ")) for v in values(node) for l in labels)
 
 
-def target(root, labels):
-    if not set(labels) <= ALLOWED:
+def target(root, labels, keyless_question=False):
+    allowed = ALLOWED | (DIRECT_ASK if keyless_question else set())
+    if not set(labels) <= allowed:
         raise ValueError("Disallowed navigation label")
     parents = {child: parent for parent in root.iter() for child in parent}
     positions = set()
@@ -84,7 +86,7 @@ def has_question(root):
 def draft_in_composer(root):
     # A genuine unsent editable composer, not a chat bubble or assistant answer.
     field = edit_node(root)
-    if contains(root, "Share with character") or field is None or EXACT not in field.get("text", ""):
+    if contains(root, "Share with character") or field is None or field.get("text", "") != EXACT:
         return False
     if any(QUESTION in v for n in root.iter("node") if n is not field and local(n)
            and n.get("class") != "android.widget.EditText" for v in values(n)):
@@ -96,6 +98,7 @@ def self_test():
     xml = f'''<hierarchy><node package="{APP}" bounds="[0,0][320,640]">
        <node package="{APP}" bounds="[10,100][300,160]" clickable="true"><node package="{APP}" text="Ask in Ram Agro AI, Review selected local context and prepare a draft" bounds="[20,105][295,155]"/></node>
        <node package="{APP}" text="Review exact text" bounds="[50,300][280,350]" clickable="true" enabled="true"/>
+       <node package="{APP}" text="Ask in chat" bounds="[50,355][280,400]" clickable="true" enabled="true"/>
        <node package="{APP}" text="Send" bounds="[230,500][310,560]" clickable="true"/>
        <node package="{APP}" class="android.widget.EditText" text="{EXACT}" bounds="[12,400][300,500]"/>
        <node package="com.android.systemui" text="{QUESTION}" bounds="[0,0][100,30]"/>
@@ -103,24 +106,36 @@ def self_test():
     root = ET.fromstring(xml)
     assert target(root, ("Ask in Ram Agro AI",)) == (157,130)
     assert target(root, ("Review exact text",)) == (165,325)
-    assert draft_in_composer(root)
     try:
-        target(root, ("Send",))
-        raise AssertionError("Send not rejected")
+        target(root, ("Ask in chat",))
+        raise AssertionError("Direct Ask not guarded")
     except ValueError:
         pass
+    assert target(root, ("Ask in chat",), keyless_question=True) == (165,377)
+    assert draft_in_composer(root)
+    for keyless in (False, True):
+        try:
+            target(root, ("Send",), keyless_question=keyless)
+            raise AssertionError("Send not rejected")
+        except ValueError:
+            pass
     ET.SubElement(root, "node", {"package":APP,"bounds":"[10,30][300,60]","class":"android.widget.TextView","text":EXACT})
     assert not draft_in_composer(root)
-    field = edit_node(root); field.set("text", QUESTION)
     assert has_question(root) and not draft_in_composer(root)
-    print("Farm AI host UI parser fixtures passed: exact click, editable draft, sent-bubble rejection, Send prohibition")
+    for n in list(root):
+        if n.get("text") == EXACT: root.remove(n)
+    field = edit_node(root); field.set("text", "Farm question: " + QUESTION)
+    assert not draft_in_composer(root)
+    print("Farm AI host UI parser fixtures passed: guarded keyless Ask, exact editable fallback, sent-bubble rejection, Send prohibition")
 
 
 if sys.argv[1:] == ["--self-test"]:
     self_test()
     raise SystemExit(0)
 
-serial, package, destination = sys.argv[1:]
+if len(sys.argv) != 5 or sys.argv[4] != "--fresh-keyless":
+    raise SystemExit("Run only after the stable smoke has skipped NVIDIA key setup on a fresh emulator")
+serial, package, destination = sys.argv[1:4]
 if not (os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RUNNER_OS") == "Linux" and
         package == APP and re.fullmatch(r"emulator-[0-9]+", serial)):
     raise SystemExit("Requires the isolated stable GitHub Android emulator")
@@ -172,9 +187,9 @@ def wait(activity, predicate, error, limit=35):
     raise RuntimeError(error)
 
 
-def click(activity, labels, predicate=lambda r: True):
-    r = wait(activity, lambda r: predicate(r) and target(r, labels) is not None, "Could not identify local control: " + "/".join(labels))
-    x,y = target(r,labels)
+def click(activity, labels, predicate=lambda r: True, *, keyless_question=False):
+    r = wait(activity, lambda r: predicate(r) and target(r, labels, keyless_question) is not None, "Could not identify local control: " + "/".join(labels))
+    x,y = target(r,labels,keyless_question)
     if not top(activity):
         raise RuntimeError("Activity changed before local navigation")
     adb("shell", "input", "tap", str(x), str(y))
@@ -207,19 +222,22 @@ try:
     wait(FARM,lambda r: contains(r,"Back to chat") and contains(r,"All farm tools") and not contains(r,"Choose Your Language"),"Duplicate farm onboarding or missing native home")
     click(FARM,("All farm tools","सभी औज़ार"))
     click(FARM,("Ask in Ram Agro AI","Ram Agro AI में पूछें"),lambda r: contains(r,"Find a tool") or contains(r,"औज़ार खोजें"))
-    r = wait(FARM,lambda r: edit_node(r) is not None and (contains(r,"Farm question") or contains(r,"खेती का सवाल")),"Farm question editor missing")
+    r = wait(FARM,lambda r: edit_node(r) is not None and (contains(r,"Your question") or contains(r,"अपना सवाल")),"Farm question editor missing")
     x,y,X,Y=bounds(edit_node(r)); adb("shell","input","tap",str((x+X)//2),str((y+Y)//2))
     adb("shell","input","text",QUESTION)
     wait(FARM,has_question,"Exact local question not entered")
     keyboard = adb("shell","dumpsys","input_method")
     if re.search(r"\b(?:mInputShown|mIsInputViewShown)=true\b",keyboard):
         adb("shell","input","keyevent","KEYCODE_BACK")
-    click(FARM,("Review exact text","पूरा पाठ देखें"),has_question)
-    preview=lambda r: contains(r,EXACT) and (contains(r,"Destination:") or contains(r,"गंतव्य:")) and target(r,("Open chat draft","चैट ड्राफ्ट खोलें")) is not None
-    capture(FARM,preview,"01-exact-reviewed-text")
-    click(FARM,("Open chat draft","चैट ड्राफ्ट खोलें"),preview)
+    before = lambda r: has_question(r) and contains(r,"Only your question will be sent in a new AI chat.") and target(r,("Ask in chat","चैट में पूछें"),keyless_question=True) is not None
+    capture(FARM,before,"01-question-only-keyless")
+    # check-release-ui.sh has already verified the fresh install and selected “Set up later”
+    # on the NVIDIA key page. No API key was entered or imported. The non-exported host
+    # checks the missing key before calling ChatService; this single explicit tap opens
+    # the editable fallback, not an inference request.
+    click(FARM,("Ask in chat","चैट में पूछें"),before,keyless_question=True)
     capture(ROUTE,draft_in_composer,"02-unsent-editable-main-composer")
-    (out/"result.txt").write_text("PASS: Real host Farm AI question reviewed exactly and opened directly as editable unsent main Ram Agro AI draft. No character chooser, Send, provider setup, API key, GPS permission or remote request was performed.\n",encoding="utf-8")
+    (out/"result.txt").write_text("PASS: Explicit question-only Ask on the fresh keyless emulator opened the exact editable unsent fallback. No character chooser, Send, provider setup, API key, GPS permission or inference request. Optional-context exact review is covered separately by the Compose fixture.\n",encoding="utf-8")
     print((out/"result.txt").read_text())
 finally:
     adb("shell","rm","-f",remote)

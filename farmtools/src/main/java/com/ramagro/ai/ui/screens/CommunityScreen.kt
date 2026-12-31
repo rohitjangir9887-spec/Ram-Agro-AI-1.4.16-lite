@@ -72,7 +72,7 @@ fun CommunityScreen(
     ) {
         Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             AppHeader(
-                title = if (en) "Farmer Community" else "किसान चर्चा",
+                title = if (en) "Private farm notes" else "निजी खेती नोट्स",
                 onBack = onBack,
                 right = {
                     IconButton(

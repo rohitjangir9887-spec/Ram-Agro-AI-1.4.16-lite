@@ -1495,9 +1495,10 @@ class ChatService(
         suppressCompletionNotification: Boolean = false,
         userInitiated: Boolean = false,
         originalComposerContent: List<UIMessagePart>? = null,
+        isolatedFarmQuestion: Boolean = false,
     ) {
         sendMessageInternal(conversationId, content, answer, persistenceMode, suppressCompletionNotification, false,
-            userInitiated && answer, originalComposerContent)
+            userInitiated && answer, originalComposerContent, isolatedFarmQuestion)
     }
 
     /**
@@ -1543,6 +1544,7 @@ class ChatService(
         persistenceMode: ChatPersistenceMode, suppressCompletionNotification: Boolean, onlyIfIdle: Boolean,
         userInitiated: Boolean = false,
         originalComposerContent: List<UIMessagePart>? = null,
+        isolatedFarmQuestion: Boolean = false,
     ): Boolean {
         // 标记为临时对话
         val currentMode = getConversationPersistenceMode(conversationId)
@@ -1559,6 +1561,10 @@ class ChatService(
             try {
                 var effectiveContent = content
                 val currentConversation = getConversationFlow(conversationId).value
+                if (isolatedFarmQuestion) {
+                    check(userInitiated && answer && currentConversation.currentMessages.isEmpty())
+                    check(com.ramagro.ai.FarmAskDraftContract.validQuestion((content.singleOrNull() as? UIMessagePart.Text)?.text))
+                }
                 val settings = settingsStore.settingsFlow.first()
                 val conversationContext = settings.resolveConversationContext(currentConversation)
                 val workspaceId = conversationContext.assistant?.workspaceId?.toString()
@@ -1629,7 +1635,7 @@ class ChatService(
 
                 // Only the posted user turn can authorize media inference. Do not spend a chat-model
                 // request just to select a generator; a text-only model may not implement tools at all.
-                val media = if (answer) {
+                val media = if (answer && !isolatedFarmQuestion) {
                     val uploadDir = context.filesDir.resolve("upload")
                     me.rerere.rikkahub.data.ai.media.directImageAspectFollowUp(
                         originalComposerContent.orEmpty(), userInitiated,
@@ -1653,10 +1659,11 @@ class ChatService(
                     handleMessageComplete(
                         conversationId = conversationId,
                         suppressCompletionNotification = suppressCompletionNotification,
+                        isolatedFarmQuestion = isolatedFarmQuestion,
                     )
                 }
 
-                emitGenerationDone(conversationId)
+                if (isolatedFarmQuestion) _generationDoneFlow.emit(conversationId) else emitGenerationDone(conversationId)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 e.printStackTrace()
@@ -1784,6 +1791,7 @@ class ChatService(
         preserveConsolidation: Boolean = false,
         suppressCompletionNotification: Boolean = false,
         assistantRegeneration: AssistantRegenerationContext? = null,
+        isolatedFarmQuestion: Boolean = false,
     ) {
         val settings = settingsStore.settingsFlow.first()
 
@@ -1807,7 +1815,7 @@ class ChatService(
             conversation = getConversationFlow(conversationId).value
 
             // Check if model supports tools when external tools are configured
-            val tools = buildConversationTools(
+            val tools = if (isolatedFarmQuestion) emptyList() else buildConversationTools(
                 settings = settings,
                 assistant = assistant,
                 conversation = conversation,
@@ -1827,7 +1835,7 @@ class ChatService(
             while (true) {
                 conversation = getConversationFlow(conversationId).value
                 try {
-                    val memoryContextEnabled = assistant.enableMemory &&
+                    val memoryContextEnabled = !isolatedFarmQuestion && assistant.enableMemory &&
                         getConversationPersistenceMode(conversationId) == ChatPersistenceMode.NORMAL
                     val memorySnapshot = if (memoryContextEnabled) {
                         memoryRepository.getCombinedMemoriesFlow(conversation.assistantId.toString()).first()
@@ -1905,6 +1913,7 @@ class ChatService(
                 contextSummary = conversation.contextSummary,
                 contextSummaryUpToIndex = conversation.contextSummaryUpToIndex,
                 contextBudgetScale = contextBudgetScale,
+                isolatedFarmQuestion = isolatedFarmQuestion,
                 contextUsageSourceKey = if (assistantRegeneration == null && messageRange == null) {
                     contextUsageSourceKey(conversation, assistant, model, settings, memoryRevision)
                 } else {
@@ -2054,7 +2063,7 @@ class ChatService(
                 } catch (error: Throwable) {
                     if (error is CancellationException) throw error
                     if (
-                        model.contextCapacityTokens != null &&
+                        !isolatedFarmQuestion && model.contextCapacityTokens != null &&
                         contextOverflowAttempts < SMART_CONTEXT_OVERFLOW_RETRIES &&
                         error.isContextWindowOverflow()
                     ) {
@@ -2097,6 +2106,8 @@ class ChatService(
                 }
             }?.let { proof?.persistedFinalReply(it.id) }
 
+            // A question-only farm handoff must not trigger title/suggestion/summary provider calls.
+            if (isolatedFarmQuestion) return@onSuccess
             addConversationReference(conversationId) // 添加引用
             appScope.launch {
                 coroutineScope {

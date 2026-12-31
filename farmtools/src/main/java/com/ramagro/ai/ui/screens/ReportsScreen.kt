@@ -49,7 +49,8 @@ fun ReportsScreen(
     tokens: List<TokenEntity>,
     onOpenReport: (ScanReport) -> Unit,
     onDeleteReport: (String) -> Unit,
-    legacyPestReports: List<PestRadarReport> = emptyList()
+    legacyPestReports: List<PestRadarReport> = emptyList(),
+    onOpenPrivateNotes: (() -> Unit)? = null
 ) {
     val c = AgroTheme.colors
     val ctx = LocalContext.current
@@ -89,6 +90,11 @@ fun ReportsScreen(
             )
         }
 
+        if (onOpenPrivateNotes != null) item {
+            OutlinedButton(onClick = onOpenPrivateNotes, modifier = Modifier.fillMaxWidth().testTag("records_private_notes_open")) {
+                Text(t("निजी खेती नोट्स", "Private farm notes"))
+            }
+        }
         item { SearchBar(query, { query = it }, t("सहेजे रिकॉर्ड खोजें...", "Search saved records...")) }
         item { Text(t("केवल आपके फ़ोन में सहेजा डेटा", "Only records saved on your phone"), color = c.textMuted, fontSize = 12.sp) }
         item { Box(Modifier.testTag("farm_records_section_scans")) { SectionHeader(t("फसल अवलोकन", "Crop observations") + " (${filteredReports.size + legacy.size})") } }

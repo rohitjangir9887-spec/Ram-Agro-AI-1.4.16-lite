@@ -108,10 +108,11 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
     var farmAskQuestion by remember { mutableStateOf("") }
     var farmAskCalendarSummary by remember { mutableStateOf<String?>(null) }
     var farmAskGrainSummary by remember { mutableStateOf<String?>(null) }
+    var farmAskNaturalSummary by remember { mutableStateOf<String?>(null) }
     var addFarmRequested by remember { mutableStateOf(false) }
     var mapFocusRequested by rememberSaveable { mutableStateOf(initialRoute == "map") }
     var farmStartOnDiary by rememberSaveable { mutableStateOf(initialRoute == "diary") }
-    val askWithQuestion: ((String) -> Unit)? = if (hostAskAvailable) ({ question -> farmAskQuestion = question; farmAskCalendarSummary = null; farmAskGrainSummary = null; showFarmAsk = true }) else null
+    val askWithQuestion: ((String) -> Unit)? = if (hostAskAvailable) ({ question -> farmAskQuestion = question; farmAskCalendarSummary = null; farmAskGrainSummary = null; farmAskNaturalSummary = null; showFarmAsk = true }) else null
     val askCallback: (() -> Unit)? = askWithQuestion?.let { ask -> { ask("") } }
 
     val backStack = rememberSaveable(saver = listSaver<SnapshotStateList<String>, String>(
@@ -329,6 +330,21 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
         }
     }
 
+    var questionDispatched by remember { mutableStateOf(false) }
+    fun sendFarmQuestion(question: String) {
+        val exact = question.trim()
+        if (!hostAskAvailable || questionDispatched || !FarmAskDraftContract.validQuestion(exact) ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        questionDispatched = true
+        runCatching { context.startActivity(farmAskHostIntent(context).setAction(FarmAskDraftContract.ACTION_ASK_QUESTION)
+            .putExtra(FarmAskDraftContract.EXTRA_TEXT, exact)) }
+            .onSuccess { showFarmAsk = false; onExit() }
+            .onFailure {
+                questionDispatched = false
+                vm.showToast(if (en) "Ram Agro AI could not open. Retry." else "Ram Agro AI नहीं खुला। दोबारा प्रयास करें।")
+            }
+    }
+
     if (showFarmAsk && hostAskAvailable) {
         FarmAskAiReview(lang,
             weather = FarmAskDraft.weatherSummary(weather, locationName),
@@ -340,11 +356,13 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
                 "calendar" -> farmAskCalendarSummary
                 "calculator" -> FarmAskDraft.calculationSummary(calcs.firstOrNull())
                 "graincalc" -> farmAskGrainSummary
+                "natural" -> farmAskNaturalSummary
                 "reports" -> FarmAskDraft.recordsSummary(reports.size, plots.size, calcs.size, grainLogs.size, tokens.size)
                 else -> null
             },
             regionSummary = publicCalendarTown?.takeIf { currentRoute == "calendar" }?.let { "Selected public town for crop advice (not device GPS): $it." },
             onDismiss = { showFarmAsk = false },
+            onAskQuestion = ::sendFarmQuestion,
             onOpenDraft = { exact ->
                 if (FarmAskDraftContract.validDraft(exact) && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                     runCatching { context.startActivity(farmAskHostIntent(context).putExtra(FarmAskDraftContract.EXTRA_TEXT, exact)) }
@@ -415,7 +433,6 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
                             weather = weather,
                             farmerAreaLabel = hostAreaLabel,
                             savedFarms = farms,
-                            articles = vm.articles,
                             unreadCount = unreadCount,
                             nimKeySet = false,
                             speakingId = speakingId,
@@ -438,12 +455,9 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
                             },
                             onOpenMandi = { IntentHelper.openUrl(context, "https://enam.gov.in/dashboard/agmarknet") },
                             onOpenGpt = { q ->
-                                if (askWithQuestion != null) askWithQuestion(q.take(FarmAskDraftContract.MAX_QUESTION_LENGTH))
+                                if (hostAskAvailable && q.isNotBlank()) sendFarmQuestion(q.take(FarmAskDraftContract.MAX_QUESTION_LENGTH))
+                                else if (askWithQuestion != null) askWithQuestion("")
                                 else navigate("agrigpt")
-                            },
-                            onOpenArticle = { id ->
-                                vm.initialArticleId = id
-                                navigate("articles")
                             }
                         )
 
@@ -529,6 +543,7 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
                             grainLogs = grainLogs,
                             tokens = tokens,
                             legacyPestReports = legacyPestReports,
+                            onOpenPrivateNotes = { navigate("community") },
                             onOpenReport = { rep ->
                                 vm.openReport(rep)
                                 navigate("report")
@@ -595,7 +610,11 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
                         "natural" -> NaturalFarmingScreen(
                             vm = vm,
                             lang = lang,
-                            onBack = { goBack() }
+                            onBack = { goBack() },
+                            onAskAi = askWithQuestion?.let { ask -> { question, summary ->
+                                ask(question)
+                                farmAskNaturalSummary = summary
+                            } }
                         )
 
                         "community" -> CommunityScreen(
@@ -607,7 +626,8 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, initialRoute: 
                         "agrigpt" -> FarmReferencesScreen(
                             lang = lang,
                             onBack = { goBack() },
-                            onAskAi = askWithQuestion
+                            onAskAi = if (hostAskAvailable) ::sendFarmQuestion else null,
+                            onOpenArticles = { vm.initialArticleId = null; navigate("articles") }
                         )
 
                         "schemes" -> SchemesScreen(vm = vm, lang = lang, onBack = { goBack() }, onAskAi = askWithQuestion)

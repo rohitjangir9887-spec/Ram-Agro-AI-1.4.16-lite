@@ -147,13 +147,22 @@ class FarmToolsNavigationTest {
         }
         ui.waitUntil(15_000) { ui.onAllNodes(home).fetchSemanticsNodes().isNotEmpty() }
         screenshot("home", openingRaster)
+        ui.onNodeWithTag("farm_home_list").performScrollToNode(hasTestTag("farm_home_map_card"))
+        ui.onNodeWithTag("farm_home_map_card").assertHasClickAction().performClick()
+        ui.onNodeWithTag("farm_route_farms").assertExists()
+        ui.onNodeWithTag("farm_diary_list").performScrollToNode(hasTestTag("farm_inline_map_section"))
+        ui.onNodeWithTag("farm_inline_map_section").assertExists()
+        ui.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }
+        ui.onNodeWithTag("farm_route_home").assertExists()
+        ui.onNodeWithTag("farm_home_list").performScrollToNode(hasTestTag("farm_home_service_mandi"))
+        ui.onNodeWithTag("farm_home_service_mandi").assertHasClickAction()
         ui.onNodeWithTag("farm_home_list").performScrollToNode(hasTestTag("farm_all_tools"))
         val homeBeforeServices = beforeNavigation("services")
         ui.onNodeWithTag("farm_all_tools").performClick()
         ui.onNodeWithTag("farm_route_services").assertExists()
         screenshot("services", homeBeforeServices)
         val destinations = listOf("farms", "weather", "calculator", "graincalc", "token",
-            "natural", "community", "agrigpt", "schemes", "articles", "notifications",
+            "natural", "agrigpt", "schemes",
             "reports", "profile", "search", "scanner")
         for (target in destinations) {
             val entry = hasTestTag("farm_open_$target")
@@ -167,6 +176,12 @@ class FarmToolsNavigationTest {
                     ui.onNodeWithTag("farm_records_list").performScrollToNode(hasTestTag("farm_records_section_$section"))
                     ui.onNodeWithTag("farm_records_section_$section").assertExists()
                 }
+                ui.onNodeWithTag("farm_records_list").performScrollToNode(hasTestTag("records_private_notes_open"))
+                val prior = beforeNavigation("community")
+                ui.onNodeWithTag("records_private_notes_open").performClick()
+                screenshot("community", prior)
+                ui.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }
+                ui.onNodeWithTag("farm_route_reports").assertExists()
             }
             if (target == "farms") {
                 ui.onNodeWithTag("farm_diary_list").performScrollToNode(hasTestTag("farm_inline_map_section"))
@@ -184,6 +199,20 @@ class FarmToolsNavigationTest {
                 ui.onNodeWithTag("farm_reference_card_crop_0").assertExists()
                 ui.onNodeWithTag("gpt_input_field").assertDoesNotExist()
                 ui.onNodeWithTag("gpt_send_button").assertDoesNotExist()
+                ui.onNodeWithTag("farm_reference_list").performScrollToNode(hasTestTag("reference_articles_open"))
+                val prior = beforeNavigation("articles")
+                ui.onNodeWithTag("reference_articles_open").performClick()
+                screenshot("articles", prior)
+                ui.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }
+                ui.onNodeWithTag("farm_route_agrigpt").assertExists()
+            }
+            if (target == "profile") {
+                ui.onNodeWithTag("farm_profile_page").performScrollToNode(hasTestTag("profile_notices_open"))
+                val prior = beforeNavigation("notifications")
+                ui.onNodeWithTag("profile_notices_open").performClick()
+                screenshot("notifications", prior)
+                ui.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }
+                ui.onNodeWithTag("farm_route_profile").assertExists()
             }
             if (target == "weather") {
                 // Exercise real public-town selection and its separate consent. Never send a live request in CI.

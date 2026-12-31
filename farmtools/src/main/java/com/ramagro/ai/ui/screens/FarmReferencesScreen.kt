@@ -24,10 +24,11 @@ import com.ramagro.ai.util.IntentHelper
 
 /** Read-only source-backed reference library. All AI actions enter the single host chat. */
 @Composable
-fun FarmReferencesScreen(lang: String, onBack: () -> Unit, onAskAi: ((String) -> Unit)? = null) {
+fun FarmReferencesScreen(lang: String, onBack: () -> Unit, onAskAi: ((String) -> Unit)? = null, onOpenArticles: (() -> Unit)? = null) {
     val en = lang == "en"
     val c = AgroTheme.colors
     val context = LocalContext.current
+    var question by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf<FarmLearningKind?>(null) }
     val cards = FarmLearningCatalog.cards.filter { kind == null || it.kind == kind }
     Column(Modifier.fillMaxSize().background(c.bg)) {
@@ -43,8 +44,11 @@ fun FarmReferencesScreen(lang: String, onBack: () -> Unit, onAskAi: ((String) ->
                         "सहेजे फसल अवलोकन और खेत के नोट पढ़ें। ये लाइव AI निदान, वर्तमान चेतावनी या उपचार निर्देश नहीं हैं। पुष्टि के लिए आधिकारिक संदर्भ खोलें।", color = c.text2, style = MaterialTheme.typography.bodyMedium)
                     if (onAskAi != null) {
                         Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(question, { question = it.take(com.ramagro.ai.FarmAskDraftContract.MAX_QUESTION_LENGTH) },
+                            label = { Text(if (en) "Ask a farming question" else "खेती का सवाल पूछें") },
+                            minLines = 1, maxLines = 3, modifier = Modifier.fillMaxWidth().testTag("farm_reference_question"))
                         PrimaryButton(text = if (en) "Ask in Ram Agro AI" else "Ram Agro AI से पूछें", icon = Icons.Default.Chat,
-                            onClick = { onAskAi(if (en) "Help me find reliable farming guidance." else "विश्वसनीय खेती मार्गदर्शन समझाइए।") },
+                            onClick = { onAskAi(question.trim().ifBlank { if (en) "Help me find reliable farming guidance." else "विश्वसनीय खेती मार्गदर्शन समझाइए।" }) },
                             modifier = Modifier.fillMaxWidth().testTag("agri_ask_ai"))
                     }
                 }
@@ -54,6 +58,11 @@ fun FarmReferencesScreen(lang: String, onBack: () -> Unit, onAskAi: ((String) ->
                     FilterChip(selected = kind == null, onClick = { kind = null }, label = { Text(if (en) "All" else "सभी") })
                     FilterChip(selected = kind == FarmLearningKind.CROP_HEALTH, onClick = { kind = FarmLearningKind.CROP_HEALTH }, label = { Text(if (en) "Crop health" else "फसल स्वास्थ्य") })
                     FilterChip(selected = kind == FarmLearningKind.FIELD_NOTE, onClick = { kind = FarmLearningKind.FIELD_NOTE }, label = { Text(if (en) "Field notes" else "खेत नोट") })
+                }
+            }
+            if (onOpenArticles != null) item {
+                OutlinedButton(onClick = onOpenArticles, modifier = Modifier.fillMaxWidth().testTag("reference_articles_open")) {
+                    Text(if (en) "Offline learning articles" else "ऑफ़लाइन खेती के लेख")
                 }
             }
             items(cards, key = { it.id }) { card ->

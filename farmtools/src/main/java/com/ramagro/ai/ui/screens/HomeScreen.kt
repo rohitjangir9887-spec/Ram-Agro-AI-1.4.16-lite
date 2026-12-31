@@ -21,8 +21,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -43,7 +41,6 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.ramagro.ai.R
 import com.ramagro.ai.data.local.FarmEntity
-import com.ramagro.ai.data.model.AgriArticle
 import com.ramagro.ai.data.model.WeatherData
 import com.ramagro.ai.data.model.WeatherLoadStatus
 import com.ramagro.ai.ui.components.*
@@ -71,7 +68,6 @@ fun HomeScreen(
     locationName: String,
     weather: WeatherData,
     savedFarms: List<FarmEntity>,
-    articles: List<AgriArticle>,
     unreadCount: Int,
     nimKeySet: Boolean,
     speakingId: String?,
@@ -84,7 +80,6 @@ fun HomeScreen(
     onOpenMapMeasure: () -> Unit,
     onOpenMandi: () -> Unit,
     onOpenGpt: (String) -> Unit,
-    onOpenArticle: (String) -> Unit,
     onExit: () -> Unit = {},
     farmerAreaLabel: String? = null,
 ) {
@@ -615,11 +610,10 @@ fun HomeScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(t("खेती का ऑफ़लाइन गाइड", "Offline farm guide"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = c.primary, modifier = Modifier.size(14.dp))
+                                Text(t("राम एग्रो AI से पूछें", "Ask Ram Agro AI"), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Text(
-                                t("फ़सल, खाद और योजना के ऑफ़लाइन संदर्भ", "Saved references on crops, inputs & schemes"),
+                                t("फसल, खाद और खेती योजना पर सवाल", "Ask about crops, inputs and farm planning"),
                                 fontSize = 11.2.sp,
                                 color = c.text2,
                                 maxLines = 1,
@@ -673,7 +667,7 @@ fun HomeScreen(
                 ) {
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (aiQuery.isEmpty()) {
-                            Text(t("ऑफ़लाइन गाइड से पूछें…", "Search the offline farm guide…"), fontSize = 13.sp, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(t("खेती से जुड़ा सवाल लिखें…", "Ask a farming question…"), fontSize = 13.sp, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         BasicTextField(
                             value = aiQuery,
@@ -684,7 +678,7 @@ fun HomeScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    IconButton(onClick = { onOpenGpt("") }) {
+                    IconButton(onClick = { onNavigate("agrigpt") }) {
                         Icon(Icons.Default.MenuBook, contentDescription = t("ऑफ़लाइन गाइड खोलें", "Open offline guide"), tint = c.text2, modifier = Modifier.size(18.dp))
                     }
                     IconButton(
@@ -712,7 +706,7 @@ fun HomeScreen(
             }
         }
 
-        // 6. Main Services 4x2 Grid
+        // 6. Main Services: actual shortcuts, responsive equal-width/equal-height tiles.
         item {
             Column {
                 SectionHeader(
@@ -721,35 +715,43 @@ fun HomeScreen(
                     onAction = { onNavigate("services") }
                 )
                 Spacer(Modifier.height(6.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    services.chunked(4).forEach { rowItems ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            rowItems.forEach { svc ->
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable(onClick = svc.action)
-                                        .padding(vertical = 6.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Box(
-                                        modifier = Modifier.size(46.dp).clip(RoundedCornerShape(13.dp)).background(svc.bg),
-                                        contentAlignment = Alignment.Center
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                    val columns = when {
+                        maxWidth < 260.dp || fontScale > 1.5f -> 2
+                        maxWidth < 380.dp || fontScale > 1.15f -> 3
+                        else -> 4
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        services.chunked(columns).forEach { rowItems ->
+                            Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                rowItems.forEach { svc ->
+                                    Column(
+                                        modifier = Modifier.weight(1f).heightIn(min = 68.dp).fillMaxHeight()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable(onClick = svc.action)
+                                            .testTag("farm_home_service_${svc.id}")
+                                            .padding(vertical = 6.dp, horizontal = 3.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        Icon(svc.icon, contentDescription = null, tint = svc.fg, modifier = Modifier.size(22.dp))
+                                        Box(
+                                            modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(svc.bg),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(svc.icon, contentDescription = null, tint = svc.fg, modifier = Modifier.size(21.dp))
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = t(svc.hi, svc.en),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = c.text,
+                                            textAlign = TextAlign.Center
+                                        )
                                     }
-                                    Spacer(Modifier.height(5.dp))
-                                    Text(
-                                        text = t(svc.hi, svc.en),
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = c.text,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
                                 }
+                                repeat(columns - rowItems.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                     }
@@ -757,108 +759,71 @@ fun HomeScreen(
             }
         }
 
-        // Official market data remains a real, explicit portal action. No bundled rates or inventory.
+        // 9. Real saved outline preview; never draw a fabricated farm, road or river.
         item {
-            RaCard(onClick = onOpenMandi) {
-                SectionHeader(title = t("आधिकारिक मंडी भाव", "Official mandi prices"), actionLabel = t("e-NAM खोलें", "Open e-NAM"), onAction = onOpenMandi)
-                Text(t("सरकारी Agmarknet डैशबोर्ड पर आज के उपलब्ध भाव देखें। इस ऐप में कोई अनुमानित या नकली भाव नहीं हैं।", "View available prices on the official Agmarknet dashboard. No invented local prices or inventory."), fontSize = 12.sp, color = c.textMuted)
-            }
-        }
-
-        // 8. Today's Advice & Tasks
-        item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                RaCard(modifier = Modifier.weight(1f), containerColor = c.mintCard, onClick = { onNavigate("weather") }) {
-                    Icon(Icons.Default.Lightbulb, contentDescription = null, tint = c.primary, modifier = Modifier.size(19.dp))
-                    Spacer(Modifier.height(4.dp))
-                    Text(t("आज की सलाह", "Today's Advice"), style = MaterialTheme.typography.titleMedium, color = c.text)
-                    Text(
-                        when (weather.sprayOk) {
-                            true -> t("मौसम अनुकूल दिख रहा है — दवा लेबल जाँचें।", "Forecast favourable — check label.")
-                            false -> t("तेज़ हवा/बारिश/गर्मी — स्प्रे टालें।", "Wind/rain/heat risk — hold spray.")
-                            null -> t("मौसम डेटा उपलब्ध होने पर जांचें।", "Check once forecast loads.")
-                        },
-                        fontSize = 12.sp, color = c.text2
-                    )
+            val preview = remember(savedFarms) { latestSavedFieldPreview(savedFarms) }
+            RaCard(modifier = Modifier.testTag("farm_home_map_card"), onClick = { onNavigate("map") }) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(t("खेत का नक्शा", "Farm Map"), style = MaterialTheme.typography.titleMedium, color = c.text,
+                        modifier = Modifier.weight(1f))
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = t("नक्शा खोलें", "Open map"), tint = c.text2)
                 }
-            }
-        }
-
-        // 9. Farm Map Preview Card
-        item {
-            RaCard {
-                SectionHeader(
-                    title = t("खेत का नक्शा", "Farm Map"),
-                    actionLabel = t("नक्शा खोलें", "Open Map"),
-                    onAction = { onNavigate("map") }
-                )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(108.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(c.pistachioCard)
-                        .border(1.dp, c.divider, RoundedCornerShape(12.dp))
-                        .clickable { onNavigate("map") }
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp)
+                        .clip(RoundedCornerShape(12.dp)).background(c.surface2)
+                        .border(1.dp, c.divider, RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val w = size.width
-                        val h = size.height
-                        drawRoundRect(c.sageCard, Offset(w * 0.05f, h * 0.14f), Size(w * 0.22f, h * 0.36f), CornerRadius(12f))
-                        drawRoundRect(c.greenTint, Offset(w * 0.31f, h * 0.10f), Size(w * 0.23f, h * 0.40f), CornerRadius(12f))
-                        drawRoundRect(c.sageCard, Offset(w * 0.59f, h * 0.14f), Size(w * 0.24f, h * 0.36f), CornerRadius(12f))
-                        val road = Path().apply {
-                            moveTo(0f, h * 0.60f)
-                            quadraticTo(w * 0.38f, h * 0.48f, w * 0.65f, h * 0.62f)
-                            lineTo(w, h * 0.50f)
+                    if (preview != null) {
+                        Canvas(Modifier.fillMaxWidth().height(120.dp).testTag("farm_home_map_saved_outline")) {
+                            val square = minOf(size.width, size.height) * .80f
+                            val left = (size.width - square) / 2f
+                            val top = (size.height - square) / 2f
+                            val shape = Path().apply {
+                                preview.points.forEachIndexed { index, point ->
+                                    val x = left + point.x * square
+                                    val y = top + point.y * square
+                                    if (index == 0) moveTo(x, y) else lineTo(x, y)
+                                }
+                                close()
+                            }
+                            drawPath(shape, color = c.primary.copy(alpha = .16f))
+                            drawPath(shape, color = c.primary, style = Stroke(width = 2.5.dp.toPx()))
                         }
-                        drawPath(road, color = c.surface, style = Stroke(width = 14f))
-                        val river = Path().apply {
-                            moveTo(w * 0.52f, 0f)
-                            quadraticTo(w * 0.56f, h * 0.45f, w * 0.49f, h)
+                    } else {
+                        Column(Modifier.padding(12.dp).testTag("farm_home_map_empty"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Default.Map, contentDescription = null, tint = c.primary, modifier = Modifier.size(32.dp))
+                            Text(t("कोई खेत सीमा सहेजी नहीं गई", "No saved field boundary yet"),
+                                style = MaterialTheme.typography.bodySmall, color = c.text, textAlign = TextAlign.Center)
+                            Text(t("नक्शा खोलें या GPS से मापें", "Open map or measure with GPS"),
+                                style = MaterialTheme.typography.labelSmall, color = c.textMuted, textAlign = TextAlign.Center)
                         }
-                        drawPath(river, color = c.skyCard, style = Stroke(width = 12f))
-                        val poly = Path().apply {
-                            moveTo(w * 0.22f, h * 0.38f)
-                            lineTo(w * 0.39f, h * 0.30f)
-                            lineTo(w * 0.43f, h * 0.72f)
-                            lineTo(w * 0.26f, h * 0.80f)
-                            close()
-                        }
-                        drawPath(poly, color = Color(0x3300875A))
-                        drawPath(poly, color = Color(0xFF00875A), style = Stroke(width = 4f))
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = c.surface,
-                        border = BorderStroke(1.dp, c.border),
-                        modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
-                    ) {
-                        Text(
-                            text = if (savedFarms.isNotEmpty()) "${"%.2f".format(Locale.US, totalAreaBigha)} ${t("बीघा सहेजा गया", "Bigha saved")}" else t("GPS से खेत सीमा मापें", "Measure boundary with GPS"),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = c.text,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrimaryButton(t("नक्शा देखें", "Open Map"), { onNavigate("map") }, Modifier.weight(1f), ButtonVariant.OUTLINE, Icons.Default.LocationOn, compact = true)
-                    PrimaryButton(t("खेत नापें", "Measure"), onOpenMapMeasure, Modifier.weight(1f), ButtonVariant.SOFT, Icons.Default.SquareFoot, compact = true)
+                if (preview != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(preview.name + " · " + String.format(Locale.US, "%.2f", preview.areaBigha) + " " + t("बीघा", "bigha"),
+                        style = MaterialTheme.typography.bodySmall, color = c.text)
+                    Text(t("अंतिम सहेजी सीमा · ऑफ़लाइन · सर्वेक्षण नहीं", "Latest saved outline · offline · not a survey"),
+                        style = MaterialTheme.typography.labelSmall, color = c.textMuted)
                 }
+                Spacer(Modifier.height(8.dp))
+                PrimaryButton(t("खेत नापें", "Measure field"), onOpenMapMeasure, Modifier.fillMaxWidth(),
+                    ButtonVariant.SOFT, Icons.Default.SquareFoot, compact = true)
             }
         }
 
-        // 11. Schemes & Learning Previews
+        // 11. Saved records and government schemes
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(
                     title = t("योजनाएँ व खेती ज्ञान", "Schemes & Learning"),
-                    actionLabel = t("सभी लेख", "Articles"),
-                    onAction = { onNavigate("articles") }
+                    actionLabel = t("खेती गाइड", "Guides"),
+                    onAction = { onNavigate("agrigpt") }
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     RaCard(modifier = Modifier.weight(1f), onClick = { onNavigate("reports") }) {
@@ -872,21 +837,6 @@ fun HomeScreen(
                         Spacer(Modifier.height(4.dp))
                         Text(t("सरकारी योजनाएँ", "Govt Schemes"), style = MaterialTheme.typography.titleMedium, color = c.text)
                         Text(t("PM-KISAN, PMFBY, KCC", "Official links"), fontSize = 12.sp, color = c.textMuted)
-                    }
-                }
-                articles.take(2).forEach { a ->
-                    RaCard(onClick = { onOpenArticle(a.id) }) {
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Icon(Icons.Default.MenuBook, contentDescription = null, tint = c.primary, modifier = Modifier.size(13.dp))
-                                    Text("${a.tag} · ${a.readTime}", fontSize = 11.5.sp, color = c.textMuted)
-                                }
-                                Spacer(Modifier.height(2.dp))
-                                Text(a.title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-                            }
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = c.textMuted)
-                        }
                     }
                 }
             }

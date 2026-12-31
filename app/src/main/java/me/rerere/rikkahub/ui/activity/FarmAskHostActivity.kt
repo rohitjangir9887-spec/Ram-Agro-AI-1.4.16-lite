@@ -53,6 +53,37 @@ class FarmAskHostActivity : ComponentActivity() {
             return
         }
         when (intent.action) {
+            FarmAskDraftContract.ACTION_ASK_QUESTION -> {
+                if (!FarmAskDraftContract.validQuestion(text)) { finish(); return }
+                lifecycleScope.launch {
+                    try {
+                        val question = text!!.trim()
+                        val assistant = resolveConfirmedFarmPhotoAssistant(settingsStore.settingsFlow.first { !it.init })
+                        if (assistant == null) {
+                            Toast.makeText(this@FarmAskHostActivity,
+                                "Save your NVIDIA key to send this question / सवाल भेजने के लिए NVIDIA key सहेजें",
+                                Toast.LENGTH_LONG).show()
+                            openDraft(ResolvedSharePayload(text = question, mimeType = "text/plain", attachments = emptyList(), reviewedFarmTextDraft = true))
+                        } else {
+                            val id = Uuid.random()
+                            val conversation = Conversation.ofId(id = id, assistantId = assistant.id, messages = emptyList())
+                                .copy(title = question.take(60), enabledLorebookIds = emptySet(), enabledAdditionalContextIds = emptySet())
+                            chatService.ensureConversationPersistenceMode(id, ChatPersistenceMode.PERSIST_ON_REPLY)
+                            chatService.saveConversation(id, conversation, preserveConsolidation = true)
+                            chatService.sendMessage(id, listOf(UIMessagePart.Text(question)),
+                                persistenceMode = ChatPersistenceMode.PERSIST_ON_REPLY,
+                                userInitiated = true, isolatedFarmQuestion = true)
+                            startActivity(Intent(this@FarmAskHostActivity, RouteActivity::class.java).apply {
+                                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                putExtra(RouteActivity.EXTRA_CONVERSATION_ID, id.toString())
+                            })
+                        }
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) {
+                        Toast.makeText(this@FarmAskHostActivity, "Could not open AI chat / AI चैट नहीं खुली", Toast.LENGTH_LONG).show()
+                    } finally { finish() }
+                }
+            }
             FarmAskDraftContract.ACTION -> {
                 openDraft(ResolvedSharePayload(text = text!!, mimeType = "text/plain", attachments = emptyList(),
                     reviewedFarmTextDraft = true))
