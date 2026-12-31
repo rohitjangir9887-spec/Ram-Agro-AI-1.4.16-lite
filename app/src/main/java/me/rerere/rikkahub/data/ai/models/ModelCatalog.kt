@@ -36,9 +36,9 @@ private const val MODEL_CATALOG_FILE_NAME = "lastchat_catalog.json"
 private const val MODEL_CATALOG_FILE_PATH = "$MODEL_CATALOG_DIR_NAME/$MODEL_CATALOG_FILE_NAME"
 private const val MODEL_CATALOG_ASSET_NAME = "lastchat_catalog.json"
 private const val MODEL_CATALOG_URL =
-    "https://raw.githubusercontent.com/rohitjangir9887-spec/LastChat-new-rohit-/codex/lastchat-agriculture-lite-1.4.16/catalog/lastchat_catalog.json"
+    "https://raw.githubusercontent.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/main/catalog/lastchat_catalog.json"
 private const val CATALOG_RAW_BASE_URL =
-    "https://raw.githubusercontent.com/rohitjangir9887-spec/LastChat-new-rohit-/codex/lastchat-agriculture-lite-1.4.16/catalog/"
+    "https://raw.githubusercontent.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/main/catalog/"
 
 enum class ModelCatalogSource {
     BUNDLED,

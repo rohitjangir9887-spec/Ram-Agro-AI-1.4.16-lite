@@ -37,7 +37,7 @@ object UnsupportedFileTransformer : InputMessageTransformer {
                             return@map UIMessagePart.Text(litePdfUnsupportedNotice(part.fileName))
                         }
                         if (part.mime.trim().startsWith("audio/", ignoreCase = true)) {
-                            return@map UIMessagePart.Text("[Audio attachment preserved locally. Voice and audio processing are unavailable in LastChat Lite.]")
+                            return@map UIMessagePart.Text("[Audio attachment preserved locally. Voice and audio processing are unavailable in Ram Agro AI.]")
                         }
                         // Supported native types (Images/Video/Text)
                         val isNative = part.mime.startsWith("image/") ||
@@ -54,7 +54,7 @@ object UnsupportedFileTransformer : InputMessageTransformer {
                             part
                         }
                     }
-                    is UIMessagePart.Audio -> UIMessagePart.Text("[Audio attachment preserved locally. Voice and audio processing are unavailable in LastChat Lite.]")
+                    is UIMessagePart.Audio -> UIMessagePart.Text("[Audio attachment preserved locally. Voice and audio processing are unavailable in Ram Agro AI.]")
                     is UIMessagePart.Image -> {
                         if (!modelSupportsImages) {
                             val filename = part.url.substringAfterLast("/").substringBefore("?").ifEmpty { "image.jpg" }

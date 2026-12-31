@@ -44,7 +44,7 @@ fun SettingAboutPage() {
     val openReleases: () -> Unit = {
         // This fork is the app's release source. Never present upstream APKs as app updates.
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,
-            Uri.parse("https://github.com/rohitjangir9887-spec/LastChat-new-rohit-/releases"))) }
+            Uri.parse("https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/releases"))) }
             .onFailure { toaster.show(message = context.getString(R.string.fh_update_open_failed), type = ToastType.Info) }
     }
 
@@ -87,7 +87,7 @@ fun SettingAboutPage() {
                     context.startActivity(
                         Intent(
                             Intent.ACTION_VIEW,
-                            Uri.parse("https://github.com/rohitjangir9887-spec/LastChat-new-rohit-"),
+                            Uri.parse("https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite"),
                         ),
                     )
                 },

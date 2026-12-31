@@ -122,7 +122,7 @@ internal class PhoneUseTouchCursor(
         ).apply {
             gravity = Gravity.TOP or Gravity.LEFT
             x = 0; y = 0
-            title = "LastChat touch feedback"
+            title = "Ram Agro AI touch feedback"
             if (Build.VERSION.SDK_INT >= 30) {
                 setFitInsetsTypes(0)
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS

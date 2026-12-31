@@ -221,7 +221,7 @@ fun A2uiSurfaceCard(
         if (text.isBlank()) return
         scope.launch {
             runCatching {
-                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("LastChat UI", text)))
+                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Ram Agro AI UI", text)))
             }
             haptics.perform(HapticPattern.Pop)
             toaster.show("Copied", type = ToastType.Success)

@@ -65,7 +65,7 @@ class ProviderManager(
     fun <T : ProviderSetting> getProviderByType(setting: T): Provider<T> {
         if (nvidiaOnly) {
             require(setting is ProviderSetting.OpenAI && setting.isNvidiaNim() && setting.subscriptionAccount == null && setting.enabled) {
-                "LastChat Lite supports only the configured NVIDIA NIM provider."
+                "Ram Agro AI supports only the configured NVIDIA NIM provider."
             }
             @Suppress("UNCHECKED_CAST")
             return getProvider("openai") as Provider<T>
