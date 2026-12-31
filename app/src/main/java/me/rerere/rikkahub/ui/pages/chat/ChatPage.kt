@@ -3020,11 +3020,30 @@ private fun androidx.compose.foundation.layout.BoxScope.ChatToolbarNewChatLayer(
                 // stored avatar data remain intact. The existing assistant picker still opens.
                 IconButton(onClick = onOpenAssistantPicker, enabled = enabled,
                     modifier = Modifier.size(topPillSize)) {
-                    androidx.compose.foundation.Image(
-                        painter = androidx.compose.ui.res.painterResource(R.drawable.about_logo),
-                        contentDescription = stringResource(R.string.app_name) + " · " + currentAssistant.name,
-                        modifier = Modifier.size(32.dp)
-                            .clip(androidx.compose.foundation.shape.CircleShape)
+                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                        me.rerere.rikkahub.ui.components.chat.AgroLogoOrbit(
+                            visible = enabled && alpha >= 0.95f,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(R.drawable.about_logo),
+                            contentDescription = stringResource(R.string.app_name) + " · " + currentAssistant.name,
+                            modifier = Modifier.size(32.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                        )
+                    }
+                }
+            } else if (currentAssistant.id == me.rerere.rikkahub.data.datastore.DEFAULT_ASSISTANT_ID &&
+                avatar == me.rerere.rikkahub.data.datastore.AGRO_ASSISTANT_AVATAR) {
+                // The migrated stock AGRO AI profile uses the actual branded resource, not the legacy blue mark.
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    me.rerere.rikkahub.ui.components.chat.AgroLogoOrbit(
+                        visible = enabled && alpha >= 0.95f, modifier = Modifier.fillMaxSize(),
+                    )
+                    me.rerere.rikkahub.ui.components.ui.UIAvatar(
+                        name = currentAssistant.name.ifBlank { "AGRO AI" },
+                        value = avatar, modifier = Modifier.size(30.dp), loading = isGenerating,
+                        onClick = if (enabled) onOpenAssistantPicker else null,
                     )
                 }
             } else me.rerere.rikkahub.ui.components.ui.UIAvatar(
