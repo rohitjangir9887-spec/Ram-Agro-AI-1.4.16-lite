@@ -40,4 +40,25 @@ class FarmCalendarLogicTest {
         assertEquals(LocalDate.of(2024, 2, 29), feb.filterNotNull().last())
         assertEquals(28, monthGrid(java.time.YearMonth.of(2026, 2)).filterNotNull().size)
     }
+    @Test fun formWriteNormalizesCalendarDatesAndDoesNotInventUnknownCropOrDate() {
+        assertEquals("", normalizedSowingDateForSave(""))
+        assertEquals("", normalizedSowingDateForSave("   "))
+        assertEquals("2026-12-05", normalizedSowingDateForSave("5/12/2026"))
+        assertEquals("2024-02-29", normalizedSowingDateForSave(" 2024-02-29 "))
+        assertNull(normalizedSowingDateForSave("2026-02-29"))
+        assertNull(normalizedSowingDateForSave("31/11/2026"))
+        assertNull(normalizedSowingDateForSave("tomorrow"))
+        assertNull(normalizedFarmCropForSave("  "))
+        assertEquals("", normalizedMapCropForSave("   "))
+        assertEquals("Fallow", normalizedMapCropForSave(" Fallow "))
+        assertNull(normalizedMapCropForSave("x".repeat(101)))
+        assertNull(normalizedFarmCropForSave("x".repeat(101)))
+        assertEquals("गेहूँ", normalizedFarmCropForSave(" गेहूँ "))
+    }
+    @Test fun unknownBoundaryCropIsDisplayedWithoutInventingAPlantOrCropAgeGraph() {
+        assertEquals("Crop not selected", displayFarmCrop("", true))
+        assertEquals("फ़सल नहीं चुनी", displayFarmCrop("  ", false))
+        assertEquals("Mustard", displayFarmCrop(" Mustard ", true))
+        assertTrue(cropAgeSamples(listOf("" to "2026-12-05"), LocalDate.of(2026, 12, 30)).isEmpty())
+    }
 }

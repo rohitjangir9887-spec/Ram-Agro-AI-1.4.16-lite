@@ -38,7 +38,8 @@ fun CalculatorScreen(
     lang: String,
     initialArea: Double,
     onBack: () -> Unit,
-    onGenerateToken: (TokenPrefill) -> Unit
+    onGenerateToken: (TokenPrefill) -> Unit,
+    onAskAi: ((String) -> Unit)? = null,
 ) {
     val c = AgroTheme.colors
     val en = lang == "en"
@@ -304,6 +305,19 @@ fun CalculatorScreen(
                             },
                             modifier = Modifier.testTag("generate_token_from_calc")
                         )
+                        if (onAskAi != null) {
+                            val summary = com.ramagro.ai.FarmAskDraft.currentFertilizerSummary(
+                                res, selectedCrop.name, res.area * unit.toAcreFactor)
+                            if (summary != null) TextButton(onClick = {
+                                val current = calculate()
+                                com.ramagro.ai.FarmAskDraft.currentFertilizerSummary(
+                                    current, selectedCrop.name, (current?.area ?: 0.0) * unit.toAcreFactor
+                                )?.let(onAskAi)
+                            },
+                                modifier = Modifier.fillMaxWidth().testTag("farm_calculator_ask_current")) {
+                                Text(if (en) "Ask AI about this calculation" else "इस गणना पर AI से पूछें")
+                            }
+                        }
                     }
                 }
             }
@@ -324,6 +338,13 @@ fun CalculatorScreen(
                                 Text("यूरिया ${h.ureaKg} kg · DAP ${h.dapKg} kg · MOP ${h.mopKg} kg", fontSize = 12.sp, color = c.text2)
                             }
                             Icon(Icons.Default.History, contentDescription = null, tint = c.textMuted, modifier = Modifier.size(18.dp))
+                        }
+                        if (onAskAi != null) {
+                            val summary = com.ramagro.ai.FarmAskDraft.calculationSummary(h)
+                            if (summary != null) TextButton(onClick = { onAskAi(summary) },
+                                modifier = Modifier.fillMaxWidth().testTag("farm_calculator_ask_saved")) {
+                                Text(if (en) "Ask AI about this saved calculation" else "इसी सहेजी गणना पर AI से पूछें")
+                            }
                         }
                     }
                 }

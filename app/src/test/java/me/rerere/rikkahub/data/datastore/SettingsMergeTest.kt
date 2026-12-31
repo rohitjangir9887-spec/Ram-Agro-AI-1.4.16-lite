@@ -1,5 +1,10 @@
 package me.rerere.rikkahub.data.datastore
 
+import me.rerere.ai.provider.NvidiaModelHealth
+import me.rerere.ai.provider.ProviderSetting
+import me.rerere.ai.provider.nvidiaAutoModel
+import me.rerere.rikkahub.ui.pages.setting.beginNvidiaMediaConsentReview
+import me.rerere.rikkahub.ui.pages.setting.confirmNvidiaMediaConsent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -57,6 +62,35 @@ class SettingsMergeTest {
         )) {
             assertEquals(null, edit.revokeChangedNvidiaMediaConsent(before).nvidiaMediaAccountId)
         }
+    }
+
+    @Test fun openMediaConsentCannotApproveChangedAccountOrReturnToOldCredential() {
+        val model = nvidiaAutoModel()
+        val account = ProviderSetting.OpenAI(baseUrl = "https://integrate.api.nvidia.com/v1",
+            apiKey = "fixture-review-a", models = listOf(model))
+        val before = Settings(providers = listOf(account), chatModelId = model.id,
+            nvidiaMediaAccountId = null, imageGenerationAutoRouting = false)
+        val review = requireNotNull(before.beginNvidiaMediaConsentReview())
+        assertEquals(account.id, before.confirmNvidiaMediaConsent(review).nvidiaMediaAccountId)
+        val renamed = before.copy(providers = listOf(account.copy(name = "Renamed")))
+        assertEquals(account.id, renamed.confirmNvidiaMediaConsent(review).nvidiaMediaAccountId)
+
+        val alternateModel = nvidiaAutoModel()
+        val alternate = account.copy(id = kotlin.uuid.Uuid.random(), apiKey = "fixture-other",
+            models = listOf(alternateModel))
+        val otherOwner = before.copy(providers = listOf(alternate), chatModelId = alternateModel.id)
+        assertSame(otherOwner, otherOwner.confirmNvidiaMediaConsent(review))
+
+        val replacement = account.copy(apiKey = "fixture-review-b")
+        NvidiaModelHealth.connectionChanged(account, replacement)
+        val changed = before.copy(providers = listOf(replacement))
+        assertSame(changed, changed.confirmNvidiaMediaConsent(review))
+        NvidiaModelHealth.connectionChanged(replacement, account)
+        assertSame(before, before.confirmNvidiaMediaConsent(review))
+        // Only a fresh explicit review of the now-current account permits a new grant.
+        val fresh = requireNotNull(before.beginNvidiaMediaConsentReview())
+        assertEquals(account.id, before.confirmNvidiaMediaConsent(fresh).nvidiaMediaAccountId)
+        NvidiaModelHealth.connectionChanged(account, null)
     }
 
     @Test fun mediaSettingsMergeWithoutDroppingConcurrentEditOrRestoringRevokedConsent() {

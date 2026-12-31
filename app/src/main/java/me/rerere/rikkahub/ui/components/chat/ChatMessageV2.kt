@@ -1219,6 +1219,8 @@ fun ChatMessageTurn(
     )
     val configuration = LocalConfiguration.current
     val maxBubbleWidth = (configuration.screenWidthDp * 0.85f).dp
+    // Parent content width still clamps tablets or split screen; assistant uses the useful phone width.
+    val maxAssistantBubbleWidth = (configuration.screenWidthDp - 16).coerceAtLeast(0).dp
     // Where this turn sits on screen, so avatars can look at what happens to it.
     val avatarStage = me.rerere.rikkahub.ui.components.avatar.animated.LocalAvatarStage.current
     val turnBounds = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
@@ -1313,7 +1315,7 @@ fun ChatMessageTurn(
                     loading = loading && isLastTurn,
                     isLastTurn = isLastTurn,
                     actionsExpanded = actionsExpanded,
-                    maxWidth = maxBubbleWidth,
+                    maxWidth = maxAssistantBubbleWidth,
                     showTokenUsage = effectiveDisplay.showTokenUsage,
                     showAssistantBubbles = effectiveDisplay.showAssistantBubbles,
                     timelineEntries = timelineEntries,
@@ -2015,6 +2017,7 @@ private fun AssistantBubbleStack(
                     onBubbleClick = onBubbleClick,
                     modifier = Modifier
                         .widthIn(max = maxWidth)
+                        .fillMaxWidth()
                         .then(if (slot.streaming) Modifier.avatarTarget(me.rerere.rikkahub.ui.components.avatar.animated.AvatarStage.Target.StreamingText) else Modifier),
                 )
             }

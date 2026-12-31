@@ -130,8 +130,9 @@ import java.util.Locale
                 val days=data?.days.orEmpty()
                 if(days.isEmpty()) Hint(stringResource(if(data==null) R.string.wx_no_live else R.string.wx_missing_data))
                 else {
+                    if (days.size < 7) Hint(stringResource(R.string.wx_days_available, days.size))
                     val cols=if(LocalDensity.current.fontScale>1.25f) 2 else 4
-                    days.take(4).withIndex().toList().chunked(cols).forEach { row ->
+                    days.take(7).withIndex().toList().chunked(cols).forEach { row ->
                         Row(Modifier.fillMaxWidth()){
                             row.forEach { (idx,d) ->
                                 Column(Modifier.weight(1f).clickable(role=Role.Button){open(WeatherDetail.Day,idx)}.padding(vertical=4.dp),
@@ -179,6 +180,13 @@ import java.util.Locale
                         }
                     }
                 }
+                WxCard(Modifier.fillMaxWidth(),{open(WeatherDetail.AirQuality,0)},tile) {
+                    Row(Modifier.padding(12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
+                        Icon(Icons.Rounded.Air,null,Modifier.size(26.dp),tint=muted)
+                        Column(Modifier.weight(1f)){Text(stringResource(R.string.wx_air_quality),color=ink,fontWeight=FontWeight.SemiBold);Hint(stringResource(R.string.wx_aqi_optional))}
+                        Icon(Icons.Rounded.KeyboardArrowRight,null,Modifier.size(18.dp),tint=muted)
+                    }
+                }
                 WxCard(Modifier.fillMaxWidth(),{open(WeatherDetail.Soil,0)},tile) {
                     Row(Modifier.padding(12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
                         Icon(Icons.Rounded.Sensors,null,Modifier.size(26.dp),tint=muted)
@@ -192,7 +200,7 @@ import java.util.Locale
             Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                 Heading(stringResource(R.string.wx_summary))
                 if(data?.days.isNullOrEmpty()) Hint(stringResource(R.string.wx_summary_empty))
-                else for (d in data!!.days.take(4)) Hint(dayLabel(d.date,data.now.time.toLocalDate(),locale)+" · "+highLow(d,locale)+" · "+measure(d.precipitationSumMm," mm",locale))
+                else for (d in data!!.days.take(7)) Hint(dayLabel(d.date,data.now.time.toLocalDate(),locale)+" · "+highLow(d,locale)+" · "+measure(d.precipitationSumMm," mm",locale))
             }
         }
         TextButton(onClick={open(WeatherDetail.Sources,0)},modifier=Modifier.fillMaxWidth()){Text(stringResource(R.string.wx_about),textAlign=TextAlign.Center)}
@@ -218,7 +226,7 @@ internal fun highLow(d:WeatherDay,locale:Locale) = measure(d.maxC,"°",locale,0)
             Text(stringResource(R.string.wx_range,hours),style=MaterialTheme.typography.labelMedium,color=ink)
             Icon(Icons.Rounded.KeyboardArrowDown,null,Modifier.size(15.dp),tint=muted)
         }
-        DropdownMenu(expanded,{expanded=false}) { listOf(12,24).forEach { count ->
+        DropdownMenu(expanded,{expanded=false}) { listOf(12,24,48).forEach { count ->
             DropdownMenuItem(text={Text(stringResource(R.string.wx_range,count))},onClick={expanded=false;onRange(count)})
         } }
     }

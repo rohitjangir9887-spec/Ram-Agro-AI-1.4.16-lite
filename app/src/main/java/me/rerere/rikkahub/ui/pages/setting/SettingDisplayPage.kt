@@ -131,6 +131,10 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
+            // Language remains reachable from the wide display settings pane.
+            if (!me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) item("farmer_language") {
+                SettingsGroup(title = stringResource(R.string.farmer_general_settings)) { FarmerLanguageSetting() }
+            }
             // Theme Settings
             item {
                 val navController = me.rerere.rikkahub.ui.context.LocalNavController.current

@@ -112,4 +112,17 @@ class FarmConnectionReliabilityTest {
         assertNull(service.cachedCityForecast(city, "en", now))
     }
 
+    @Test fun providerAndPersistedModelTimesCannotBeRelabeledAsFresh() {
+        val now = java.time.Instant.parse("2026-12-29T09:00:00Z").toEpochMilli()
+        assertTrue(FarmWeatherResponseParser.modelTimeCurrent("2026-12-29T14:30", now))
+        assertFalse(FarmWeatherResponseParser.modelTimeCurrent("2026-12-29T08:00", now))
+        assertFalse(FarmWeatherResponseParser.modelTimeCurrent("2026-12-29T16:00", now))
+        val data = WeatherData(status=WeatherLoadStatus.READY,temp=18,live=true,
+            modelTimeIso="2026-12-29T08:00",sprayOk=true)
+        val old = FarmWeatherResponseParser.cached(data, now + 300_000, "en", now)
+        assertTrue(old.isStale); assertFalse(old.live); assertNull(old.sprayOk)
+        val previouslyStale = data.copy(isStale=true,modelTimeIso="2026-12-29T14:30")
+        assertTrue(FarmWeatherResponseParser.cached(previouslyStale, now+300_000,"en",now).isStale)
+    }
+
 }

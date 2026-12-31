@@ -2,7 +2,6 @@ package me.rerere.rikkahub.ui.components.chat
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -23,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -45,7 +43,7 @@ internal enum class HostFarmNavItem(val entry: FarmEntry?, val labelRes: Int) {
 }
 
 /**
- * Approved translucent Home dock; no synthetic backdrop blur or new insets.
+ * Approved opaque Home dock; no synthetic backdrop blur or new insets.
  * Parent composer owns IME/navigation-bar insets; this bar never adds a second inset.
  */
 @Composable
@@ -55,13 +53,13 @@ internal fun HostFarmBottomNavigation(
     onHome: () -> Unit = {},
 ) {
     val darkGlass = LocalDarkMode.current
-    val activeGreen = Color(0xFF9DE77B)
+    val activeGrey = Color(0xFFE6E6E6)
     Surface(
         modifier = modifier.fillMaxWidth().testTag("host_farm_bottom_navigation"),
         shape = RoundedCornerShape(26.dp),
-        // Real alpha compositing lets the scrolling farm tools beneath remain faintly visible.
-        color = if (darkGlass) Color(0xFF090B0A).copy(alpha = .79f) else MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, if (darkGlass) Color(0xFF747975).copy(alpha = .64f) else MaterialTheme.colorScheme.outlineVariant),
+        // Approved opaque charcoal dock; cards never show through the navigation.
+        color = if (darkGlass) Color(0xFF262626) else MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, if (darkGlass) Color(0xFF626262) else MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
             Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 3.dp, vertical = 3.dp)
@@ -94,8 +92,7 @@ internal fun HostFarmBottomNavigation(
                     val iconBackground = when {
                         !darkGlass -> Modifier.background(if (highlighted) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                         prominent -> Modifier.background(Color(0xFFF4F6F4))
-                        selected -> Modifier.background(Brush.radialGradient(listOf(activeGreen.copy(alpha = .24f), activeGreen.copy(alpha = .05f))))
-                            .border(.7.dp, activeGreen.copy(alpha = .34f), iconShape)
+                        selected -> Modifier.background(activeGrey)
                         else -> Modifier
                     }
                     val iconModifier = if (prominent) Modifier.size(35.dp)
@@ -106,7 +103,7 @@ internal fun HostFarmBottomNavigation(
                             modifier = Modifier.size(if (prominent) 23.dp else 21.dp),
                             tint = when {
                                 darkGlass && prominent -> Color(0xFF101613)
-                                darkGlass && selected -> activeGreen
+                                darkGlass && selected -> Color(0xFF303030)
                                 darkGlass -> Color(0xFFD4D8D5)
                                 highlighted -> MaterialTheme.colorScheme.onPrimaryContainer
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -119,7 +116,7 @@ internal fun HostFarmBottomNavigation(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         textAlign = TextAlign.Center,
                         color = when {
-                            darkGlass && selected -> activeGreen
+                            darkGlass && selected -> Color(0xFFF3F3F3)
                             darkGlass -> Color(0xFFBBC0BC)
                             selected -> MaterialTheme.colorScheme.onSurface
                             else -> MaterialTheme.colorScheme.onSurfaceVariant

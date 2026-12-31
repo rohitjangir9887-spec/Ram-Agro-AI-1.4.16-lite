@@ -15,4 +15,5 @@
     <string name="background_reply_status_blocked">Not protected: notifications or the Active chat replies channel are off. Tap to open Android notification settings.</string>
     <string name="background_reply_status_ready">Ready for replies you start with the app open. Android may still interrupt long-running work.</string>
     <string name="background_reply_status_settings_unavailable">In Android Settings, open Ram Agro AI notifications and enable Active chat replies.</string>
+    <string name="background_reply_completed_notification">Your reply is ready. Open the chat to read it.</string>
 </resources>

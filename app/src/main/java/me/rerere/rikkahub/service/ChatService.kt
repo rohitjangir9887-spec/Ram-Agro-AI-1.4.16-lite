@@ -1,16 +1,13 @@
 package me.rerere.rikkahub.service
 
-import android.Manifest
 import android.app.Application
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.util.Log
 import androidx.annotation.StringRes
 import me.rerere.rikkahub.data.datastore.getAssistantById
 import me.rerere.rikkahub.utils.LogUtil
-import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
@@ -85,10 +82,8 @@ import me.rerere.search.KeylessSearchService
 import me.rerere.search.SearchCommonOptions
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import me.rerere.rikkahub.RouteActivity
 import me.rerere.rikkahub.data.ai.GenerationChunk
@@ -123,8 +118,6 @@ import me.rerere.rikkahub.data.model.preserveNewerContextSummary
 import me.rerere.rikkahub.data.model.ContextManagementMode
 import me.rerere.rikkahub.data.model.effectiveContextManagementMode
 import me.rerere.rikkahub.data.model.contextCompressionPolicy
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -712,6 +705,8 @@ class ChatService(
 
     private val generationJobs = generationTasks.jobs
     internal val backgroundReplies = BackgroundReplyRegistry()
+    internal fun backgroundReplyProtectionEnabled(): Boolean =
+        settingsStore.settingsFlow.value.displaySetting.keepRepliesRunningInBackground
     private val interruptedReplies = openInterruptedReplyLedger(context)
     val interruptedReplyIds: StateFlow<Set<Uuid>> = interruptedReplies.interrupted
 
@@ -2001,8 +1996,11 @@ class ChatService(
                         cleanedConversation.currentMessages.lastOrNull()?.hasDurableAssistantProgress() == true &&
                         !suppressCompletionNotification &&
                         !localTools.phoneUseManager.ownsCompletion(conversationId) &&
-                        !isForeground.value &&
-                        settings.displaySetting.enableNotificationOnMessageGeneration
+                        getConversationPersistenceMode(conversationId) != ChatPersistenceMode.TEMPORARY &&
+                        shouldPostReplyNotice(
+                            settingsStore.settingsFlow.value.displaySetting.enableNotificationOnMessageGeneration,
+                            isForeground.value, replyChannelAllowed(context, CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID)
+                        )
                     ) {
                         sendGenerationDoneNotification(conversationId)
                     }
@@ -2239,7 +2237,8 @@ class ChatService(
             // models get the image (injected as a follow-up USER message via
             // TOOL_RESULT_INJECT_USER_IMAGE_PARTS_KEY so it isn't stuffed into a tool result);
             // non-vision models get OCR text.
-            if (settings.assistantOverlayConfig.attachScreenshot && AssistScreenHolder.hasFreshScreenshot()) {
+            if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled &&
+                settings.assistantOverlayConfig.attachScreenshot && AssistScreenHolder.hasFreshScreenshot()) {
                 add(createLookAtScreenTool(model))
             }
         }.withUniqueToolNames()
@@ -2847,8 +2846,10 @@ class ChatService(
     private suspend fun noteBackgroundReplyFailure(conversationId: Uuid) {
         if (isForeground.value || conversationDeletionLedger.isTombstoned(conversationId)) return
         val marked = withContext(Dispatchers.IO) { interruptedReplies.interruptIfActive(conversationId) }
-        if (marked && !isForeground.value && settingsStore.settingsFlow.value.displaySetting.enableNotificationOnMessageGeneration &&
-            ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (marked && shouldPostReplyNotice(
+                settingsStore.settingsFlow.value.displaySetting.enableNotificationOnMessageGeneration,
+                isForeground.value, replyChannelAllowed(context, CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID)
+            )
         ) {
             runCatching {
                 val notification = NotificationCompat.Builder(context, CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID)
@@ -2866,12 +2867,14 @@ class ChatService(
 
     // 发送生成完成通知
     private fun sendGenerationDoneNotification(conversationId: Uuid) {
-        val conversation = getConversationFlow(conversationId).value
-        val contentPreview = conversation.currentMessages.lastOrNull()?.toContentText()?.take(50).orEmpty()
+        if (conversationDeletionLedger.isTombstoned(conversationId) ||
+            getConversationPersistenceMode(conversationId) == ChatPersistenceMode.TEMPORARY ||
+            !shouldPostReplyNotice(settingsStore.settingsFlow.value.displaySetting.enableNotificationOnMessageGeneration,
+                isForeground.value, replyChannelAllowed(context, CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID))) return
         val notification =
             NotificationCompat.Builder(context, CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID)
                 .setContentTitle(context.getString(R.string.notification_chat_done_title))
-                .setContentText(contentPreview)
+                .setContentText(context.getString(R.string.background_reply_completed_notification))
                 .setSmallIcon(R.drawable.ic_notification)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setAutoCancel(true)
@@ -2879,13 +2882,6 @@ class ChatService(
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setContentIntent(getPendingIntent(context, conversationId))
 
-        if (ActivityCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
         runCatching { NotificationManagerCompat.from(context).notify(conversationId.toString(), 1, notification.build()) }
     }
 

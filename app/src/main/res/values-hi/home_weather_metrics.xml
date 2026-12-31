@@ -7,5 +7,5 @@
     <string name="fh_day_phase_day">दिन</string>
     <string name="fh_day_phase_night">रात</string>
     <string name="fh_metric_unavailable">उपलब्ध नहीं</string>
-    <string name="fh_weather_estimate_note">Open-Meteo के क्षेत्रीय अनुमान; मिट्टी की नमी खेत के सेंसर का माप नहीं है। सिंचाई या छिड़काव से पहले खेत की जाँच करें।</string>
+    <string name="fh_weather_estimate_note">Open-Meteo क्षेत्रीय अनुमान। बारिश: आज की अधिकतम संभावना; मिट्टी की नमी: 0–1 सेमी, खेत का सेंसर नहीं। सिंचाई या छिड़काव से पहले खेत जाँचें।</string>
 </resources>

@@ -206,6 +206,10 @@ fun MyFarmsScreen(
                         onValueChange = { sowingDate = it },
                         label = { Text(if (en) "Sowing Date (optional)" else "बुवाई तिथि (वैकल्पिक)") },
                         placeholder = { Text("YYYY-MM-DD") },
+                        isError = normalizedSowingDateForSave(sowingDate) == null,
+                        supportingText = if (normalizedSowingDateForSave(sowingDate) == null) ({
+                            Text(if (en) "Enter a valid date or leave blank" else "सही तिथि दें या खाली छोड़ें")
+                        }) else null,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -215,7 +219,8 @@ fun MyFarmsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PrimaryButton(
                             text = if (savingFarm) { if (en) "Saving…" else "सेव हो रहा है…" } else if (en) "Save Offline" else "सेव करें",
-                            enabled = !saving && farmBigha.toDoubleOrNull()?.let { it.isFinite() && it > 0 && it <= 210000 } == true,
+                            enabled = !saving && farmBigha.toDoubleOrNull()?.let { it.isFinite() && it > 0 && it <= 210000 } == true &&
+                                normalizedFarmCropForSave(farmCrop) != null && normalizedSowingDateForSave(sowingDate) != null,
                             icon = Icons.Default.Check,
                             onClick = {
                                 if (!savingFarm) {
@@ -310,7 +315,7 @@ fun MyFarmsScreen(
                     Box(Modifier.fillMaxWidth()) {
                         val generalLabel = if (en) "General activity (no field)" else "सामान्य काम (बिना खेत)"
                         OutlinedTextField(
-                            value = chosenDiaryFarm?.let { "${it.name} · ${it.crop}" }
+                            value = chosenDiaryFarm?.let { "${it.name} · ${displayFarmCrop(it.crop, en)}" }
                                 ?: if (diaryFarmId == 0L) generalLabel else "",
                             enabled = !savingDiary,
                             onValueChange = {},
@@ -330,7 +335,7 @@ fun MyFarmsScreen(
                                 diaryFarmMenuOpen = false
                             })
                             farms.forEach { farm ->
-                                DropdownMenuItem(text = { Text("${farm.name} · ${farm.crop}") }, onClick = {
+                                DropdownMenuItem(text = { Text("${farm.name} · ${displayFarmCrop(farm.crop, en)}") }, onClick = {
                                     diaryFarmId = farm.id
                                     diaryFarmMenuOpen = false
                                 })
@@ -508,8 +513,7 @@ fun MyFarmsScreen(
     }
 
     editCropTarget?.let { target ->
-        val valid = editedCrop.trim().isNotBlank() && editedCrop.trim().length <= 100 &&
-            (editedSowing.isBlank() || runCatching { java.time.LocalDate.parse(editedSowing.trim()) }.isSuccess)
+        val valid = normalizedFarmCropForSave(editedCrop) != null && normalizedSowingDateForSave(editedSowing) != null
         AlertDialog(
             onDismissRequest = { if (!savingCrop) editCropTarget = null },
             title = { Text(if (en) "Edit crop and sowing date" else "फसल और बुवाई तिथि बदलें") },
@@ -519,7 +523,11 @@ fun MyFarmsScreen(
                     OutlinedTextField(editedCrop, { editedCrop = it }, enabled = !savingCrop, singleLine = true,
                         label = { Text(if (en) "Crop" else "फसल") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(editedSowing, { editedSowing = it }, enabled = !savingCrop, singleLine = true,
-                        label = { Text(if (en) "Sowing date (YYYY-MM-DD)" else "बुवाई तिथि (YYYY-MM-DD)") }, modifier = Modifier.fillMaxWidth())
+                        label = { Text(if (en) "Sowing date (YYYY-MM-DD)" else "बुवाई तिथि (YYYY-MM-DD)") },
+                        isError = normalizedSowingDateForSave(editedSowing) == null,
+                        supportingText = if (normalizedSowingDateForSave(editedSowing) == null) ({
+                            Text(if (en) "Enter a valid date or leave blank" else "सही तिथि दें या खाली छोड़ें")
+                        }) else null, modifier = Modifier.fillMaxWidth())
                     if (cropSaveFailed) Text(if (en) "Not saved. Try again." else "सेव नहीं हुआ। फिर कोशिश करें।", color = c.error)
                 }
             },
@@ -605,7 +613,7 @@ private fun FarmCard(
                         }
                     }
                     Text(
-                        text = "${farm.crop} · ${farm.areaBigha} ${if (en) "Bigha" else "बीघा"} (${"%.3f".format(Locale.US, farm.areaAcre)} ${if (en) "Acre" else "एकड़"})",
+                        text = "${displayFarmCrop(farm.crop, en)} · ${farm.areaBigha} ${if (en) "Bigha" else "बीघा"} (${"%.3f".format(Locale.US, farm.areaAcre)} ${if (en) "Acre" else "एकड़"})",
                         fontSize = 12.5.sp,
                         color = c.text2
                     )

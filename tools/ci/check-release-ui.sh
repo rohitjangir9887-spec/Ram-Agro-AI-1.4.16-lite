@@ -26,8 +26,8 @@ def matches(e,labels):
     # Compose can flatten the caption and description of a single clickable row.
     def hit(v,l):
         if l=="@history_count": return bool(re.fullmatch(r"View model history \([0-9]+\)",v))
-        if l in ("@permission_row","@permissions_hub","@prompt_row","@style_anchor"):
-            title={"@permission_row":"Accessibility permission","@permissions_hub":"Permissions & Connections","@prompt_row":"Prompt","@style_anchor":"Adaptive"}[l]
+        if l in ("@permission_row","@permissions_hub","@farmer_ai_entry","@farmer_display_entry","@farmer_storage_entry","@farmer_notification_row","@farmer_connection_row","@prompt_row","@style_anchor"):
+            title={"@permission_row":"Accessibility permission","@permissions_hub":"Permissions & Connections","@farmer_ai_entry":"AI service","@farmer_display_entry":"Display & theme","@farmer_storage_entry":"Chat storage","@farmer_notification_row":"Notifications","@farmer_connection_row":"AI connection","@prompt_row":"Prompt","@style_anchor":"Adaptive"}[l]
             return v==title or v.startswith((title+"\n",title+", "))
         return v==l
     return any(hit(v,l) for v in (e.get("text",""),e.get("content-desc","")) for l in labels)
@@ -38,12 +38,28 @@ def find(root,p,labels):
           for v in (e.get("text",""),e.get("content-desc","")) if v]
     phone_card=(has("@permission_row") and any(
         re.search(r"Ram Agro AI Phone Control[^\w]*(?:Off|On)\b",v) for v in vals))
+    def legacy_row(title):
+        return any(v==title or v.startswith((title+"\n",title+", ")) for v in vals)
+    farmer_rows=("@permissions_hub","All AGRO AI Features","@farmer_ai_entry","Language & appearance","@farmer_display_entry","Data & storage","@farmer_storage_entry","About")
+    farmer_root=has("Settings") and sum(has(v) for v in farmer_rows)>=2 and not any(legacy_row(v) for v in ("Default Models","Providers","Characters","Add-ons","Plugins","Web Access","Skills","Lorebooks","Advanced Settings"))
     for l in labels:
         if l=="@settings_root":
             rows=("Advanced Settings","Characters","Add-ons","Default Models","Providers","Plugins","Web Access","@permissions_hub","Workspace","Data Management","Chat Storage","About")
-            if has("Settings","General Settings","Models & Services","Data Settings") and (sum(has(v) for v in rows)>=2 or (phone_card and has("Settings"))): return True
+            if farmer_root or (has("Settings","General Settings","Models & Services","Data Settings") and (sum(has(v) for v in rows)>=2 or (phone_card and has("Settings")))): return True
+        elif l=="@farmer_settings_root":
+            if farmer_root: return True
         elif l=="@phone_card":
             if phone_card: return True
+        elif l=="@farmer_permissions":
+            if has("@permissions_hub") and has("Core permissions") and has("Choose only what you need. Photos use the Android chooser; no broad storage permission.") and not phone_card and not has("Accessibility permission","Legacy notification access"): return True
+        elif l=="@farmer_permission_channels":
+            if has("@permissions_hub") and has("Notification channels") and all(any(v.startswith(prefix) for v in vals) for prefix in ("Farm alerts: ","Background replies: ","Reply completed: ")) and not phone_card and not has("Legacy notification access"): return True
+        elif l=="@farmer_permission_ai":
+            if has("@permissions_hub") and has("AI connection") and has("Manage connection") and has("No key saved · set up later if needed") and not phone_card and not has("Legacy notification access"): return True
+        elif l=="@farmer_display":
+            if has("Advanced Settings") and has("Theme Settings","Color Mode","UI Customization"): return True
+        elif l=="@farmer_chat_storage":
+            if has("Chat Storage") and has("App storage","Memory embeddings"): return True
         elif l=="@phone_disclosure":
             if has("Accessibility permission") and has("Open accessibility settings") and has("Cancel"): return True
         elif l=="@characters":
@@ -116,6 +132,12 @@ def find(root,p,labels):
             if has("Default Models") and has("Automatic · NVIDIA") and has("AI Power"): return True
         elif l=="@lite_media":
             if has("Default Models") and has("Automatic image and video creation") and has("Not allowed"): return True
+        elif l=="@farmer_models":
+            if all(has(t) for t in ("AI service","Automatic help","Manage connection")) and not has("AI Power","Default Models"): return True
+        elif l=="@farmer_media":
+            if all(has(t) for t in ("AI service","Image and video creation","Not allowed")): return True
+        elif l=="@farmer_provider":
+            if all(has(t) for t in ("AI connection details","NVIDIA NIM account","Manage key and diagnostics")): return True
         elif l=="@lite_provider":
             if has("NVIDIA NIM") and has("Automatic · NVIDIA") and has("Manage key and connection diagnostics"): return True
         elif l=="@background_replies":
@@ -203,6 +225,22 @@ if cmd=="self-test":
     root_drawer=fixture("Search chats and messages","Weather","All AGRO AI Features")
     assert find(root_settings,p,["@settings_root"])
     assert not find(fixture("Settings","Providers"),p,["@settings_root"])
+    assert find(fixture("Settings","Permissions & Connections","AI service","Language & appearance"),p,["@farmer_settings_root"])
+    assert not find(fixture("Settings","AI service","Language & appearance","Providers"),p,["@farmer_settings_root"])
+    assert find(fixture("AI service","Automatic help","Manage connection"),p,["@farmer_models"])
+    assert not find(fixture("AI service","Automatic help"),p,["@farmer_models"])
+    assert find(fixture("AI service","Image and video creation","Not allowed"),p,["@farmer_media"])
+    assert not find(fixture("AI service","Image and video creation","Allowed for this account"),p,["@farmer_media"])
+    core_note="Choose only what you need. Photos use the Android chooser; no broad storage permission."
+    assert find(fixture("Permissions & Connections","Core permissions",core_note),p,["@farmer_permissions"])
+    assert not find(fixture("Permissions & Connections","Core permissions",core_note,"Legacy notification access"),p,["@farmer_permissions"])
+    assert find(fixture("Permissions & Connections","Notification channels","Farm alerts: Enabled","Background replies: Not created yet","Reply completed: Enabled"),p,["@farmer_permission_channels"])
+    assert not find(fixture("Permissions & Connections","Notification channels","Farm alerts: Enabled"),p,["@farmer_permission_channels"])
+    assert find(fixture("Permissions & Connections","AI connection","Manage connection","No key saved · set up later if needed"),p,["@farmer_permission_ai"])
+    assert not find(fixture("Permissions & Connections","AI connection","Manage connection"),p,["@farmer_permission_ai"])
+    assert find(fixture("Advanced Settings","Theme Settings"),p,["@farmer_display"])
+    assert find(fixture("Chat Storage","App storage"),p,["@farmer_chat_storage"])
+    assert find(fixture("AI connection details","NVIDIA NIM account","Manage key and diagnostics"),p,["@farmer_provider"])
     assert find(fixture("Messages","Ram Agro AI","Good Morning!","Weather","App notifications"),p,["@farmer_home"])
     for greeting in ("Rise and shine!","Lunch time!","Winding down?","Still up? Get some rest"):
         assert find(fixture("Messages","Ram Agro AI",greeting,"Weather","App notifications"),p,["@farmer_home"])
@@ -418,7 +456,8 @@ tap_here() {
   case "$l" in
     "Skip") ui find "$LAST" "$app" @onboarding_name @wizard_notifications @wizard_location @wizard_camera @wizard_storage @wizard_battery @wizard_map || return 1 ;;
     "Continue") ui find "$LAST" "$app" @final_summary || return 1 ;;
-    "English"|"Skip intro"|"@permissions_hub"|"Set up later"|"Manage key and connection diagnostics"|"Messages"|"Settings"|"Providers"|"NVIDIA NIM"|"@history_count"|"More Options"|"AI Power"|"Cancel"|"App notifications"|\
+    "@farmer_notification_row"|"@farmer_connection_row") ui find "$LAST" "$app" @permissions_hub || return 1 ;;
+    "English"|"Skip intro"|"@permissions_hub"|"@farmer_ai_entry"|"@farmer_display_entry"|"@farmer_storage_entry"|"Manage connection"|"Manage key and diagnostics"|"Set up later"|"Manage key and connection diagnostics"|"Messages"|"Settings"|"Providers"|"NVIDIA NIM"|"@history_count"|"More Options"|"AI Power"|"Cancel"|"App notifications"|\
     "Advanced Settings"|"Characters"|"Add-ons"|"Default Models"|"Plugins"|"Web Access"|\
     "Workspace"|"Chat Storage"|"About"|"Statistics"|"Imagine"|"Weather"|"Farm Tools"|"All AGRO AI Features"|"Choose a location"|"Weather options"|"Change location"|"Use my location"|"Enter a town instead"|"Next 12 hours"|"Next 24 hours"|"@permission_row"|"AGRO AI"|"@prompt_row"|"@style_anchor") ;;
     *) return 1;;
@@ -555,15 +594,27 @@ settings_page() {
   fi
 }
 providers() {
-  seek_tap @settings_root "Providers" && show providers @lite_provider ||
-    die providers "NVIDIA-only provider route was not verified"
-  tap_here "Manage key and connection diagnostics" && show nvidia-detail "Configuration" "NVIDIA model history" ||
-    die nvidia-detail "NVIDIA detail did not open"
+  if [[ "$flavor" == stable ]]; then
+    tap_from @farmer_models "Manage connection" && show providers @farmer_provider ||
+      die providers "NVIDIA-only connection route from AI service was not verified"
+    tap_here "Manage key and diagnostics" && show nvidia-detail "Configuration" "NVIDIA model history" ||
+      die nvidia-detail "NVIDIA detail did not open"
+  else
+    seek_tap @settings_root "Providers" && show providers @lite_provider ||
+      die providers "NVIDIA-only provider route was not verified"
+    tap_here "Manage key and connection diagnostics" && show nvidia-detail "Configuration" "NVIDIA model history" ||
+      die nvidia-detail "NVIDIA detail did not open"
+  fi
   seek_tap "NVIDIA NIM" "@history_count" &&
     show model-history "No model attempts recorded yet." "Clear history" ||
       die model-history "Model history must open even without an API key"
   tap_here "Cancel" || back_expect "Configuration" || die model-history-return "History dialog did not close"
-  back_expect @lite_provider || die provider-return "Could not return to NVIDIA-only provider route"
+  if [[ "$flavor" == stable ]]; then
+    back_expect @farmer_provider || die provider-return "Could not return to AI connection details"
+    back_expect @farmer_models || die providers-return "AI service did not return"
+  else
+    back_expect @lite_provider || die provider-return "Could not return to NVIDIA-only provider route"
+  fi
   back_expect @settings_root || die providers-return "Settings did not return"
 }
 
@@ -606,22 +657,49 @@ tap_here "AI Power" && show ai-power @ai_power ||
   die ai-power "AI Power must open its explanatory sheet on the fresh installation"
 back_expect @home || die ai-power-return "Could not return to fresh chat"
 tap_from @home "Messages" && show conversation-drawer @drawer || die conversation-drawer "Verified drawer required"
-tap_here "Settings" && show settings @settings_root || die settings "Release must expose its drawer Settings button"
-capture_phone_permission @settings_root
-# The root LazyColumn is traversed in source order (SettingPage.kt). Only inspect
-# the named entry pages; never touch their configuration switches, external links,
-# backup/import/export buttons, device permissions, server or generation buttons.
-settings_page advanced-settings "Advanced Settings" "Theme Settings" "Color Mode" "UI Customization"
-seek_tap @settings_root "Default Models" && show automatic-models @lite_models ||
-  die automatic-models "Single Automatic NVIDIA route and global power not verified"
-capture_named_scroll_section automatic-media @lite_media "Default Models" ||
-  die automatic-media "Separate consent-off media card missing after scrolling the same Default Models page"
-back_expect @settings_root || die automatic-models-return "Could not return to Settings"
-providers
-seek_tap @settings_root "@permissions_hub" && show android-integration @integration || die android-integration "Permissions & Connections settings hub not verified"
-capture_named_scroll_section setup-accessibility @phone_card "Permissions & Connections" || die setup-accessibility "Accessibility review card missing in Settings"
-back_expect @settings_root || die android-integration-return "Could not return to Settings"
-settings_page chat-storage "Chat Storage" "App storage" "Memory embeddings"
+if [[ "$flavor" == stable ]]; then
+  tap_here "Settings" && show settings @farmer_settings_root || die settings "Simplified farmer Settings were not verified"
+  seek_tap @farmer_settings_root "@farmer_display_entry" && show display-theme @farmer_display || die display-theme "Display & theme did not open"
+  capture_background_replies
+  back_expect @farmer_settings_root || die display-theme-return "Could not return to farmer Settings"
+  seek_tap @farmer_settings_root "@farmer_ai_entry" && show automatic-models @farmer_models || die automatic-models "Automatic AI service was not verified"
+  capture_named_scroll_section automatic-media @farmer_media "AI service" || die automatic-media "Separate consent-off media card missing after scrolling AI service"
+  for ai_up in 1 2 3 4; do
+    if expect @farmer_models; then break; fi
+    expect "AI service" || die automatic-models-return "Lost AI service while scrolling"
+    ai_point=$(ui scroll "$LAST" "$app") || die automatic-models-return "AI service not scrollable"
+    read -r ai_a ai_b ai_c ai_d <<< "$ai_point"
+    ad shell input swipe "$ai_c" "$ai_d" "$ai_a" "$ai_b" 350 >/dev/null || die automatic-models-return "Cannot scroll to automatic help"
+  done
+  expect @farmer_models || die automatic-models-return "Automatic help card did not return"
+  providers
+  seek_tap @farmer_settings_root "@permissions_hub" && show android-integration @farmer_permissions || die android-integration "Farmer core Permissions & Connections settings hub not verified"
+  seek_tap @permissions_hub "@farmer_notification_row" || die permission-notification-channels "Could not expand notification review without granting"
+  capture_named_scroll_section permission-notification-channels @farmer_permission_channels "Permissions & Connections" || die permission-notification-channels "Separate farm/reply notification channels not verified"
+  seek_tap @permissions_hub "@farmer_connection_row" || die permission-ai-connection "Could not expand AI status without setting a key"
+  capture_named_scroll_section permission-ai-connection @farmer_permission_ai "Permissions & Connections" || die permission-ai-connection "Truthful missing-key connection card was not verified"
+  record legacy-permissions PASS "Farmer settings hide legacy permission and reader cards on verified pages; manifest and full composition separately tested"
+  back_expect @farmer_settings_root || die android-integration-return "Could not return to farmer Settings"
+  seek_tap @farmer_settings_root "@farmer_storage_entry" && show chat-storage @farmer_chat_storage || die chat-storage "Chat storage did not open"
+  back_expect @farmer_settings_root || die chat-storage-return "Could not return to farmer Settings"
+else
+  tap_here "Settings" && show settings @settings_root || die settings "Release must expose its drawer Settings button"
+  capture_phone_permission @settings_root
+  # The root LazyColumn is traversed in source order (SettingPage.kt). Only inspect
+  # the named entry pages; never touch their configuration switches, external links,
+  # backup/import/export buttons, device permissions, server or generation buttons.
+  settings_page advanced-settings "Advanced Settings" "Theme Settings" "Color Mode" "UI Customization"
+  seek_tap @settings_root "Default Models" && show automatic-models @lite_models ||
+    die automatic-models "Single Automatic NVIDIA route and global power not verified"
+  capture_named_scroll_section automatic-media @lite_media "Default Models" ||
+    die automatic-media "Separate consent-off media card missing after scrolling the same Default Models page"
+  back_expect @settings_root || die automatic-models-return "Could not return to Settings"
+  providers
+  seek_tap @settings_root "@permissions_hub" && show android-integration @integration || die android-integration "Permissions & Connections settings hub not verified"
+  capture_named_scroll_section setup-accessibility @phone_card "Permissions & Connections" || die setup-accessibility "Accessibility review card missing in Settings"
+  back_expect @settings_root || die android-integration-return "Could not return to Settings"
+  settings_page chat-storage "Chat Storage" "App storage" "Memory embeddings"
+fi
 settings_page about "About" "Source Code" "Architecture" "Device"
 back_expect @home @drawer || die settings-return "Cannot safely return to the original chat or drawer"
 

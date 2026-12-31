@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_back_temporary_title">अस्थायी चैट छोड़ें?</string>
+    <string name="chat_back_temporary_body">अस्थायी चैट इतिहास में नहीं सहेजी जाती। काम पूरा होने पर ही होम पर लौटें।</string>
+    <string name="chat_back_unsent_title">न भेजा गया ड्राफ्ट</string>
+    <string name="chat_back_unsent_body">आपका ड्राफ्ट अभी नहीं भेजा गया है। लिखना जारी रखें, या होम पर लौटने के लिए इसे स्पष्ट रूप से हटाएँ।</string>
+    <string name="chat_back_home">होम पर लौटें</string>
+    <string name="chat_back_discard_draft">ड्राफ्ट हटाएँ</string>
+    <string name="chat_back_stop_temporary_first">जाने से पहले अस्थायी जवाब रोकें।</string>
+</resources>

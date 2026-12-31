@@ -1,0 +1,15 @@
+<resources>
+    <string name="farmer_saved_context_privacy">Privacy</string>
+    <string name="farmer_saved_context_active">Previously enabled saved information</string>
+    <string name="farmer_saved_context_active_desc">Turn off use of saved information and earlier chats. Existing records are kept.</string>
+    <string name="farmer_saved_context_stop">Stop using</string>
+    <string name="farmer_ai_service">AI service</string>
+    <string name="farmer_ai_automatic">Automatic help</string>
+    <string name="farmer_ai_automatic_desc">Text, crop photos and document text use compatible available AI automatically. No manual model choice needed.</string>
+    <string name="farmer_ai_media_title">Image and video creation</string>
+    <string name="farmer_ai_media_desc">Optional. Creation runs only on your explicit request if the configured service allows it. Crop photo checking does not create media.</string>
+    <string name="farmer_ai_media_allowed">Allowed for this account</string>
+    <string name="farmer_ai_media_off">Not allowed</string>
+    <string name="farmer_ai_media_disable">Turn off media creation</string>
+    <string name="farmer_ai_media_review">Review media permission</string>
+</resources>

@@ -23,10 +23,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import com.ramagro.ai.FarmEntry
-import me.rerere.rikkahub.ui.pages.chat.openFarmTools
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.motion.LocalMotionPolicy
 import me.rerere.rikkahub.utils.currentAppLocale
@@ -63,7 +61,10 @@ import java.time.format.FormatStyle
     // Picker state must not accidentally start a duplicate forecast refresh.
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            try { vm.restoreSavedPlace(); awaitCancellation() }
+            try {
+                vm.restoreSavedPlace()
+                while (true) { vm.markForecastAge(); delay(60_000L) }
+            }
             finally { vm.stopVisibleWork() }
         }
     }
@@ -126,7 +127,7 @@ import java.time.format.FormatStyle
                         DropdownMenuItem(text={Text(stringResource(R.string.wx_moon_title))},onClick={menu=false;moon=true})
                         DropdownMenuItem(text={Text(stringResource(R.string.wx_source))},onClick={menu=false;moon=false;go(WeatherDetail.Sources,0)})
                         DropdownMenuItem(text={Text(stringResource(R.string.wx_farm_weather_details))},onClick={
-                            menu=false;openFarmTools(context, FarmEntry.RainIrrigation)
+                            menu=false;moon=false;go(WeatherDetail.Irrigation,0)
                         })
                         state.place?.takeIf { it.isApproximateWeatherArea() }?.let { place ->
                             DropdownMenuItem(text={Text(stringResource(R.string.wx_rename_area))},onClick={

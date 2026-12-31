@@ -183,7 +183,7 @@ internal fun FarmerHomeDashboard(
             .padding(horizontal = 16.dp, vertical = 8.dp)
             // Inside the scroll content: final tile still scrolls above the dock.
             .padding(bottom = homeScrollBottomInset),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.app_name), Modifier.weight(1f),
@@ -218,10 +218,10 @@ internal fun FarmerHomeDashboard(
                 runCatching { context.startActivity(target) }
             }) { Text(stringResource(if (issue == DeviceLocationIssue.Permission) R.string.wx_app_settings else R.string.wx_location_settings)) }
         }
-        HomeWeatherCard(
-            assistant, headerStyle, weather, hasPlace, now, animationEnabled, onWeather,
-            onUseLocation = { showLocationConsent = true }
-        )
+        if (headerStyle != NewChatHeaderStyle.NONE) HomeGreetingCard(assistant, now, animationEnabled)
+        HomeMapShortcut(onClick = { onFarmEntry(FarmEntry.FieldMap) })
+        HomeWeatherCard(weather, hasPlace, now, animationEnabled, onWeather,
+            onUseLocation = { showLocationConsent = true })
         val scanColor = if (MaterialTheme.colorScheme.surface.luminance() < .5f) Color(0xFF99E77F) else Color(0xFF357638)
         val scanInteraction = remember { MutableInteractionSource() }
         val scanPressed by scanInteraction.collectIsPressedAsState()
@@ -245,7 +245,6 @@ internal fun FarmerHomeDashboard(
         }
         Text(stringResource(R.string.fh_farm_heading), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         HomeTileGrid(listOf(
-            HomeTile(Icons.Rounded.Map, R.string.fh_map, R.string.fh_map_sub, Color(0xFF8FBCFB)) { onFarmEntry(FarmEntry.MyFarms) },
             HomeTile(Icons.Rounded.DateRange, R.string.fh_calendar, R.string.fh_calendar_sub, Color(0xFF91D7A0)) { onFarmEntry(FarmEntry.CropCalendar) },
             HomeTile(Icons.Rounded.WaterDrop, R.string.fh_irrigation, R.string.fh_irrigation_sub, Color(0xFF80C6E7)) { onFarmEntry(FarmEntry.RainIrrigation) },
             HomeTile(Icons.Rounded.Calculate, R.string.fh_fertilizer, R.string.fh_fertilizer_sub, Color(0xFFECD777)) { onFarmEntry(FarmEntry.Fertilizer) },
@@ -253,6 +252,7 @@ internal fun FarmerHomeDashboard(
             HomeTile(Icons.Rounded.AccountBalance, R.string.fh_schemes, R.string.fh_schemes_sub, Color(0xFF8FBCFB)) { onFarmEntry(FarmEntry.GovtSchemes) },
             HomeTile(Icons.Rounded.Eco, R.string.fh_advice, R.string.fh_advice_sub, Color(0xFF92D78D), onCropAdvice),
             HomeTile(Icons.Rounded.Folder, R.string.fh_records, R.string.fh_records_sub, Color(0xFFD1AEFF)) { onFarmEntry(FarmEntry.SavedRecords) },
+            HomeTile(Icons.Rounded.Agriculture, R.string.fh_my_farms, R.string.fh_my_farms_sub, Color(0xFF91D7A0)) { onFarmEntry(FarmEntry.MyFarms) },
         ), animationEnabled)
     }
     if (showLocationConsent && !hasPlace) {
@@ -296,10 +296,51 @@ internal fun FarmerHomeDashboard(
     }
 }
 
-/** One framed hero: greeting/mascot and the weather panel share one surface, not nested cards. */
+/** Original mascot, separate compact greeting and one direct field-map shortcut. */
+@Composable private fun HomeGreetingCard(assistant: Assistant, now: Long, animationEnabled: Boolean) {
+    val context = LocalContext.current
+    val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
+    Surface(Modifier.fillMaxWidth().testTag("home_greeting_card"), shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().background(Brush.horizontalGradient(
+            listOf(MaterialTheme.colorScheme.surfaceContainer, Color(0xFF6DAB57).copy(alpha = .12f))
+        )).padding(start = 14.dp, top = 8.dp, end = 6.dp)) {
+            val mascotWidth = (maxWidth * if (LocalDensity.current.fontScale > 1.3f) .25f else .32f).coerceIn(66.dp, 125.dp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    key(now / 60_000L) {
+                        Greeting(style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), assistant = assistant)
+                    }
+                    Text(SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEE MMM d"), locale).format(Date(now)) +
+                        " • " + DateFormat.getTimeFormat(context).format(Date(now)),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                }
+                GreetingMascot(animationEnabled, Modifier.width(mascotWidth).aspectRatio(344f / 280f))
+            }
+        }
+    }
+}
+
+@Composable private fun HomeMapShortcut(onClick: () -> Unit) {
+    Surface(onClick = onClick, modifier = Modifier.fillMaxWidth().testTag("farm_home_tile_${R.string.fh_map}"),
+        shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF8FBCFB).copy(alpha = .14f)),
+                contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Map, null, tint = Color(0xFF8FBCFB), modifier = Modifier.size(24.dp)) }
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.fh_map), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.fh_map_sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** One compact weather panel with every existing metric, no synthetic observations. */
 @Composable private fun HomeWeatherCard(
-    assistant: Assistant, headerStyle: NewChatHeaderStyle, snapshot: WeatherSnapshot?, hasPlace: Boolean,
-    now: Long, animationEnabled: Boolean, onWeather: () -> Unit, onUseLocation: () -> Unit
+    snapshot: WeatherSnapshot?, hasPlace: Boolean, now: Long, animationEnabled: Boolean, onWeather: () -> Unit, onUseLocation: () -> Unit
 ) {
     val context = LocalContext.current
     val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
@@ -309,28 +350,6 @@ internal fun FarmerHomeDashboard(
         shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Column(Modifier.fillMaxWidth()) {
-            if (headerStyle != NewChatHeaderStyle.NONE) {
-                Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(
-                    listOf(MaterialTheme.colorScheme.surfaceContainer, Color(0xFF6DAB57).copy(alpha = .12f))
-                )).padding(start = 16.dp, top = 8.dp, end = 8.dp),
-                    verticalAlignment = Alignment.Bottom) {
-                    Column(Modifier.weight(1f).padding(bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        key(now / 60_000L) {
-                            Greeting(style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                                assistant = assistant)
-                        }
-                        Text(SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEE MMM d"), locale).format(Date(now)) +
-                            " • " + DateFormat.getTimeFormat(context).format(Date(now)),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
-                    }
-                    GreetingMascot(animationEnabled, Modifier.width(130.dp).aspectRatio(344f / 280f))
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            }
             // Weather has a distinct accessible tap target; tapping the mascot only replays its greeting.
             Column(Modifier.fillMaxWidth().testTag("home_weather_open")
                 .clickable(role = Role.Button, onClick = onWeather).padding(12.dp),
@@ -354,9 +373,9 @@ internal fun FarmerHomeDashboard(
                         Column(Modifier.weight(1f)) {
                             Text("${snapshot.report.now.temperatureC.roundToInt()}°C · ${stringResource(condition.label())}",
                                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(displayWeatherPlace(snapshot.place, locale.language), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            Text(displayWeatherPlace(snapshot.place, locale.language),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(stringResource(if (snapshot.origin != WeatherOrigin.Network) R.string.wx_saved_weather_time else R.string.fh_weather_updated, DateFormat.getTimeFormat(context).format(Date(snapshot.fetchedAtMs))),
+                            Text(stringResource(if (snapshot.origin != WeatherOrigin.Network) R.string.wx_saved_weather_time else R.string.fh_weather_updated, DateFormat.getTimeFormat(context).apply { timeZone = java.util.TimeZone.getTimeZone(snapshot.report.zone.id) }.format(Date(snapshot.fetchedAtMs))),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                         }
                     } else {
@@ -370,24 +389,17 @@ internal fun FarmerHomeDashboard(
                     }
                     Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                // Two equally wide columns, allowing localized labels to wrap on compact phones.
                 val metrics = snapshot?.report?.now
                 val rainChance = homeRainChance(snapshot?.report, now)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HomeWeatherMetric(stringResource(R.string.fh_humidity), metrics?.humidityPercent?.let { "$it%" }, Modifier.weight(1f))
-                    HomeWeatherMetric(stringResource(R.string.fh_wind), metrics?.windKmh?.let { "${number(it, locale)} km/h" }, Modifier.weight(1f))
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HomeWeatherMetric(stringResource(R.string.fh_rain_chance_today), rainChance?.let { "$it%" }, Modifier.weight(1f))
-                    HomeWeatherMetric(stringResource(R.string.fh_surface_soil), metrics?.surfaceSoilMoisture?.let { "${number(it * 100.0, locale)}%" }, Modifier.weight(1f))
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HomeWeatherMetric(stringResource(R.string.fh_recent_precipitation), metrics?.precipitationMm?.let { "${number(it, locale)} mm" }, Modifier.weight(1f))
-                    val phase = daylight.isDay?.let { stringResource(if (it) R.string.fh_day_phase_day else R.string.fh_day_phase_night) }
-                    HomeWeatherMetric(stringResource(R.string.fh_day_phase), phase, Modifier.weight(1f))
-                }
-                Text(stringResource(R.string.fh_weather_estimate_note), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val phase = daylight.isDay?.let { stringResource(if (it) R.string.fh_day_phase_day else R.string.fh_day_phase_night) }
+                HomeWeatherMetricTable(listOf(
+                    CompactHomeMetric(R.string.fh_humidity, Icons.Rounded.WaterDrop, Color(0xFF8BC9EB), metrics?.humidityPercent?.let { "$it%" }),
+                    CompactHomeMetric(R.string.fh_wind, Icons.Rounded.Air, Color(0xFF85C8B5), metrics?.windKmh?.let { "${number(it, locale)} km/h" }),
+                    CompactHomeMetric(R.string.fh_metric_rain_chance, Icons.Rounded.CloudQueue, Color(0xFF98BFF8), rainChance?.let { "$it%" }),
+                    CompactHomeMetric(R.string.fh_metric_soil, Icons.Rounded.Layers, Color(0xFFE3C789), metrics?.surfaceSoilMoisture?.let { "${number(it * 100.0, locale)}%" }),
+                    CompactHomeMetric(R.string.fh_metric_recent_rain, Icons.Rounded.WaterDrop, Color(0xFF8BC9EB), metrics?.precipitationMm?.let { "${number(it, locale)} mm" }),
+                    CompactHomeMetric(R.string.fh_metric_daylight, if (daylight.isDay == true) Icons.Rounded.WbSunny else Icons.Rounded.Schedule, Color(0xFFD5C3ED), phase),
+                ))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -400,6 +412,17 @@ internal fun FarmerHomeDashboard(
                         Text(stringResource(R.string.wx_set), style = MaterialTheme.typography.labelSmall)
                         Text(timeLabel(daylight.sunset, locale, use24), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     }
+                }
+                Text(stringResource(R.string.fh_weather_estimate_note), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(Modifier.fillMaxWidth().testTag("home_forecast_entry"), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.fh_four_day_forecast), modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.fh_forecast_details), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Rounded.ChevronRight, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (!hasPlace) {
@@ -529,13 +552,38 @@ private data class HomeTile(val icon: ImageVector, val title: Int, val subtitle:
 }
 
 
-@Composable private fun HomeWeatherMetric(label: String, value: String?, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier, shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value ?: stringResource(R.string.fh_metric_unavailable), style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+private data class CompactHomeMetric(val label: Int, val icon: ImageVector, val tint: Color, val value: String?)
+
+/** Reflow at narrow widths/font scales; never cap metric labels or values to a single line. */
+internal fun homeWeatherMetricColumns(widthDp: Float, fontScale: Float): Int {
+    val effective = widthDp / fontScale.coerceAtLeast(1f)
+    return when { effective >= 300f -> 3; effective >= 180f -> 2; else -> 1 }
+}
+
+@Composable private fun HomeWeatherMetricTable(metrics: List<CompactHomeMetric>) {
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("home_compact_weather_metrics")) {
+        val columns = homeWeatherMetricColumns(maxWidth.value, LocalDensity.current.fontScale)
+        Column(Modifier.fillMaxWidth()) {
+            val rows = metrics.chunked(columns)
+            rows.forEachIndexed { index, entries ->
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.Top) {
+                    entries.forEachIndexed { col, metric ->
+                        if (col > 0) VerticalDivider(Modifier.fillMaxHeight(), color = MaterialTheme.colorScheme.outlineVariant)
+                        Column(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 5.dp)
+                            .testTag("home_weather_metric_${metric.label}"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(metric.icon, null, tint = metric.tint, modifier = Modifier.size(14.dp))
+                                Text(stringResource(metric.label), modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(metric.value ?: stringResource(R.string.fh_metric_unavailable), style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    repeat(columns - entries.size) { Spacer(Modifier.weight(1f)) }
+                }
+                if (index < rows.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
         }
     }
 }

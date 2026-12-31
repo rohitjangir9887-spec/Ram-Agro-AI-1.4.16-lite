@@ -7,7 +7,12 @@ import com.ramagro.ai.FarmHostSetup
 import com.ramagro.ai.FarmEntry
 
 /** A fresh farm session never inherits chat/Weather coordinates or automatically queries any location service. */
-internal fun openFarmTools(context: Context, entry: FarmEntry = FarmEntry.Home) {
-    context.startActivity(Intent(context, FarmToolsActivity::class.java).putExtra(FarmEntry.EXTRA, entry.name)
-        .putExtra(FarmHostSetup.EMBEDDED_EXTRA, true))
+internal fun farmToolsLaunchIntent(context: Context, entry: FarmEntry = FarmEntry.Tools): Intent =
+    if (entry == FarmEntry.RainIrrigation)
+        Intent(context, me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity::class.java)
+    else Intent(context, FarmToolsActivity::class.java).putExtra(FarmEntry.EXTRA, entry.name)
+        .putExtra(FarmHostSetup.EMBEDDED_EXTRA, true)
+
+internal fun openFarmTools(context: Context, entry: FarmEntry = FarmEntry.Tools) {
+    context.startActivity(farmToolsLaunchIntent(context, entry))
 }

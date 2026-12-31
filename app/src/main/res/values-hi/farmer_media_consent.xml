@@ -1,0 +1,11 @@
+<resources>
+    <string name="farmer_media_consent_title">फ़ोटो और वीडियो बनाने की अनुमति दें?</string>
+    <string name="farmer_media_consent_body">अनुमति देने पर चुनी हुई NVIDIA key और आपके स्पष्ट फ़ोटो/वीडियो अनुरोध ai.api.nvidia.com को भेजे जाते हैं। खाते की पहुँच, शुल्क, सीमाएँ और डेटा रखने की अवधि NVIDIA तय करता है। अभी कुछ नहीं बनेगा और अनिश्चित अनुरोध अपने आप दोहराए नहीं जाएँगे। इसे कभी भी बंद कर सकते हैं।</string>
+    <string name="farmer_media_consent_allow">इस खाते पर मीडिया की अनुमति दें</string>
+    <string name="farmer_ai_key_required">सेटिंग → AI सेवा → कनेक्शन संभालें में AI कनेक्शन जोड़ें। आपका ड्राफ्ट अपने आप नहीं भेजा जाएगा।</string>
+    <string name="farmer_connection_details">AI कनेक्शन का विवरण</string>
+    <string name="farmer_connection_nvidia">NVIDIA NIM खाता</string>
+    <string name="farmer_connection_desc">समर्थित चैट और फ़ोटो जाँच के लिए एक NVIDIA खाता। उपलब्धता खाते पर निर्भर है। key सेव होना लाइव पहुँच की पुष्टि नहीं है।</string>
+    <string name="farmer_connection_manage">key और कनेक्शन जाँच संभालें</string>
+    <string name="farmer_connection_missing">कोई समर्थित खाता नहीं जुड़ा है। यहाँ बिना अनुरोध भेजे key सुरक्षित सेव कर सकते हैं।</string>
+</resources>

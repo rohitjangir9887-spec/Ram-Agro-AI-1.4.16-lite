@@ -60,6 +60,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.TextLayoutResult
@@ -114,6 +116,7 @@ import kotlinx.coroutines.isActive
 import me.rerere.rikkahub.data.datastore.RpStyleRule
 import me.rerere.rikkahub.ui.components.table.DataTable
 import me.rerere.rikkahub.ui.theme.AppShapes
+import me.rerere.rikkahub.ui.components.chat.LocalMessageContentBackground
 import me.rerere.rikkahub.ui.components.chat.chatImageOutline
 import me.rerere.rikkahub.ui.theme.LocalOpticalFrame
 import me.rerere.rikkahub.ui.context.LocalSettings
@@ -1041,7 +1044,7 @@ fun MarkdownBlock(
                             onClick = onBubbleClick,
                             contentPaddingHorizontal = if (rich) 0.dp else me.rerere.rikkahub.ui.theme.AppShapes.MessageBubblePaddingHorizontal,
                             contentPaddingVertical = if (rich) 0.dp else me.rerere.rikkahub.ui.theme.AppShapes.MessageBubblePaddingVertical,
-                            modifier = if (rich) Modifier.fillMaxWidth() else Modifier,
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             run.forEachIndexed { pieceIndex, piece ->
                                 CompositionLocalProvider(
@@ -1443,29 +1446,70 @@ private fun dumpAst(node: ASTNode, text: String, indent: String = "") {
     }
 }
 
+/** Use actual bubble surface rather than assuming its on-surface accent is readable. */
+internal fun readableMarkdownLinkColor(preferred: Color, foreground: Color, background: Color): Color {
+    fun contrast(color: Color): Float {
+        val l1 = color.compositeOver(background).luminance()
+        val l2 = background.luminance()
+        return (maxOf(l1, l2) + 0.05f) / (minOf(l1, l2) + 0.05f)
+    }
+    return when {
+        contrast(preferred) >= 4.5f -> preferred.compositeOver(background)
+        contrast(foreground) >= 4.5f -> foreground.compositeOver(background)
+        contrast(Color.Black) >= contrast(Color.White) -> Color.Black
+        else -> Color.White
+    }
+}
+
+@Composable
+private fun markdownLinkColor(): Color = readableMarkdownLinkColor(
+    MaterialTheme.colorScheme.primary,
+    LocalContentColor.current,
+    LocalMessageContentBackground.current ?: MaterialTheme.colorScheme.surface,
+)
+
+/** Preserve internal whitespace and all rebased link/style annotations. */
+internal fun trimMarkdownHeading(text: AnnotatedString): AnnotatedString {
+    val start = text.text.indexOfFirst { !it.isWhitespace() }
+    if (start < 0) return AnnotatedString("")
+    val end = text.text.indexOfLast { !it.isWhitespace() } + 1
+    return text.subSequence(start, end)
+}
+
+internal fun readableMarkdownTextStyle(style: TextStyle): TextStyle {
+    val size = style.fontSize
+    if (!size.isSp || !size.value.isFinite()) return style
+    val existingHeight = when {
+        style.lineHeight.isSp -> style.lineHeight.value
+        style.lineHeight.isEm -> style.lineHeight.value * size.value
+        else -> 0f
+    }
+    return style.copy(lineHeight = maxOf(existingHeight, size.value * 1.42f).sp)
+}
+
 object HeaderStyle {
     val H1 = TextStyle(
-        fontStyle = FontStyle.Normal, fontWeight = FontWeight.Bold, fontSize = 24.sp
+        fontStyle = FontStyle.Normal, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 35.sp
     )
 
     val H2 = TextStyle(
-        fontStyle = FontStyle.Normal, fontWeight = FontWeight.Bold, fontSize = 20.sp
+        fontStyle = FontStyle.Normal, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 29.sp
     )
 
     val H3 = TextStyle(
-        fontStyle = FontStyle.Normal, fontWeight = FontWeight.Bold, fontSize = 18.sp
+        fontStyle = FontStyle.Normal, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 26.sp
     )
 
     val H4 = TextStyle(
-        fontStyle = FontStyle.Normal, fontWeight = FontWeight.Bold, fontSize = 16.sp
+        fontStyle = FontStyle.Normal, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 23.sp
     )
 
     val H5 = TextStyle(
-        fontStyle = FontStyle.Normal, fontWeight = FontWeight.Bold, fontSize = 14.sp
+        fontStyle = FontStyle.Normal, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 20.sp
     )
 
     val H6 = TextStyle(
-        fontStyle = FontStyle.Normal, fontWeight = FontWeight.Bold, fontSize = 12.sp
+        fontStyle = FontStyle.Normal, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 18.sp
     )
 }
 
@@ -1648,7 +1692,7 @@ private fun MarkdownNode(
             val uriHandler = LocalUriHandler.current
             Text(
                 text = linkText,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+                color = markdownLinkColor(),
                 textDecoration = TextDecoration.Underline,
                 fontWeight = FontWeight.Medium,
                 modifier = modifier.clickable {
@@ -2274,6 +2318,7 @@ private fun Paragraph(
     }
 
     val colorScheme = MaterialTheme.colorScheme
+    val linkColor = markdownLinkColor()
     val inlineContents = remember {
         mutableStateMapOf<String, InlineTextContent>()
     }
@@ -2285,8 +2330,8 @@ private fun Paragraph(
     val density = LocalDensity.current
     val rpStyleRules = LocalSettings.current.displaySetting.rpStyleRules
     val streamingReveal = LocalStreamingTextReveal.current
-    val annotatedString = remember(content, rpStyleRules, streamingReveal) {
-        buildAnnotatedString {
+    val annotatedString = remember(content, rpStyleRules, streamingReveal, colorScheme, linkColor, textStyle, trim, node.startOffset, node.endOffset) {
+        val rendered = buildAnnotatedString {
             val htmlContext = InlineHtmlStyleContext()
             nodes.fastForEach { child ->
                 appendMarkdownNodeContent(
@@ -2294,10 +2339,10 @@ private fun Paragraph(
                     content = content,
                     inlineContents = inlineContents,
                     colorScheme = colorScheme,
+                    linkColor = linkColor,
                     onClickCitation = onClickCitation,
                     style = textStyle,
                     density = density,
-                    trim = trim,
                     rpStyleRules = rpStyleRules,
                     streamingReveal = streamingReveal,
                     htmlContext = htmlContext,
@@ -2307,6 +2352,7 @@ private fun Paragraph(
                 addStyle(spanStyle, start, end)
             }
         }
+        if (trim) trimMarkdownHeading(rendered) else rendered
     }
     CompositionLocalProvider(LocalLayoutDirection provides paragraphDirection.toLayoutDirection()) {
         val paragraphSpacing = LocalMarkdownParagraphSpacing.current
@@ -2322,8 +2368,8 @@ private fun Paragraph(
             inlineContent = inlineContents,
             softWrap = true,
             overflow = TextOverflow.Visible,
-            style = textStyle.copy(
-                lineHeight = if (hasInlineMath) TextUnit.Unspecified else textStyle.lineHeight,
+            style = readableMarkdownTextStyle(textStyle).copy(
+                lineHeight = if (hasInlineMath) TextUnit.Unspecified else readableMarkdownTextStyle(textStyle).lineHeight,
                 textDirection = paragraphDirection.toComposeTextDirection()
             )
         )
@@ -2397,9 +2443,9 @@ private fun TableNode(node: ASTNode, content: String, modifier: Modifier = Modif
 private fun AnnotatedString.Builder.appendMarkdownNodeContent(
     node: ASTNode,
     content: String,
-    trim: Boolean = false,
     inlineContents: MutableMap<String, InlineTextContent>,
     colorScheme: ColorScheme,
+    linkColor: Color,
     density: Density,
     style: TextStyle,
     onClickCitation: (String) -> Unit = {},
@@ -2416,7 +2462,7 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
             withLink(LinkAnnotation.Url(link)) {
                 withStyle(
                     SpanStyle(
-                        color = colorScheme.primary.copy(alpha = 0.9f),
+                        color = linkColor,
                         fontWeight = FontWeight.Medium,
                         textDecoration = TextDecoration.Underline
                     )
@@ -2470,13 +2516,7 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
         }
 
         node is LeafASTNode -> {
-            val text = node.getTextInNode(content).let {
-                if (trim) {
-                    it.trim()
-                } else {
-                    it
-                }.replace(BREAK_LINE_REGEX, "\n")
-            }
+            val text = node.getTextInNode(content).replace(BREAK_LINE_REGEX, "\n")
             // Use custom pattern scanning for plain text
             appendTextWithCustomPatterns(text, rpStyleRules)
         }
@@ -2492,6 +2532,7 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
                         content = content,
                         inlineContents = inlineContents,
                         colorScheme = colorScheme,
+                        linkColor = linkColor,
                         density = density,
                         style = style,
                         onClickCitation = onClickCitation,
@@ -2514,6 +2555,7 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
                         content = content,
                         inlineContents = inlineContents,
                         colorScheme = colorScheme,
+                        linkColor = linkColor,
                         density = density,
                         style = style,
                         onClickCitation = onClickCitation,
@@ -2536,6 +2578,7 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
                         content = content,
                         inlineContents = inlineContents,
                         colorScheme = colorScheme,
+                        linkColor = linkColor,
                         density = density,
                         style = style,
                         onClickCitation = onClickCitation,
@@ -2624,7 +2667,7 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
                                 },
                                 style = TextStyle(
                                     fontSize = style.fontSize,
-                                    color = colorScheme.primary.copy(alpha = 0.9f),
+                                    color = linkColor,
                                     textDecoration = TextDecoration.Underline,
                                     fontWeight = FontWeight.Medium
                                 ),
@@ -2636,7 +2679,7 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
                 withLink(LinkAnnotation.Url(linkDest)) {
                     withStyle(
                         SpanStyle(
-                            color = colorScheme.primary.copy(alpha = 0.9f),
+                            color = linkColor,
                             textDecoration = TextDecoration.Underline,
                             fontWeight = FontWeight.Medium
                         )
@@ -2653,7 +2696,7 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
                 withLink(LinkAnnotation.Url(link.getTextInNode(content))) {
                     withStyle(
                         SpanStyle(
-                            color = colorScheme.primary.copy(alpha = 0.9f),
+                            color = linkColor,
                             fontWeight = FontWeight.Medium,
                             textDecoration = TextDecoration.Underline
                         )
@@ -2711,6 +2754,7 @@ private fun AnnotatedString.Builder.appendMarkdownNodeContent(
                     content = content,
                     inlineContents = inlineContents,
                     colorScheme = colorScheme,
+                    linkColor = linkColor,
                     density = density,
                     style = style,
                     onClickCitation = onClickCitation,

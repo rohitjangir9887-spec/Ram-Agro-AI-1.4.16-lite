@@ -1,5 +1,6 @@
 package com.ramagro.ai.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,6 +25,8 @@ import coil3.compose.AsyncImage
 import com.ramagro.ai.NaturalQuantity
 import com.ramagro.ai.data.seed.NaturalFarmingData
 import com.ramagro.ai.data.seed.NaturalKind
+import com.ramagro.ai.data.seed.NaturalTopic
+import com.ramagro.ai.data.seed.NaturalTopicDetails
 import com.ramagro.ai.ui.MainViewModel
 import com.ramagro.ai.ui.components.*
 import com.ramagro.ai.ui.theme.AgroTheme
@@ -46,100 +49,66 @@ fun NaturalFarmingScreen(vm: MainViewModel, lang: String, onBack: () -> Unit,
     val quantity = NaturalQuantity.parse(area, rate, unit)
     val savedAcres = farms.takeIf { it.isNotEmpty() }?.sumOf { it.areaAcre }?.takeIf { it.isFinite() && it > 0 && it <= 100000 }
     val topics = remember(search) { NaturalFarmingData.TOPICS.filter { search.isBlank() || it.en.contains(search, true) || it.hi.contains(search, true) } }
+    var selectedTopic by rememberSaveable { mutableStateOf<String?>(null) }
+    var calculatorOnly by rememberSaveable { mutableStateOf(false) }
+    val selected = NaturalFarmingData.TOPICS.firstOrNull { it.en == selectedTopic }
+    BackHandler(enabled = selected != null || calculatorOnly) {
+        if (calculatorOnly) calculatorOnly = false else selectedTopic = null
+    }
+    if (selected != null && !calculatorOnly) {
+        NaturalTopicDetailScreen(selected, en,
+            onBack = { selectedTopic = null },
+            onCalculator = { calculatorOnly = true },
+            onAskAi = onAskAi)
+        return
+    }
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { AppHeader(title = t("प्राकृतिक खेती", "Natural farming"), onBack = onBack) }
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { AppHeader(title = if (calculatorOnly) t("मात्रा की गणना", "Quantity calculator") else t("प्राकृतिक खेती", "Natural farming"), onBack = { if (calculatorOnly) calculatorOnly = false else onBack() }) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { RaCard(containerColor = c.greenTint) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Default.Spa, null, tint = c.primary, modifier = Modifier.size(42.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(t("प्राकृतिक खेती सीखें", "Learn natural farming"), style = MaterialTheme.typography.titleLarge, color = c.text)
-                        Text(t("आठ विषय · ICAR/KVK प्रशिक्षण", "Eight topics · ICAR/KVK training"), color = c.text2)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChipPill("हिंदी", !en, { pageLanguage = "hi" }); FilterChipPill("English", en, { pageLanguage = "en" })
-                }
-                Text(t("स्थानीय परिस्थितियों के लिए मार्गदर्शन लें। ये प्रशिक्षण संदर्भ हैं, कोई प्रमाणित सार्वभौमिक खुराक या लाभ का वादा नहीं।", "Confirm practices for local conditions. These training references do not prescribe a universal dose or guarantee benefits."), fontSize = 12.sp, color = c.text2)
-                Spacer(Modifier.height(8.dp))
-                PrimaryButton(text = t("सरकारी प्राकृतिक खेती पोर्टल", "Government natural farming portal"), icon = Icons.AutoMirrored.Filled.OpenInNew, onClick = { IntentHelper.openUrl(context, NaturalFarmingData.PORTAL) })
-                Spacer(Modifier.height(6.dp))
-                TextButton(onClick = { IntentHelper.openUrl(context, NaturalFarmingData.TRAINING_TOOLKIT) }) {
-                    Text(t("NITI Aayog प्रशिक्षण गाइड", "NITI Aayog training toolkit"))
-                }
-            } }
-            item { SearchBar(value = search, onValueChange = { search = it }, placeholder = t("प्रशिक्षण विषय खोजें…", "Search training topics…")) }
-            items(topics, key = { it.en }) { topic ->
-                val icon = when (topic.kind) {
-                    NaturalKind.LIQUID -> Icons.Default.WaterDrop
-                    NaturalKind.SEED -> Icons.Default.Grass
-                    NaturalKind.SOIL -> Icons.Default.Agriculture
-                    NaturalKind.MULCH -> Icons.Default.Spa
-                    NaturalKind.PEST -> Icons.Default.BugReport
-                }
-                RaCard {
+            if (!calculatorOnly) {
+                item { RaCard(containerColor = c.greenTint) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Surface(shape = RoundedCornerShape(14.dp), color = c.greenTint) {
-                            Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) { Icon(icon, null, tint = c.primary, modifier = Modifier.size(28.dp)) }
-                        }
+                        Icon(Icons.Default.Spa, null, tint = c.primary, modifier = Modifier.size(42.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(t(topic.hi, topic.en), style = MaterialTheme.typography.titleMedium, color = c.text)
-                            Text(t(topic.detailHi, topic.detailEn), fontSize = 12.sp, color = c.text2)
+                            Text(t("प्राकृतिक खेती सीखें", "Learn natural farming"), style = MaterialTheme.typography.titleLarge, color = c.text)
+                            Text(t("आठ विषय · ICAR/KVK प्रशिक्षण", "Eight topics · ICAR/KVK training"), color = c.text2)
                         }
                     }
-                    val photo = topic.photo
-                    if (photo == null) {
-                        Text(t("इस विषय की सत्यापित मुक्त-लाइसेंस फ़ोटो ऐप में उपलब्ध नहीं है। ICAR स्रोत या आधिकारिक प्रशिक्षण गाइड देखें।",
-                            "No verified openly licensed in-app photo for this topic. See the ICAR source or official training guide."),
-                            fontSize = 12.sp, color = c.textMuted)
-                        if (topic.manualFigures.isNotEmpty()) {
-                            Text(t("NITI Aayog · फरवरी 2026 प्रशिक्षण गाइड · ब्राउज़र लिंक", "NITI Aayog · February 2026 training guide · browser links"),
-                                fontSize = 12.sp, color = c.textMuted)
-                            topic.manualFigures.forEach { figure ->
-                                TextButton(onClick = { IntentHelper.openUrl(context, figure.url) },
-                                    modifier = Modifier.fillMaxWidth().testTag("natural_manual_figure_${figure.pdfPage}")) {
-                                    Text(t("फ़ोटो देखें: ${figure.titleHi}", "View photo: ${figure.titleEn}"))
-                                }
-                            }
-                        }
-                    } else {
-                        // Intentionally not saveable: never fetch a remote photo merely by opening/restoring the page.
-                        var showPhoto by remember(topic.en) { mutableStateOf(false) }
-                        var photoFailed by remember(topic.en) { mutableStateOf(false) }
-                        Text(t(photo.titleHi, photo.titleEn), color = c.text2, fontSize = 12.sp)
-                        Text("${photo.author} · ${photo.license} · Wikimedia Commons",
-                            color = c.textMuted, fontSize = 12.sp)
-                        OutlinedButton(onClick = { showPhoto = !showPhoto; photoFailed = false }) {
-                            Text(if (showPhoto) t("फ़ोटो छिपाएँ", "Hide photo")
-                                else t("संदर्भ फ़ोटो देखें (इंटरनेट)", "View reference photo (internet)"))
-                        }
-                        if (showPhoto) {
-                            AsyncImage(model = photo.image, contentDescription = t(photo.titleHi, photo.titleEn),
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp),
-                                contentScale = ContentScale.Fit, onError = { photoFailed = true })
-                            if (photoFailed) Text(t("फ़ोटो लोड नहीं हुई। मूल स्रोत खोलें।",
-                                "Photo could not load. Open its source."), color = c.textMuted, fontSize = 12.sp)
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { IntentHelper.openUrl(context, photo.source) }, modifier = Modifier.weight(1f)) {
-                                Text(t("मूल फ़ोटो", "Original photo"))
-                            }
-                            TextButton(onClick = { IntentHelper.openUrl(context, photo.licenseUrl) }, modifier = Modifier.weight(1f)) {
-                                Text(t("लाइसेंस", "License"))
-                            }
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChipPill("हिंदी", !en, { pageLanguage = "hi" }); FilterChipPill("English", en, { pageLanguage = "en" })
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { IntentHelper.openUrl(context, topic.source) }, modifier = Modifier.weight(1f)) {
-                            Text(t("ICAR स्रोत", "ICAR source"))
-                        }
-                        if (onAskAi != null) OutlinedButton(onClick = { onAskAi(topic.question(en), null) }, modifier = Modifier.weight(1f)) {
-                            Text(t("AI से पूछें", "Ask AI"))
+                    Text(t("स्थानीय परिस्थितियों के लिए मार्गदर्शन लें। ये प्रशिक्षण संदर्भ हैं, कोई प्रमाणित सार्वभौमिक खुराक या लाभ का वादा नहीं।", "Confirm practices for local conditions. These training references do not prescribe a universal dose or guarantee benefits."), fontSize = 12.sp, color = c.text2)
+                    Spacer(Modifier.height(8.dp))
+                    PrimaryButton(text = t("सरकारी प्राकृतिक खेती पोर्टल", "Government natural farming portal"), icon = Icons.AutoMirrored.Filled.OpenInNew, onClick = { IntentHelper.openUrl(context, NaturalFarmingData.PORTAL) })
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(onClick = { IntentHelper.openUrl(context, NaturalFarmingData.TRAINING_TOOLKIT) }) {
+                        Text(t("NITI Aayog प्रशिक्षण गाइड", "NITI Aayog training toolkit"))
+                    }
+                } }
+                item { SearchBar(value = search, onValueChange = { search = it }, placeholder = t("प्रशिक्षण विषय खोजें…", "Search training topics…")) }
+                items(topics, key = { it.en }) { topic ->
+                    val icon = when (topic.kind) {
+                        NaturalKind.LIQUID -> Icons.Default.WaterDrop
+                        NaturalKind.SEED -> Icons.Default.Grass
+                        NaturalKind.SOIL -> Icons.Default.Agriculture
+                        NaturalKind.MULCH -> Icons.Default.Spa
+                        NaturalKind.PEST -> Icons.Default.BugReport
+                    }
+                    RaCard(modifier = Modifier.testTag("natural_topic_${topic.en}"), onClick = { selectedTopic = topic.en }) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Surface(shape = RoundedCornerShape(14.dp), color = c.greenTint) {
+                                Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) { Icon(icon, null, tint = c.primary, modifier = Modifier.size(28.dp)) }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(t(topic.hi, topic.en), style = MaterialTheme.typography.titleMedium, color = c.text)
+                                Text(t(topic.detailHi, topic.detailEn), fontSize = 12.sp, color = c.text2)
+                            }
+                            Icon(Icons.Default.ChevronRight, t("विवरण", "Details"), tint = c.primary)
                         }
                     }
                 }
+                if (topics.isEmpty()) item { Text(t("कोई मिलान नहीं", "No matching topic"), color = c.textMuted) }
             }
-            if (topics.isEmpty()) item { Text(t("कोई मिलान नहीं", "No matching topic"), color = c.textMuted) }
             item { RaCard {
                 Text(t("आपकी तय मात्रा का हिसाब", "Your chosen quantity calculator"), style = MaterialTheme.typography.titleMedium, color = c.text)
                 Text(t("स्थानीय विशेषज्ञ से तय प्रति एकड़ दर लिखें। यह केवल गुणा है, खुराक की सिफारिश नहीं।", "Enter your locally confirmed per-acre rate. This is arithmetic, not a recommended dose."), fontSize = 12.sp, color = c.textMuted)
@@ -155,6 +124,106 @@ fun NaturalFarmingScreen(vm: MainViewModel, lang: String, onBack: () -> Unit,
                     quantity?.let { value -> onAskAi(t("मेरी चुनी दर की गणना समझाएँ; खुराक निर्धारित न करें।", "Explain the math for my chosen rate; do not prescribe a dose."), value.summary()) }
                 }, enabled = quantity != null) { Text(t("गणना की समीक्षा AI से", "Review calculation with AI")) }
             } }
+        }
+    }
+}
+
+
+/** Offline training details; opening this page never fetches images or sends an AI request. */
+@Composable
+internal fun NaturalTopicDetailScreen(
+    topic: NaturalTopic, en: Boolean, onBack: () -> Unit, onCalculator: () -> Unit,
+    onAskAi: ((String, String?) -> Unit)?,
+) {
+    val c = AgroTheme.colors
+    val context = LocalContext.current
+    fun t(hi: String, english: String) = if (en) english else hi
+    val detail = NaturalTopicDetails.forTopic(topic)
+    Column(Modifier.fillMaxSize().background(c.bg).testTag("natural_topic_detail")) {
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+            AppHeader(title = t(topic.hi, topic.en), onBack = onBack)
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                RaCard(containerColor = c.greenTint) {
+                    Text(t(topic.hi, topic.en), style = MaterialTheme.typography.headlineSmall, color = c.text)
+                    Text(t(topic.detailHi, topic.detailEn), color = c.text2)
+                    Text(t("प्रशिक्षण संदर्भ • स्थानीय विशेषज्ञ से पुष्टि करें", "Training reference • confirm locally"), color = c.primary, fontSize = 12.sp)
+                }
+            }
+            item { RaCard {
+                val photo = topic.photo
+                if (photo == null) {
+                    Text(t("इस विषय की असली प्रशिक्षण फ़ोटो आधिकारिक गाइड में देखें। ऐप में पुनर्प्रयोग की अनुमति सत्यापित नहीं है।",
+                        "See the actual training photo in the official guide. In-app reuse permission is not verified."),
+                        fontSize = 12.sp, color = c.textMuted)
+                    if (topic.manualFigures.isNotEmpty()) {
+                        Text(t("NITI Aayog · फरवरी 2026 प्रशिक्षण गाइड · ब्राउज़र लिंक", "NITI Aayog · February 2026 training guide · browser links"),
+                            fontSize = 12.sp, color = c.textMuted)
+                        topic.manualFigures.forEach { figure ->
+                            TextButton(onClick = { IntentHelper.openUrl(context, figure.url) },
+                                modifier = Modifier.fillMaxWidth().testTag("natural_manual_figure_${figure.pdfPage}")) {
+                                Text(t("फ़ोटो देखें: ${figure.titleHi}", "View photo: ${figure.titleEn}"))
+                            }
+                        }
+                    }
+                } else {
+                    // Intentionally not saveable: never fetch a remote photo merely by opening/restoring the page.
+                    var showPhoto by remember(topic.en) { mutableStateOf(false) }
+                    var photoFailed by remember(topic.en) { mutableStateOf(false) }
+                    Text(t(photo.titleHi, photo.titleEn), color = c.text2, fontSize = 12.sp)
+                    Text("${photo.author} · ${photo.license} · Wikimedia Commons",
+                        color = c.textMuted, fontSize = 12.sp)
+                    OutlinedButton(onClick = { showPhoto = !showPhoto; photoFailed = false }) {
+                        Text(if (showPhoto) t("फ़ोटो छिपाएँ", "Hide photo")
+                            else t("संदर्भ फ़ोटो देखें (इंटरनेट)", "View reference photo (internet)"))
+                    }
+                    if (showPhoto) {
+                        AsyncImage(model = photo.image, contentDescription = t(photo.titleHi, photo.titleEn),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp),
+                            contentScale = ContentScale.Fit, onError = { photoFailed = true })
+                        if (photoFailed) Text(t("फ़ोटो लोड नहीं हुई। मूल स्रोत खोलें।",
+                            "Photo could not load. Open its source."), color = c.textMuted, fontSize = 12.sp)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { IntentHelper.openUrl(context, photo.source) }, modifier = Modifier.weight(1f)) {
+                            Text(t("मूल फ़ोटो", "Original photo"))
+                        }
+                        TextButton(onClick = { IntentHelper.openUrl(context, photo.licenseUrl) }, modifier = Modifier.weight(1f)) {
+                            Text(t("लाइसेंस", "License"))
+                        }
+                    }
+                }
+            } }
+            items(detail.sections, key = { it.titleEn }) { section ->
+                RaCard {
+                    Text(t(section.titleHi, section.titleEn), color = c.primary, style = MaterialTheme.typography.titleMedium)
+                    Text(t(section.textHi, section.textEn), color = c.text, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            item { RaCard {
+                Text(t("मूल प्रशिक्षण स्रोत", "Original training source"), color = c.text, style = MaterialTheme.typography.titleMedium)
+                OutlinedButton(onClick = { IntentHelper.openUrl(context, detail.source) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(t("विधि और विवरण देखें", "Read method and details"))
+                }
+                TextButton(onClick = { IntentHelper.openUrl(context, topic.source) }) {
+                    Text(t("ICAR प्रशिक्षण", "ICAR training"))
+                }
+            } }
+            item {
+                OutlinedButton(onClick = onCalculator, modifier = Modifier.fillMaxWidth().testTag("natural_detail_calculator")) {
+                    Text(t("आपकी चुनी मात्रा की गणना", "Calculate your chosen quantity"))
+                }
+                if (onAskAi != null) PrimaryButton(
+                    text = t("मेरी फसल के लिए AI से पूछें", "Ask AI for my crop"),
+                    icon = Icons.Default.Spa,
+                    onClick = { onAskAi(topic.question(en), null) }
+                )
+                Text(t("सवाल पहले समीक्षा के लिए खुलेगा। कोई फोटो या खेत की जानकारी अपने आप नहीं भेजी जाएगी।",
+                    "Review the question before sending. No photo or farm data is sent automatically."),
+                    color = c.textMuted, fontSize = 12.sp)
+            }
         }
     }
 }

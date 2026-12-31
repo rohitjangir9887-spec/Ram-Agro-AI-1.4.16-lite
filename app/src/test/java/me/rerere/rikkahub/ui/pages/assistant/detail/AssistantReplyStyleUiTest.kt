@@ -62,7 +62,7 @@ class AssistantReplyStyleUiTest {
         stopKoin()
     }
 
-    @Test fun simplifiedCharacterMenuShowsOnlyProfileModelsAndMemory() {
+    @Test fun characterMenuShowsProfileOnlyInFarmerStable() {
         val selected = mutableListOf<String>()
         compose.setContent {
             CompositionLocalProvider(LocalSettings provides Settings()) {
@@ -78,9 +78,13 @@ class AssistantReplyStyleUiTest {
             }
         }
         val activity = compose.activity
-        val visible = listOf(R.string.assistant_detail_profile, R.string.assistant_detail_models, R.string.assistant_page_tab_memory)
-        visible.forEach { compose.onNodeWithText(activity.getString(it)).performClick() }
-        compose.runOnIdle { assertEquals(listOf("profile", "model", "memory"), selected) }
+        compose.onNodeWithText(activity.getString(R.string.assistant_detail_profile)).performClick()
+        val legacy = me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled
+        for (label in listOf(R.string.assistant_detail_models, R.string.assistant_page_tab_memory)) {
+            val node = compose.onNodeWithText(activity.getString(label))
+            if (legacy) node.performClick() else node.assertDoesNotExist()
+        }
+        compose.runOnIdle { assertEquals(if (legacy) listOf("profile", "model", "memory") else listOf("profile"), selected) }
         listOf(R.string.assistant_page_tab_prompt, R.string.context_management_title,
             R.string.assistant_detail_tools_search, R.string.assistant_detail_ui_customization,
             R.string.assistant_detail_advanced).forEach {
@@ -88,7 +92,7 @@ class AssistantReplyStyleUiTest {
         }
     }
 
-    @Test fun responseStyleRemainsReachableFromTheRetainedModelsPage() {
+    @Test fun legacyResponseStyleEditorPreservesExistingConfigWhenRendered() {
         val initial = Assistant(name = "Fixture", systemPrompt = "Keep this prompt.", enableMemory = true,
             enableRecentChatsReference = true)
         var assistant by mutableStateOf(initial)

@@ -54,8 +54,7 @@ class ChatReplyForegroundService : Service() {
             manager.createNotificationChannel(NotificationChannel(
                 CHANNEL, context.getString(R.string.background_reply_channel), NotificationManager.IMPORTANCE_LOW
             ))
-            NotificationManagerCompat.from(context).areNotificationsEnabled() &&
-                (manager.getNotificationChannel(CHANNEL)?.importance ?: NotificationManager.IMPORTANCE_NONE) != NotificationManager.IMPORTANCE_NONE
+            replyChannelAllowed(context, CHANNEL)
         } catch (_: Exception) { false }
 
         /** Only navigate to this app's notification controls after an explicit user tap. */
@@ -103,7 +102,7 @@ class ChatReplyForegroundService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (!notificationsVisible(this) || chatService.backgroundReplies.active.value.isEmpty()) {
+        if (!chatService.backgroundReplyProtectionEnabled() || !notificationsVisible(this) || chatService.backgroundReplies.active.value.isEmpty()) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -111,7 +110,7 @@ class ChatReplyForegroundService : Service() {
             val manager = getSystemService(NotificationManager::class.java)
             observing = scope.launch {
                 chatService.backgroundReplies.active.collect { active ->
-                    if (active.isEmpty() || !notificationsVisible(this@ChatReplyForegroundService)) {
+                    if (active.isEmpty() || !chatService.backgroundReplyProtectionEnabled() || !replyChannelAllowed(this@ChatReplyForegroundService, CHANNEL)) {
                         stopSelf(lastStartId)
                     } else {
                         // Notification content contains no prompt, private reply, model key or tool data.
@@ -120,7 +119,17 @@ class ChatReplyForegroundService : Service() {
                 }
             }
             timeout = scope.launch {
-                delay(MAX_REPLY_PROTECTION_MS)
+                // A blocked channel or an opt-out can change without another active-map event.
+                // Bounded checks only while this existing foreground service is alive; no network.
+                val interval = 5_000L
+                repeat((MAX_REPLY_PROTECTION_MS / interval).toInt()) {
+                    delay(interval)
+                    if (!chatService.backgroundReplyProtectionEnabled() ||
+                        !replyChannelAllowed(this@ChatReplyForegroundService, CHANNEL)) {
+                        stopSelf()
+                        return@launch
+                    }
+                }
                 stopSelf() // Leave the existing app-owned stream alone; never restart protection silently.
             }
         }

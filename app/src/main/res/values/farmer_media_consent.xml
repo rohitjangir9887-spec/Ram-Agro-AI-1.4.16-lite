@@ -1,0 +1,11 @@
+<resources>
+    <string name="farmer_media_consent_title">Allow image and video creation?</string>
+    <string name="farmer_media_consent_body">If allowed, your selected NVIDIA key and explicit image/video prompts are sent to ai.api.nvidia.com. Account access, charges, limits and retention are determined by NVIDIA. No generation occurs now, and uncertain submissions are not automatically repeated. You can turn this off anytime.</string>
+    <string name="farmer_media_consent_allow">Allow media for this account</string>
+    <string name="farmer_ai_key_required">Set up the AI connection in Settings → AI service → Manage connection. Your draft is not sent automatically.</string>
+    <string name="farmer_connection_details">AI connection details</string>
+    <string name="farmer_connection_nvidia">NVIDIA NIM account</string>
+    <string name="farmer_connection_desc">One NVIDIA account for supported chat and image analysis. Availability varies by account. Key saved does not mean live access verified.</string>
+    <string name="farmer_connection_manage">Manage key and diagnostics</string>
+    <string name="farmer_connection_missing">No compatible account is configured. You can securely save a key here without sending a request.</string>
+</resources>

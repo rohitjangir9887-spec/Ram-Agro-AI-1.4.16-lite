@@ -10,8 +10,8 @@
     <string name="fh_weather_set_location">Set location</string>
     <string name="fh_crop">Scan Field / Ask AI</string>
     <string name="fh_crop_sub">Crop photo, notes &amp; optional AI advice</string>
-    <string name="fh_map">My Farms &amp; Crops</string>
-    <string name="fh_map_sub">Map, crops &amp; diary</string>
+    <string name="fh_map">Field map</string>
+    <string name="fh_map_sub">Field boundary &amp; GPS</string>
     <string name="fh_farm_tools">Farm tools</string>
     <string name="fh_farm_sub">Farm utilities</string>
     <string name="fh_image_sub">Generate art</string>
@@ -49,4 +49,12 @@
     <string name="fh_refresh_done">Forecast refreshed.</string>
     <string name="fh_refresh_recent">The saved forecast was updated just now.</string>
     <string name="fh_scan_open_failed">Could not open the crop scanner. Try again.</string>
+    <string name="fh_my_farms">My Farms &amp; Crops</string>
+    <string name="fh_my_farms_sub">Crops and farm diary</string>
+    <string name="fh_metric_rain_chance">Rain chance</string>
+    <string name="fh_metric_soil">Soil moisture</string>
+    <string name="fh_metric_recent_rain">Recent rain</string>
+    <string name="fh_metric_daylight">Daylight</string>
+    <string name="fh_four_day_forecast">4-day forecast</string>
+    <string name="fh_forecast_details">See details</string>
 </resources>

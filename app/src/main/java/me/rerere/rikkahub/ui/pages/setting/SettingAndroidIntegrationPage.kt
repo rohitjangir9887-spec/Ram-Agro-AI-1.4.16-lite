@@ -80,6 +80,11 @@ import me.rerere.rikkahub.data.datastore.resolveAssistantOverlayAssistant
 import me.rerere.rikkahub.data.datastore.resolveTextSelectionAssistant
 import me.rerere.rikkahub.data.datastore.getTextSelectionActionModel
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.FarmerEditionPolicy
+import me.rerere.rikkahub.Screen
+import me.rerere.rikkahub.data.datastore.liteAutomaticProvider
+import me.rerere.rikkahub.ui.context.LocalNavController
+import androidx.compose.ui.platform.testTag
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.model.DEFAULT_TEXT_SELECTION_ACTIONS
 import me.rerere.rikkahub.data.model.TextSelectionAction
@@ -110,10 +115,63 @@ private val COMMON_LANGUAGES = listOf(
     "Russian", "Japanese", "Chinese", "Korean", "Arabic", "Hindi"
 )
 
+/** One farmer permission destination for both phone and wide Settings layouts. */
+@Composable
+private fun FarmerPermissionsPage(settingsStore: SettingsStore) {
+    val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val nav = LocalNavController.current
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    Scaffold(topBar = {
+        OneUITopAppBar(title = stringResource(R.string.device_permission_title),
+            scrollBehavior = scrollBehavior, navigationIcon = { BackButton() })
+    }, modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)) { padding ->
+        LazyColumn(Modifier.fillMaxSize().testTag("farmer_permissions_page"),
+            contentPadding = padding + PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item("permissions_core") {
+                me.rerere.rikkahub.ui.pages.onboarding.DevicePermissionSetupPanel(showAdvanced = false,
+                    aiConnection = {
+                        me.rerere.rikkahub.ui.pages.onboarding.FarmerPermissionAIConnection(
+                            keySaved = settings.liteAutomaticProvider()?.hasSetupKey() == true,
+                            actionLabel = stringResource(R.string.device_permission_manage_ai),
+                            onOpen = { nav.navigate(Screen.SettingProvider) })
+                    })
+            }
+            item("reply_notice_opt_in") {
+                Surface(Modifier.fillMaxWidth(), shape = AppShapes.CardMedium,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(R.string.farmer_reply_notice_title), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.farmer_reply_notice_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                        HapticSwitch(checked = settings.displaySetting.enableNotificationOnMessageGeneration,
+                            onCheckedChange = { enabled -> scope.launch {
+                                settingsStore.update { current -> current.copy(displaySetting =
+                                    current.displaySetting.copy(enableNotificationOnMessageGeneration = enabled)) }
+                            } })
+                    }
+                }
+            }
+            item("optional_note") {
+                Text(stringResource(R.string.device_permission_optional_note),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
 @Composable
 fun SettingAndroidIntegrationPage(
     settingsStore: SettingsStore = koinInject()
 ) {
+    if (!FarmerEditionPolicy.legacyIntegrationEnabled) {
+        FarmerPermissionsPage(settingsStore)
+        return
+    }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()

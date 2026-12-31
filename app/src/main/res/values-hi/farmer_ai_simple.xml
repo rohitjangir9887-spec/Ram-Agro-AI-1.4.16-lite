@@ -1,0 +1,15 @@
+<resources>
+    <string name="farmer_saved_context_privacy">निजता</string>
+    <string name="farmer_saved_context_active">पहले से चालू सहेजी जानकारी</string>
+    <string name="farmer_saved_context_active_desc">सहेजी जानकारी और पुरानी बातचीत का उपयोग रोकें। आपके रिकॉर्ड बने रहेंगे।</string>
+    <string name="farmer_saved_context_stop">उपयोग रोकें</string>
+    <string name="farmer_ai_service">AI सेवा</string>
+    <string name="farmer_ai_automatic">अपने आप AI सहायता</string>
+    <string name="farmer_ai_automatic_desc">सवाल, फ़सल फ़ोटो और दस्तावेज़ के टेक्स्ट के लिए उपलब्ध सही AI अपने आप चुनी जाती है। अलग मॉडल चुनने की ज़रूरत नहीं।</string>
+    <string name="farmer_ai_media_title">फ़ोटो और वीडियो बनाना</string>
+    <string name="farmer_ai_media_desc">वैकल्पिक। सिर्फ़ आपके स्पष्ट अनुरोध पर और उपलब्ध सेवा की अनुमति से बनेगा। फ़सल की फ़ोटो जाँचने पर नई फ़ोटो नहीं बनती।</string>
+    <string name="farmer_ai_media_allowed">इस खाते के लिए अनुमति है</string>
+    <string name="farmer_ai_media_off">अनुमति नहीं</string>
+    <string name="farmer_ai_media_disable">फ़ोटो/वीडियो बनाना बंद करें</string>
+    <string name="farmer_ai_media_review">मीडिया अनुमति देखें</string>
+</resources>

@@ -105,6 +105,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -230,9 +231,7 @@ import me.rerere.rikkahub.ui.modifier.lastChatSoftEdgeBorder
 import me.rerere.rikkahub.ui.modifier.blurredContainerColor
 import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.ui.theme.AppSize
-import me.rerere.rikkahub.ui.modifier.blurredContainerColor
 import me.rerere.rikkahub.ui.motion.LocalMotionPolicy
-import androidx.compose.ui.draw.clip
 
 internal fun hasConversationMessages(conversation: Conversation): Boolean {
     return conversation.messageNodes.isNotEmpty()
@@ -488,14 +487,27 @@ internal fun shouldShowNewChatContent(
     showNewChatContent: Boolean,
     hasTextInput: Boolean,
     isKeyboardOpen: Boolean,
+    conversationInitialized: Boolean,
+    isGenerating: Boolean,
+    hasReplyStatus: Boolean,
+    showModeComposer: Boolean,
 ): Boolean {
-    return !isTemporaryChat &&
+    // Home must never cover an initializing, pending or interrupted conversation.
+    return conversationInitialized &&
+        !isGenerating &&
+        !hasReplyStatus &&
+        !showModeComposer &&
+        !isTemporaryChat &&
         !hasConversationMessages &&
         !hasAnyPresetMessages &&
         showNewChatContent &&
         !hasTextInput &&
         !isKeyboardOpen
 }
+
+/** Presentation only: preserve context management and stored preference for developer/migration builds. */
+internal fun showTechnicalContextMeterInChat(legacyIntegrationEnabled: Boolean, displayPreference: Boolean): Boolean =
+    legacyIntegrationEnabled && displayPreference
 
 internal fun chatTopBarPlacement(settings: Settings): ChatToolbarPlacement {
     return if (settings.displaySetting.chatToolbarAtBottom) {
@@ -520,6 +532,14 @@ internal fun chatListTopPadding(
 internal fun chatListBottomPadding(placement: ChatToolbarPlacement): androidx.compose.ui.unit.Dp {
     return if (placement == ChatToolbarPlacement.Bottom) 204.dp else 140.dp
 }
+
+/** A measured composer already includes its keyboard and navigation insets. */
+internal fun measuredChatTimelineViewportInset(measured: Dp): Dp =
+    if (measured > 0.dp) measured + 4.dp else 0.dp
+
+/** Actual measured dock/composer occupies the bottom viewport; do not scroll cards behind it. */
+internal fun homeContentBottomPadding(home: Boolean, measured: Dp, usual: Dp, fallbackNav: Dp): Dp =
+    if (!home) usual else if (measured > 0.dp) measured + 4.dp else usual + fallbackNav
 
 internal fun chatToolbarPopupTopPadding(placement: ChatToolbarPlacement): androidx.compose.ui.unit.Dp {
     return if (placement == ChatToolbarPlacement.Top) 64.dp else 0.dp
@@ -1460,7 +1480,10 @@ private fun ChatPageContent(
     val contextCompressionStatus by vm.contextCompressionStatus.collectAsStateWithLifecycle()
     val assistantMemories by vm.assistantMemories.collectAsStateWithLifecycle()
     val contextMeterUsage = rememberContextMeterUsage(
-        enabled = setting.displaySetting.showContextTokenSummary,
+        enabled = showTechnicalContextMeterInChat(
+            me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled,
+            setting.displaySetting.showContextTokenSummary,
+        ),
         model = currentChatModel,
         conversation = conversation,
         assistant = currentAssistant,
@@ -1547,6 +1570,57 @@ private fun ChatPageContent(
     fun cancelChatShareSelection() {
         isChatShareSelecting = false
         selectedChatShareItems = emptySet()
+    }
+
+    // Chat targets are updated in-place, without a prior Home back-stack entry.
+    // Preserve saved conversations/drafts and let Android handle the keyboard, drawer and real empty Home.
+    val backAction = chatBackAction(
+        initialized = conversationInitialized,
+        drawerOrOverlayOpen = drawerState.isOpen || showToolbarOverflowMenu || showContextUsagePopup ||
+            showExportSheet || showAiPower || showUserRegenerateConfirmDialog || pickedPhotoPreview != null,
+        keyboardOpen = imeOpen,
+        searching = previewMode,
+        sharing = isChatShareSelecting,
+        hasMessages = chatHasReturnableContent(conversation.currentMessages, currentAssistant),
+        temporary = isTemporaryChat,
+        unsent = !inputState.toDraft().isEmpty,
+    )
+    var confirmBack by remember(conversation.id) { mutableStateOf<ChatBackAction?>(null) }
+    fun backToHome() {
+        // Snapshot immediately; don't depend on the next asynchronous draft observer tick.
+        ChatSessionDraftStore.put(conversation.id, inputState.toDraft())
+        navigateToChatPage(navController)
+    }
+    BackHandler(enabled = backAction != ChatBackAction.SYSTEM && confirmBack == null) {
+        when (backAction) {
+            ChatBackAction.CLOSE_SEARCH -> { previewMode = false; chatSearchQuery = "" }
+            ChatBackAction.CLOSE_SHARE -> cancelChatShareSelection()
+            ChatBackAction.HOME -> backToHome()
+            ChatBackAction.CONFIRM_TEMPORARY -> {
+                if (isGenerating) toaster.show(context.getString(R.string.chat_back_stop_temporary_first))
+                else confirmBack = backAction
+            }
+            ChatBackAction.CONFIRM_UNSENT -> confirmBack = backAction
+            ChatBackAction.SYSTEM -> Unit
+        }
+    }
+    confirmBack?.let { action ->
+        AlertDialog(onDismissRequest = { confirmBack = null },
+            title = { Text(stringResource(if (action == ChatBackAction.CONFIRM_TEMPORARY)
+                R.string.chat_back_temporary_title else R.string.chat_back_unsent_title)) },
+            text = { Text(stringResource(if (action == ChatBackAction.CONFIRM_TEMPORARY)
+                R.string.chat_back_temporary_body else R.string.chat_back_unsent_body)) },
+            confirmButton = { TextButton(onClick = {
+                confirmBack = null
+                if (action == ChatBackAction.CONFIRM_UNSENT) {
+                    // Explicit discard only; the same empty conversation becomes Home again.
+                    inputState.clearInput()
+                    ChatSessionDraftStore.put(conversation.id, inputState.toDraft())
+                } else backToHome()
+            }) { Text(stringResource(if (action == ChatBackAction.CONFIRM_TEMPORARY)
+                R.string.chat_back_home else R.string.chat_back_discard_draft)) } },
+            dismissButton = { TextButton(onClick = { confirmBack = null }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
 
     fun confirmChatShareSelection() {
@@ -1644,6 +1718,30 @@ private fun ChatPageContent(
                     modifier = Modifier
                         .fillMaxSize()
                 ) {
+                    val hasConversationContent = hasConversationMessages(conversation)
+                    val hasAnyPresetMessages = hasConversationPresetMessages(conversation, currentAssistant)
+                    val effectiveDisplaySetting = setting.getEffectiveDisplaySetting(currentAssistant)
+                    val showNewChatContent = true // Agriculture dashboard is the home tool directory.
+                    val showModeComposer = previewMode || isChatShareSelecting
+                    val hasReplyStatus = !inlineReplyStatus.isNullOrBlank()
+                    val isKeyboardOpen = WindowInsets.isImeVisible
+                    val hasTextInput = inputState.textContent.text.isNotEmpty() ||
+                        inputState.messageContent.isNotEmpty() || inputState.pendingAttachments.isNotEmpty() ||
+                        inputState.isEditing()
+                    val showHome = shouldShowNewChatContent(
+                        isTemporaryChat = isTemporaryChat,
+                        hasConversationMessages = hasConversationContent,
+                        hasAnyPresetMessages = hasAnyPresetMessages,
+                        showNewChatContent = showNewChatContent,
+                        hasTextInput = hasTextInput,
+                        isKeyboardOpen = isKeyboardOpen,
+                        conversationInitialized = conversationInitialized,
+                        isGenerating = isGenerating,
+                        hasReplyStatus = hasReplyStatus,
+                        showModeComposer = showModeComposer,
+                    )
+                    var activeComposerHeightPx by remember(showHome, showModeComposer, toolbarPlacement) { mutableStateOf(0) }
+                    val timelineViewportInset = measuredChatTimelineViewportInset(with(density) { activeComposerHeightPx.toDp() })
                     val recentlyRestoredNodeIds = vm.recentlyRestoredNodeIds.collectAsStateWithLifecycle().value
                     val conversationSnapshots = remember { mutableMapOf<Uuid, Conversation>() }
                     val chatListStateSnapshots = remember { mutableMapOf<Uuid, LazyListState>() }
@@ -1653,10 +1751,12 @@ private fun ChatPageContent(
                         chatListStateSnapshots[conversation.id] = chatListState
                         searchQuerySnapshots[conversation.id] = initialSearchQuery
                     }
-                    AnimatedContent(
+                    // Remove Home and its hit targets immediately when a chat or recovery is active.
+                    // This also ends any outgoing conversation transition before showing Home.
+                    if (!showHome) AnimatedContent(
                         targetState = conversation.id,
                         transitionSpec = {
-                            if (initialState == targetState) {
+                            if (reduceMotion || !chatAnimationsEnabled || initialState == targetState) {
                                 fadeIn(animationSpec = tween(0)) togetherWith fadeOut(animationSpec = tween(0))
                             } else {
                                 fadeIn(animationSpec = tween(150)) togetherWith fadeOut(animationSpec = tween(110))
@@ -1681,20 +1781,22 @@ private fun ChatPageContent(
                             searchQuerySnapshots[targetConversationId]
                         }
                         CompositionLocalProvider(
-                            LocalChatAnimationsEnabled provides chatAnimationsEnabled
+                            LocalChatAnimationsEnabled provides (chatAnimationsEnabled && !reduceMotion)
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
-                                        alpha = if (targetConversationId != conversation.id || chatListReady) 1f else 0f
+                                        alpha = if (targetConversationId != conversation.id || chatListReady ||
+                                            hasReplyStatus || isGenerating) 1f else 0f
                                     }
                             ) {
                                 ChatList(
                                     innerPadding = PaddingValues(
                                         top = chatListTopPadding(toolbarPlacement, statusBarTopPadding),
-                                        bottom = chatListBottomPadding(toolbarPlacement)
+                                        bottom = if (timelineViewportInset > 0.dp) 0.dp else chatListBottomPadding(toolbarPlacement)
                                     ),
+                                    bottomViewportInset = timelineViewportInset,
                                     conversation = frameConversation,
                                     state = frameListState,
                                     loading = targetConversationId == conversation.id && loadingJob != null,
@@ -1798,9 +1900,6 @@ private fun ChatPageContent(
                         .map { it.currentMessage }
                 )
 
-                val hasConversationContent = hasConversationMessages(conversation)
-                val hasAnyPresetMessages = hasConversationPresetMessages(conversation, currentAssistant)
-                val effectiveDisplaySetting = setting.getEffectiveDisplaySetting(currentAssistant)
                 val scrollToBottomRevealThresholdPx = with(density) { 72.dp.roundToPx() }
                 val showScrollToBottomButton by remember(
                     chatListState,
@@ -1829,17 +1928,14 @@ private fun ChatPageContent(
                     }
                 }
                 
-                // Temporary chat overlay
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = isTemporaryChat && !hasConversationContent && !hasAnyPresetMessages,
-                    enter = androidx.compose.animation.fadeIn(),
-                    exit = androidx.compose.animation.fadeOut(),
-                    modifier = Modifier.align(Alignment.Center)
+                // Empty temporary help must not overlay a pending or recoverable reply.
+                if (conversationInitialized && isTemporaryChat && !hasConversationContent &&
+                    !hasAnyPresetMessages && !isGenerating && !hasReplyStatus
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.padding(32.dp)
+                        modifier = Modifier.align(Alignment.Center).padding(32.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.HistoryToggleOff,
@@ -1858,43 +1954,31 @@ private fun ChatPageContent(
                 
                 val headerStyle = effectiveDisplaySetting.newChatHeaderStyle
                 val contentStyle = effectiveDisplaySetting.newChatContentStyle
-                val showNewChatContent = true // Agriculture dashboard is the home tool directory.
-                val showModeComposer = previewMode || isChatShareSelecting
-                
-                // Detect keyboard visibility
-                val isKeyboardOpen = WindowInsets.isImeVisible
-                
-                // Hide new chat content when keyboard is open or text/media is in input
-                val hasTextInput = inputState.textContent.text.isNotEmpty() || inputState.messageContent.isNotEmpty()
-                val shouldShowNewChatContent = shouldShowNewChatContent(
-                    isTemporaryChat = isTemporaryChat,
-                    hasConversationMessages = hasConversationContent,
-                    hasAnyPresetMessages = hasAnyPresetMessages,
-                    showNewChatContent = showNewChatContent,
-                    hasTextInput = hasTextInput,
-                    isKeyboardOpen = isKeyboardOpen,
-                ) && !showModeComposer
-                // Home-only navigation. Do not appear over a conversation, draft, keyboard or selection.
-                val showHostFarmNavigation = conversationInitialized && shouldShowNewChatContent
-                val homeGlassUnderlap = showHostFarmNavigation && me.rerere.rikkahub.ui.theme.LocalDarkMode.current
+                // One condition drives the Home body and its bottom navigation/accessory.
+                val showHostFarmNavigation = showHome
+                var hostHomeComposerHeightPx by remember { mutableStateOf(0) }
                 var hostFarmNavHeightPx by remember { mutableStateOf(0) }
                 val hostFarmNavPadding = if (showHostFarmNavigation) {
                     (if (hostFarmNavHeightPx > 0) with(density) { hostFarmNavHeightPx.toDp() } else 72.dp) + 8.dp
                 } else 0.dp
                 
                 // State for assistant picker triggered from header avatar
-                var showHeaderAssistantPicker by remember { mutableStateOf(false) }
-                
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = shouldShowNewChatContent,
-                    enter = androidx.compose.animation.fadeIn(),
-                    exit = androidx.compose.animation.fadeOut(),
+                var showHeaderAssistantPicker by remember(conversation.id) { mutableStateOf(false) }
+                LaunchedEffect(showHome) {
+                    if (!showHome) showHeaderAssistantPicker = false
+                }
+
+                // Never cross-fade Home over a conversation or the recovery card.
+                if (showHome) Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .padding(
                             top = chatListTopPadding(toolbarPlacement, statusBarTopPadding),
-                            bottom = if (homeGlassUnderlap) 0.dp else chatListBottomPadding(toolbarPlacement) + hostFarmNavPadding
+                            bottom = homeContentBottomPadding(
+                                showHostFarmNavigation, with(density) { hostHomeComposerHeightPx.toDp() },
+                                chatListBottomPadding(toolbarPlacement), hostFarmNavPadding,
+                            )
                         )
                 ) {
                     NewChatContent(
@@ -1915,13 +1999,12 @@ private fun ChatPageContent(
                         },
                         onWeather = { navController.navigate(Screen.Weather) { launchSingleTop = true } },
                         onFarmEntry = { entry -> openFarmTools(context, entry) },
-                        homeScrollBottomInset = if (homeGlassUnderlap)
-                            chatListBottomPadding(toolbarPlacement) + hostFarmNavPadding else 0.dp,
+                        homeScrollBottomInset = 0.dp,
                     )
                 }
                 
                 // Assistant picker sheet triggered from header avatar
-                if (showHeaderAssistantPicker) {
+                if (showHome && showHeaderAssistantPicker) {
                     me.rerere.rikkahub.ui.components.ai.AssistantPickerSheet(
                         settings = setting,
                         currentAssistant = currentAssistant,
@@ -1973,15 +2056,13 @@ private fun ChatPageContent(
                     )
                 }
 
-                // Gradient behind floating toolbar - hidden when showing new chat content
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = hasConversationContent || hasAnyPresetMessages || isTemporaryChat || !showNewChatContent,
-                    enter = androidx.compose.animation.fadeIn(),
-                    exit = androidx.compose.animation.fadeOut(),
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                // Gradient behind the active toolbar, never over Home.
+                if (!showHome && (hasConversationContent || hasAnyPresetMessages ||
+                    isTemporaryChat || !showNewChatContent || isGenerating || hasReplyStatus)
                 ) {
                     Box(
                         modifier = Modifier
+                            .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .height(200.dp)
                             .background(
@@ -2073,6 +2154,7 @@ private fun ChatPageContent(
                     ChatModeBottomControls(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
+                            .onSizeChanged { activeComposerHeightPx = it.height }
                             .then(
                                 if (inputMaxWidth != Dp.Unspecified) {
                                     Modifier.widthIn(max = inputMaxWidth)
@@ -2118,6 +2200,10 @@ private fun ChatPageContent(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .avatarTarget(AvatarStage.Target.Composer)
+                        .onSizeChanged { size ->
+                            if (showHostFarmNavigation) hostHomeComposerHeightPx = size.height
+                            else activeComposerHeightPx = size.height
+                        }
                         .then(
                             if (inputMaxWidth != Dp.Unspecified) {
                                 Modifier.widthIn(max = inputMaxWidth)
@@ -2273,7 +2359,7 @@ private fun ChatPageContent(
                 )
             }
 
-            contextMeterUsage?.let { usage ->
+            if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) contextMeterUsage?.let { usage ->
                 ContextUsageMenu(
                     visible = showContextUsagePopup,
                     usage = usage,
@@ -3020,7 +3106,9 @@ private fun androidx.compose.foundation.layout.BoxScope.ChatToolbarNewChatLayer(
         ) {
             val avatar = currentAssistant.avatar
             if (avatar == me.rerere.rikkahub.data.model.Avatar.Animated.defaultGenerical() ||
-                avatar == me.rerere.rikkahub.data.model.Avatar.Dummy) {
+                avatar == me.rerere.rikkahub.data.model.Avatar.Dummy ||
+                (currentAssistant.id == me.rerere.rikkahub.data.datastore.DEFAULT_ASSISTANT_ID &&
+                    avatar == me.rerere.rikkahub.data.datastore.AGRO_ASSISTANT_AVATAR)) {
                 // Replace only the stock blue mark on Home; user-defined assistant images and
                 // stored avatar data remain intact. The existing assistant picker still opens.
                 IconButton(onClick = onOpenAssistantPicker, enabled = enabled,
@@ -3035,21 +3123,9 @@ private fun androidx.compose.foundation.layout.BoxScope.ChatToolbarNewChatLayer(
                             contentDescription = stringResource(R.string.app_name) + " · " + currentAssistant.name,
                             modifier = Modifier.size(32.dp)
                                 .clip(androidx.compose.foundation.shape.CircleShape)
+                                .testTag("home_full_color_stock_logo")
                         )
                     }
-                }
-            } else if (currentAssistant.id == me.rerere.rikkahub.data.datastore.DEFAULT_ASSISTANT_ID &&
-                avatar == me.rerere.rikkahub.data.datastore.AGRO_ASSISTANT_AVATAR) {
-                // The migrated stock AGRO AI profile uses the actual branded resource, not the legacy blue mark.
-                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    me.rerere.rikkahub.ui.components.chat.AgroLogoOrbit(
-                        visible = enabled && alpha >= 0.95f, modifier = Modifier.fillMaxSize(),
-                    )
-                    me.rerere.rikkahub.ui.components.ui.UIAvatar(
-                        name = currentAssistant.name.ifBlank { "AGRO AI" },
-                        value = avatar, modifier = Modifier.size(30.dp), loading = isGenerating,
-                        onClick = if (enabled) onOpenAssistantPicker else null,
-                    )
                 }
             } else me.rerere.rikkahub.ui.components.ui.UIAvatar(
                 name = currentAssistant.name.ifBlank { "Character" },
@@ -3238,7 +3314,7 @@ private fun ChatToolbar(
                         onClick = { showAppNotices = true },
                     )
                 }
-            } else ContextMeterAnchor(
+            } else if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) ContextMeterAnchor(
                 usage = contextUsage,
                 status = compressionStatus,
                 onClick = onContextMeterClick,

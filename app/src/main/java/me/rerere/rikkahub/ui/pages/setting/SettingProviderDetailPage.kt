@@ -768,6 +768,7 @@ private fun SettingProviderConfigPage(
                     onUseAuto = onUseNvidiaAuto,
                 )
                 NvidiaHistorySettings(provider.id)
+                if (!me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) TechnicalToolHistorySettings()
             }
 
             // Tags section

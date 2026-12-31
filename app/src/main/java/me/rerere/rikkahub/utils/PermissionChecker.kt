@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.utils
 
 import android.Manifest
+import me.rerere.rikkahub.FarmerEditionPolicy
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -60,7 +61,7 @@ object PermissionChecker {
         for (assistant in assistants) {
             if (assistant.localTools.contains(LocalToolOption.Notifications)) {
                 requiredPermissions.addAll(FeaturePermission.NOTIFICATIONS.permissions)
-                if (!hasNotificationListenerAccess(context)) {
+                if (FarmerEditionPolicy.legacyIntegrationEnabled && !hasNotificationListenerAccess(context)) {
                     specialAccesses.add(SpecialAccess.NotificationListener)
                 }
             }
@@ -95,7 +96,7 @@ object PermissionChecker {
             ActivityCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED
         }
         val specialAccesses = buildList {
-            if (!hasNotificationListenerAccess(context)) {
+            if (FarmerEditionPolicy.legacyIntegrationEnabled && !hasNotificationListenerAccess(context)) {
                 add(SpecialAccess.NotificationListener)
             }
         }
@@ -130,7 +131,8 @@ object PermissionChecker {
     }
 
     fun hasNotificationListenerAccess(context: Context): Boolean {
-        return NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+        return FarmerEditionPolicy.legacyIntegrationEnabled &&
+            NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
     }
 
     fun createSpecialAccessIntent(access: SpecialAccess): Intent {

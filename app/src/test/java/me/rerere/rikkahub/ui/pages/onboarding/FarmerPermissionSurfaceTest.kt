@@ -1,0 +1,114 @@
+package me.rerere.rikkahub.ui.pages.onboarding
+
+import android.app.Application
+import android.app.NotificationManager
+import android.app.NotificationChannel
+import android.content.ComponentName
+import android.content.pm.PackageManager
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.ramagro.ai.FarmEntry
+import com.ramagro.ai.FarmHostSetup
+import me.rerere.rikkahub.BuildConfig
+import me.rerere.rikkahub.FarmerEditionPolicy
+import me.rerere.rikkahub.R
+import me.rerere.rikkahub.phoneuse.PhoneUseManager
+import me.rerere.rikkahub.ui.pages.chat.farmToolsLaunchIntent
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], application = Application::class, qualifiers = "en-rUS-w320dp-h640dp-xhdpi")
+class FarmerPermissionSurfaceTest {
+    @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun stableDoesNotRegisterEnabledLegacySystemComponents() {
+        val legacy = BuildConfig.FLAVOR != "stable"
+        assertEquals(legacy, FarmerEditionPolicy.legacyIntegrationEnabled)
+        assertEquals(legacy, PhoneUseManager.isSupported)
+        val pm = ui.activity.packageManager
+        val pkg = ui.activity.packageName
+        val prefix = "me.rerere.rikkahub."
+        for (suffix in listOf("phoneuse.PhoneUseAccessibilityService", "service.AssistantNotificationListener",
+            "service.assist.LastChatVoiceInteractionService", "service.assist.LastChatVoiceInteractionSessionService",
+            "service.assist.LastChatRecognitionService")) {
+            val info = pm.getServiceInfo(ComponentName(pkg, prefix + suffix), PackageManager.MATCH_DISABLED_COMPONENTS)
+            assertEquals(suffix, legacy, info.enabled)
+        }
+        for (suffix in listOf("ui.activity.AssistantOverlayActivity", "ui.activity.TextSelectionActivity")) {
+            val info = pm.getActivityInfo(ComponentName(pkg, prefix + suffix), PackageManager.MATCH_DISABLED_COMPONENTS)
+            assertEquals(suffix, legacy, info.enabled)
+        }
+        assertTrue(pm.getActivityInfo(ComponentName(pkg, prefix + "ui.activity.FarmAskHostActivity"), 0).enabled)
+    }
+
+    @Test fun farmerCorePanelExcludesLegacyPermissionAndEmailRows() {
+        ui.setContent {
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    DevicePermissionSetupPanel(showAdvanced = false, hapticsEnabled = false)
+                }
+            }
+        }
+        for (id in listOf(R.string.device_permission_notifications, R.string.device_permission_location,
+            R.string.device_permission_camera, R.string.device_permission_storage,
+            R.string.device_permission_battery, R.string.device_permission_public_map)) {
+            ui.onNodeWithText(ui.activity.getString(id)).assertExists()
+        }
+        for (id in listOf(R.string.device_permission_section_advanced, R.string.device_permission_notification_access,
+            R.string.device_permission_email_note, R.string.assistant_overlay_set_default,
+            R.string.text_selection_try_it, R.string.assistant_overlay_auto_stt)) {
+            ui.onNodeWithText(ui.activity.getString(id)).assertDoesNotExist()
+        }
+    }
+
+    @Test fun compactAiRowRevealsActionButDoesNotOpenConnectionUntilExplicitTap() {
+        var openCount = 0
+        ui.setContent {
+            MaterialTheme {
+                FarmerPermissionAIConnection(keySaved = true, actionLabel = "Manage test connection") { openCount++ }
+            }
+        }
+        ui.onNodeWithText(ui.activity.getString(R.string.device_permission_ai_connection)).performClick()
+        ui.onNodeWithText("Manage test connection").assertExists()
+        assertEquals(0, openCount)
+        ui.onNodeWithText("Manage test connection").performClick()
+        assertEquals(1, openCount)
+    }
+
+    @Test fun notificationChannelsAreReadOnlyAndSeparateFromRuntimeGrant() {
+        val context = ui.activity
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val testId = "permission-ledger-test-channel"
+        manager.deleteNotificationChannel(testId)
+        assertEquals(DevicePermissionPrefs.ChannelStatus.NOT_CREATED, DevicePermissionPrefs.channelStatus(context, testId))
+        assertNull(manager.getNotificationChannel(testId))
+        manager.createNotificationChannel(NotificationChannel(testId, "Fixture", NotificationManager.IMPORTANCE_NONE))
+        assertEquals(DevicePermissionPrefs.ChannelStatus.BLOCKED, DevicePermissionPrefs.channelStatus(context, testId))
+        manager.deleteNotificationChannel(testId)
+    }
+
+    @Test fun settingsDefaultToolsAndDrawerExplicitToolsOpenSameCanonicalDirectory() {
+        val fromSettings = farmToolsLaunchIntent(ui.activity)
+        val fromDrawer = farmToolsLaunchIntent(ui.activity, FarmEntry.Tools)
+        assertEquals(fromDrawer.component, fromSettings.component)
+        assertEquals(FarmEntry.Tools.name, fromSettings.getStringExtra(FarmEntry.EXTRA))
+        assertEquals(fromDrawer.getStringExtra(FarmEntry.EXTRA), fromSettings.getStringExtra(FarmEntry.EXTRA))
+        assertTrue(fromSettings.getBooleanExtra(FarmHostSetup.EMBEDDED_EXTRA, false))
+        assertEquals(FarmEntry.Home.name, farmToolsLaunchIntent(ui.activity, FarmEntry.Home).getStringExtra(FarmEntry.EXTRA))
+        assertEquals("me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity",
+            farmToolsLaunchIntent(ui.activity, FarmEntry.RainIrrigation).component?.className)
+    }
+}

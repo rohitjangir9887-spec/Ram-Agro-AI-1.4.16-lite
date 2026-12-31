@@ -43,6 +43,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
+import me.rerere.rikkahub.ui.pages.chat.openFarmTools
+import me.rerere.rikkahub.FarmerEditionPolicy
+import androidx.compose.material.icons.rounded.Agriculture
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import me.rerere.rikkahub.R
@@ -85,6 +90,8 @@ enum class SettingsDestination {
     UiCustomization,
     RpOptimizations,
     Workspaces,
+    FarmTools,
+    Weather,
 }
 
 @Composable
@@ -144,6 +151,7 @@ private fun SettingsNavigationPane(
     navController: NavHostController = LocalNavController.current,
 ) {
     val groups = settingsPaneGroups()
+    val context = LocalContext.current
     var displayedSelected by remember { mutableStateOf(lastSettingsPaneSelected ?: selected) }
     val selectedMain = displayedSelected.mainDestination()
     val listState = rememberLazyListState(
@@ -170,13 +178,14 @@ private fun SettingsNavigationPane(
         groups = settingsPaneGroupsForRenderer(groups),
         selectedId = displayedSelected.name,
         selectedMainId = selectedMain.name,
-        title = stringResource(R.string.settings),
+        title = stringResource(if (FarmerEditionPolicy.legacyIntegrationEnabled) R.string.settings else R.string.farmer_settings_title),
         listState = listState,
         onBack = { handleSettingsPaneBack(navController) },
         onHaptic = { haptics.perform(HapticPattern.Pop) },
         onNavigate = { destinationId ->
             findSettingsPaneEntry(groups, destinationId)?.let { destination ->
-                navigateSettingsPane(navController, destination)
+                if (destination.destination == SettingsDestination.FarmTools) openFarmTools(context)
+                else navigateSettingsPane(navController, destination)
             }
         },
     )
@@ -272,14 +281,14 @@ private fun handleSettingsPaneBack(navController: NavHostController) {
 
 private fun settingsDetailParent(route: String): Screen? {
     return when {
-        route.contains("SettingProviderDetail") -> Screen.SettingProvider
+        route.contains("SettingProviderDetail") -> if (FarmerEditionPolicy.legacyIntegrationEnabled) Screen.SettingProvider else Screen.SettingModels
         route.contains("SettingTTSProviderDetail") -> Screen.SettingTTS
         route.contains("SettingSkillDetail") -> Screen.SettingSkills()
         route.contains("SettingAdditionalContextCreate") -> Screen.SettingAdditionalContext
         route.contains("SettingAdditionalContextDetail") -> Screen.SettingAdditionalContext
         route.contains("SettingLorebookSettings") -> Screen.SettingLorebooks
         route.contains("SettingLorebookDetail") -> Screen.SettingLorebooks
-        route.contains("AssistantDetail") -> Screen.Assistant
+        route.contains("AssistantDetail") -> if (FarmerEditionPolicy.legacyIntegrationEnabled) Screen.Assistant else Screen.SettingDisplay
         else -> null
     }
 }
@@ -302,7 +311,8 @@ private fun SettingsDestination.mainDestination(): SettingsDestination {
         SettingsDestination.BackupLocal -> SettingsDestination.Backup
         SettingsDestination.ProviderModels,
         SettingsDestination.Search,
-        SettingsDestination.Tts -> SettingsDestination.Providers
+        SettingsDestination.Tts,
+        SettingsDestination.Providers -> if (FarmerEditionPolicy.legacyIntegrationEnabled) SettingsDestination.Providers else SettingsDestination.Models
         SettingsDestination.AdditionalContext,
         SettingsDestination.Skills,
         SettingsDestination.Lorebooks -> SettingsDestination.PromptInjections
@@ -310,12 +320,33 @@ private fun SettingsDestination.mainDestination(): SettingsDestination {
     }
 }
 
-private fun settingsPaneGroups(): List<SettingsPaneGroup> = listOf(
+private fun settingsPaneGroups(): List<SettingsPaneGroup> = if (!FarmerEditionPolicy.legacyIntegrationEnabled) listOf(
+    SettingsPaneGroup(R.string.farmer_general_settings, listOf(
+        SettingsPaneEntry(SettingsDestination.Display, R.string.farmer_display_settings, null, Icons.Rounded.Tune, Screen.SettingDisplay),
+        SettingsPaneEntry(SettingsDestination.Fonts, R.string.settings_item_fonts, null, Icons.Rounded.Notes, Screen.SettingFonts),
+        SettingsPaneEntry(SettingsDestination.UiCustomization, R.string.settings_item_ui_custom, null, Icons.Rounded.Brush, Screen.SettingUICustomization),
+    )),
+    SettingsPaneGroup(R.string.settings_group_agriculture, listOf(
+        SettingsPaneEntry(SettingsDestination.Weather, R.string.settings_item_weather, null, Icons.Rounded.WbSunny, Screen.Weather),
+        // The Farm Tools activity is opened by explicit typed action rather than an unused duplicate page.
+        SettingsPaneEntry(SettingsDestination.FarmTools, R.string.settings_item_farm_tools, null, Icons.Rounded.Agriculture, Screen.SettingDisplay),
+    )),
+    SettingsPaneGroup(R.string.farmer_ai_service, listOf(
+        SettingsPaneEntry(SettingsDestination.Models, R.string.farmer_ai_service, null, Icons.Rounded.AutoAwesome, Screen.SettingModels),
+        SettingsPaneEntry(SettingsDestination.AndroidIntegration, R.string.device_permission_title, null, Icons.Rounded.PhoneAndroid, Screen.SettingAndroidIntegration),
+    )),
+    SettingsPaneGroup(R.string.farmer_data_storage, listOf(
+        SettingsPaneEntry(SettingsDestination.ChatStorage, R.string.farmer_chat_storage, null, Icons.Rounded.Storage, Screen.SettingChatStorage),
+    )),
+    SettingsPaneGroup(R.string.farmer_about, listOf(
+        SettingsPaneEntry(SettingsDestination.About, R.string.farmer_about, null, Icons.Rounded.Info, Screen.SettingAbout),
+    )),
+) else listOf(
     SettingsPaneGroup(R.string.setting_page_general_settings, listOf(
         SettingsPaneEntry(SettingsDestination.Display, R.string.setting_page_display_setting, null, Icons.Rounded.Tune, Screen.SettingDisplay),
     )),
     SettingsPaneGroup(R.string.setting_page_model_and_services, listOf(
-        SettingsPaneEntry(SettingsDestination.Models, R.string.setting_page_default_model, null, Icons.Rounded.AccountTree, Screen.SettingModels),
+        SettingsPaneEntry(SettingsDestination.Models, if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) R.string.setting_page_default_model else R.string.farmer_ai_service, null, Icons.Rounded.AccountTree, Screen.SettingModels),
         SettingsPaneEntry(SettingsDestination.Providers, R.string.setting_page_providers, null, Icons.Rounded.Cloud, Screen.SettingProvider),
         SettingsPaneEntry(SettingsDestination.AndroidIntegration, R.string.device_permission_title, null, Icons.Rounded.PhoneAndroid, Screen.SettingAndroidIntegration),
     )),

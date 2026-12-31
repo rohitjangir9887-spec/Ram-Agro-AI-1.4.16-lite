@@ -96,13 +96,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -116,6 +114,8 @@ import me.rerere.ai.provider.isNvidiaNim
 import me.rerere.rikkahub.data.datastore.liteAutomaticProvider
 import me.rerere.common.platform.PlatformHttpClient
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.ui.pages.setting.components.SecureOutlinedTextField
+import me.rerere.rikkahub.ui.pages.onboarding.withOnboardingNvidiaKey
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.datastore.ProviderViewMode
 import me.rerere.rikkahub.ui.components.nav.BackButton
@@ -163,17 +163,41 @@ fun SettingProviderPage(
         ?: settings.providers.filterIsInstance<ProviderSetting.OpenAI>().firstOrNull {
             it.isNvidiaNim() && it.subscriptionAccount == null
         }
+    // Rare imported/corrupt settings may have no seeded Automatic provider. Keep the
+    // user's explicit direct-save path available here, not an onboarding-only dead end.
+    var newKey by remember { mutableStateOf("") }
+    var savingKey by remember { mutableStateOf(false) }
+    var saveKeyError by remember { mutableStateOf(false) }
     Scaffold(topBar = { androidx.compose.material3.TopAppBar(
-        title = { Text("NVIDIA NIM") }, navigationIcon = { BackButton() }
+        title = { Text(stringResource(R.string.farmer_connection_details)) }, navigationIcon = { BackButton() }
     ) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Automatic · NVIDIA", style = MaterialTheme.typography.titleLarge)
-                    Text("One NVIDIA account for supported chat and image analysis. Model availability varies by account.")
+                    Text(stringResource(R.string.farmer_connection_nvidia), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.farmer_connection_desc))
                     if (owner != null) Button(onClick = { nav.navigate(Screen.SettingProviderDetail(providerId = owner.id.toString())) }) {
-                        Text("Manage key and connection diagnostics")
-                    } else Text("No NVIDIA account is configured. Add your key from initial setup.")
+                        Text(stringResource(R.string.farmer_connection_manage))
+                    } else {
+                        Text(stringResource(R.string.farmer_connection_missing))
+                        SecureOutlinedTextField(value = newKey, onValueChange = { newKey = it; saveKeyError = false },
+                            label = stringResource(R.string.lite_setup_nvidia_label),
+                            modifier = Modifier.fillMaxWidth(), enabled = !savingKey)
+                        if (saveKeyError) Text(stringResource(R.string.lite_setup_nvidia_save_error),
+                            color = MaterialTheme.colorScheme.error)
+                        Button(enabled = newKey.isNotBlank() && !savingKey, onClick = {
+                            val key = newKey.trim().replaceFirst(Regex("^(?:Authorization:[ \t]*)?Bearer[ \t]+", RegexOption.IGNORE_CASE), "")
+                            if (key.equals("Bearer", ignoreCase = true) || !Regex("[A-Za-z0-9._~+/=-]+").matches(key)) {
+                                saveKeyError = true
+                            } else {
+                                savingKey = true
+                                vm.updateSettings(afterPersist = { newKey = ""; savingKey = false },
+                                    onError = { saveKeyError = true; savingKey = false }) {
+                                    it.withOnboardingNvidiaKey(key, completeSetup = false)
+                                }
+                            }
+                        }) { Text(stringResource(R.string.save)) }
+                    }
                 }
             }
         }

@@ -25,6 +25,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.luminance
+import me.rerere.rikkahub.ui.motion.rememberSystemMotionPolicy
+import me.rerere.rikkahub.ui.context.LocalChatAnimationsEnabled
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -41,6 +50,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -76,6 +88,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -91,6 +105,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ramagro.ai.FarmPublicMapConsent
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.FarmerEditionPolicy
 import me.rerere.rikkahub.phoneuse.PhoneAccessibilityPermissionCard
 import me.rerere.rikkahub.phoneuse.PhonePermissionStatus
 import me.rerere.rikkahub.phoneuse.openPhoneAccessibilitySettings
@@ -135,10 +150,14 @@ private fun openBatterySettings(context: Context) {
  * - Never requests any permission automatically without an explicit user tap.
  */
 @Composable
-internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaunch: Boolean = false, showAdvanced: Boolean = true) {
+internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaunch: Boolean = false,
+    showAdvanced: Boolean = true, hapticsEnabled: Boolean? = null,
+    aiConnection: (@Composable () -> Unit)? = null) {
+    val legacyAllowed = showAdvanced && FarmerEditionPolicy.legacyIntegrationEnabled
+    val compact = !FarmerEditionPolicy.legacyIntegrationEnabled
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val haptics = rememberPremiumHaptics()
+    val haptics = rememberPremiumHaptics(enabled = hapticsEnabled)
     var revision by remember { mutableIntStateOf(0) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -169,10 +188,10 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
     }
     val batteryUnrestricted = remember(context, revision) { DevicePermissionPrefs.isBatteryUnrestricted(context) }
     val publicMapEnabled = remember(context, revision) { FarmPublicMapConsent.enabled(context) }
-    val phoneStatus = rememberPhonePermissionStatus()
-    val notificationAccessGranted = remember(context, revision) { PermissionChecker.hasNotificationListenerAccess(context) }
-    val notificationReaderSupported = remember(context) {
-        runCatching {
+    val phoneStatus = if (legacyAllowed) rememberPhonePermissionStatus() else PhonePermissionStatus.UNSUPPORTED
+    val notificationAccessGranted = remember(context, revision, legacyAllowed) { legacyAllowed && PermissionChecker.hasNotificationListenerAccess(context) }
+    val notificationReaderSupported = remember(context, legacyAllowed) {
+        legacyAllowed && runCatching {
             context.packageManager.getServiceInfo(ComponentName(context, AssistantNotificationListener::class.java), 0).enabled
         }.getOrDefault(false)
     }
@@ -283,9 +302,121 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
         }.onFailure { Toast.makeText(context, R.string.device_permission_open_failed, Toast.LENGTH_LONG).show() }
     }
 
+    if (compact) {
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Surface(Modifier.fillMaxWidth(), shape = AppShapes.CardLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(R.string.device_permission_summary_heading),
+                                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.farmer_core_permission_count, readyCount, totalCount),
+                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            Text(stringResource(R.string.device_permission_compact_explanation),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        PermissionGreetingMascot(Modifier.size(78.dp))
+                    }
+                    LinearProgressIndicator(progress = { animatedProgress },
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                        strokeCap = StrokeCap.Round,
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest)
+                }
+            }
+            val farmChannel = remember(context, revision) { DevicePermissionPrefs.channelStatus(context, "ram_agro_alerts") }
+            val replyChannel = remember(context, revision) { DevicePermissionPrefs.channelStatus(context, "active_chat_replies") }
+            val completedChannel = remember(context, revision) {
+                DevicePermissionPrefs.channelStatus(context, me.rerere.rikkahub.CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID)
+            }
+            FarmerPermissionRow(Icons.Rounded.Notifications, Color(0xFFECCB67),
+                stringResource(R.string.device_permission_notifications),
+                stringResource(DevicePermissionPrefs.status(context, DevicePermissionPrefs.KEY_NOTIFICATIONS,
+                    notificationsEnabled, Manifest.permission.POST_NOTIFICATIONS, notificationRuntimeSupported && !notificationsGranted).label),
+                notificationsEnabled) {
+                Text(stringResource(R.string.device_permission_notifications_use), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.farmer_notification_channels), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.farmer_farm_channel_status, stringResource(farmChannel.label)),
+                    style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.farmer_reply_channel_status, stringResource(replyChannel.label)),
+                    style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.farmer_completed_channel_status, stringResource(completedChannel.label)),
+                    style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.farmer_notification_channels_note),
+                    style = MaterialTheme.typography.bodySmall)
+                FarmerPermissionAction(requestNotifications, onClick = ::setupNotifications)
+            }
+            FarmerPermissionRow(Icons.Rounded.LocationOn, Color(0xFF8BB8FA),
+                stringResource(R.string.device_permission_location),
+                stringResource(DevicePermissionPrefs.status(context, DevicePermissionPrefs.KEY_LOCATION,
+                    locationGranted, Manifest.permission.ACCESS_COARSE_LOCATION).label), locationGranted) {
+                Text(stringResource(if (firstLaunch) R.string.device_permission_initial_weather_use
+                    else R.string.device_permission_location_use), style = MaterialTheme.typography.bodySmall)
+                if (!firstLaunch || !weatherOptedIn) FarmerPermissionAction(requestLocation, onClick = ::setupLocation,
+                    label = if (firstLaunch && (locationGranted || requestLocation))
+                        stringResource(R.string.device_permission_initial_weather_action) else null)
+            }
+            FarmerPermissionRow(Icons.Rounded.CameraAlt, Color(0xFFB6A0F6),
+                stringResource(R.string.device_permission_camera),
+                stringResource(DevicePermissionPrefs.status(context, DevicePermissionPrefs.KEY_CAMERA,
+                    cameraGranted, Manifest.permission.CAMERA).label), cameraGranted) {
+                Text(stringResource(R.string.device_permission_camera_use), style = MaterialTheme.typography.bodySmall)
+                FarmerPermissionAction(requestCamera, onClick = ::setupCamera)
+            }
+            FarmerPermissionRow(Icons.Rounded.FolderOpen, Color(0xFFF1AA73),
+                stringResource(R.string.device_permission_storage),
+                stringResource(if (storageReady) R.string.farmer_chooser_available_compact
+                    else R.string.device_permission_chooser_unavailable), false) {
+                Text(stringResource(R.string.device_permission_storage_use), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(if (storageReady) R.string.device_permission_storage_ready
+                    else R.string.device_permission_chooser_unavailable), style = MaterialTheme.typography.bodySmall)
+                if (photoAvailable) OutlinedButton(onClick = {
+                    runCatching { photoTest.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                        .onFailure { chooserHint = context.getString(R.string.device_permission_chooser_unavailable) }
+                }) { Text(stringResource(R.string.device_permission_test_photo)) }
+                if (filesAvailable) OutlinedButton(onClick = {
+                    runCatching { filesTest.launch(arrayOf("*/*")) }
+                        .onFailure { chooserHint = context.getString(R.string.device_permission_chooser_unavailable) }
+                }) { Text(stringResource(R.string.device_permission_test_file)) }
+                chooserHint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+            FarmerPermissionRow(Icons.Rounded.BatteryChargingFull, Color(0xFF8BD7A9),
+                stringResource(R.string.device_permission_battery),
+                stringResource(if (batteryUnrestricted) R.string.wizard_bg_ready
+                    else R.string.device_permission_battery_optimized), batteryUnrestricted) {
+                Text(stringResource(R.string.device_permission_battery_use), style = MaterialTheme.typography.bodySmall)
+                FarmerPermissionAction(false, onClick = {
+                    haptics.perform(HapticPattern.Tick); openBatterySettings(context)
+                })
+            }
+            FarmerPermissionRow(Icons.Rounded.Map, Color(0xFF62C8D9),
+                stringResource(R.string.device_permission_public_map),
+                stringResource(if (publicMapEnabled) R.string.device_permission_enabled
+                    else R.string.device_permission_off), publicMapEnabled) {
+                Text(stringResource(R.string.device_permission_public_map_use), style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.device_permission_public_map), Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = publicMapEnabled, onCheckedChange = { enabled ->
+                        haptics.perform(HapticPattern.Tick)
+                        FarmPublicMapConsent.setEnabled(context, enabled)
+                        revision++
+                    }, modifier = Modifier.semantics {
+                        contentDescription = context.getString(R.string.device_permission_public_map)
+                    })
+                }
+            }
+            aiConnection?.invoke()
+        }
+        return
+    }
+
     Column(
         modifier.fillMaxWidth().animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
     ) {
         // Premium Hero Summary Card with animated progress bar & one-tap batch button
         Surface(
@@ -309,8 +440,8 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
                             )
                         )
                     )
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(if (compact) 14.dp else 18.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -329,7 +460,7 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
                         label = "hero_icon_tint",
                     )
                     Box(
-                        modifier = Modifier.size(48.dp).clip(CircleShape).background(badgeColor),
+                        modifier = Modifier.size(if (compact) 40.dp else 48.dp).clip(CircleShape).background(badgeColor),
                         contentAlignment = Alignment.Center,
                     ) {
                         AnimatedContent(
@@ -347,7 +478,7 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = stringResource(R.string.device_permission_title),
+                            text = stringResource(if (compact) R.string.device_permission_summary_heading else R.string.device_permission_title),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                         )
@@ -357,7 +488,8 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
                             label = "progress_label",
                         ) { allDone ->
                             Text(
-                                text = if (allDone) stringResource(R.string.device_permission_all_ready)
+                                text = if (compact) stringResource(R.string.farmer_core_permission_count, readyCount, totalCount)
+                                else if (allDone) stringResource(R.string.device_permission_all_ready)
                                 else stringResource(R.string.device_permission_progress, readyCount, totalCount),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (allDone) MaterialTheme.colorScheme.primary
@@ -375,7 +507,8 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
                 )
                 Text(
                     text = stringResource(
-                        if (firstLaunch) R.string.device_permission_first_launch_explanation
+                        if (compact) R.string.device_permission_compact_explanation
+                        else if (firstLaunch) R.string.device_permission_first_launch_explanation
                         else R.string.device_permission_explanation
                     ),
                     style = MaterialTheme.typography.bodySmall,
@@ -435,6 +568,27 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
                 notificationsEnabled, Manifest.permission.POST_NOTIFICATIONS, notificationRuntimeSupported && !notificationsGranted).label),
             onSetup = ::setupNotifications,
         )
+        if (compact) {
+            val farmChannel = remember(context, revision) { DevicePermissionPrefs.channelStatus(context, "ram_agro_alerts") }
+            val replyChannel = remember(context, revision) { DevicePermissionPrefs.channelStatus(context, "active_chat_replies") }
+            val completedChannel = remember(context, revision) {
+                DevicePermissionPrefs.channelStatus(context, me.rerere.rikkahub.CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID)
+            }
+            Surface(Modifier.fillMaxWidth(), shape = AppShapes.CardMedium,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(stringResource(R.string.farmer_notification_channels), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.farmer_farm_channel_status, stringResource(farmChannel.label)),
+                        style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.farmer_reply_channel_status, stringResource(replyChannel.label)),
+                        style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.farmer_completed_channel_status, stringResource(completedChannel.label)),
+                        style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.farmer_notification_channels_note),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
         AnimatedPermissionCard(
             icon = Icons.Rounded.LocationOn,
             title = stringResource(R.string.device_permission_location),
@@ -551,9 +705,11 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
             onSetup = { haptics.perform(HapticPattern.Tick); openBatterySettings(context) },
         )
 
+        aiConnection?.invoke()
+
         // Optional Advanced Access Section
-        val showPhone = showAdvanced && DeviceSetupPermission.PHONE_CONTROL in availableFirstLaunch
-        val showReader = showAdvanced && DeviceSetupPermission.NOTIFICATION_ACCESS in availableFirstLaunch
+        val showPhone = legacyAllowed && DeviceSetupPermission.PHONE_CONTROL in availableFirstLaunch
+        val showReader = legacyAllowed && DeviceSetupPermission.NOTIFICATION_ACCESS in availableFirstLaunch
         if (showPhone || showReader) {
             Text(
                 text = stringResource(R.string.device_permission_section_advanced),
@@ -571,7 +727,7 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
                 onSetup = { if (firstLaunch) openNotificationAccess() else notificationDisclosure = true },
             )
         }
-        if (!firstLaunch && showAdvanced) {
+        if (!firstLaunch && legacyAllowed) {
             Text(
                 stringResource(R.string.device_permission_email_note),
                 style = MaterialTheme.typography.bodySmall,
@@ -581,7 +737,7 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
         }
     }
 
-    if (notificationDisclosure) AlertDialog(
+    if (legacyAllowed && notificationDisclosure) AlertDialog(
         onDismissRequest = { notificationDisclosure = false },
         title = { Text(stringResource(R.string.device_permission_notification_access)) },
         text = { Text(stringResource(R.string.device_permission_notification_access_use)) },
@@ -598,7 +754,7 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
         },
     )
 
-    if (phoneDisclosure) AlertDialog(
+    if (legacyAllowed && phoneDisclosure) AlertDialog(
         onDismissRequest = { phoneDisclosure = false },
         title = { Text(stringResource(R.string.phone_permission_title)) },
         text = {
@@ -620,6 +776,93 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
             }
         },
     )
+}
+
+/** A brief local greeting motion of the actual bundled, silent farmer illustration.
+ * No looping animation or frame decoding; off-screen, paused and reduced-motion users stay still. */
+@Composable
+private fun PermissionGreetingMascot(modifier: Modifier) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val motion = rememberSystemMotionPolicy()
+    val animationsEnabled = LocalChatAnimationsEnabled.current
+    var resumed by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    var visible by remember { mutableStateOf(false) }
+    var greeted by remember { mutableStateOf(false) }
+    val scale = remember { Animatable(1f) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, _ ->
+            resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val animate = resumed && visible && !motion.reduceMotion && animationsEnabled
+    LaunchedEffect(animate) {
+        scale.snapTo(1f)
+        if (animate && !greeted) {
+            greeted = true
+            scale.animateTo(0.94f, tween(180))
+            scale.animateTo(1f, tween(260))
+        }
+    }
+    Image(painterResource(com.ramagro.ai.R.drawable.farmer_mascot), null,
+        modifier.onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }
+            .graphicsLayer {
+                scaleX = if (animate) scale.value else 1f
+                scaleY = if (animate) scale.value else 1f
+            }, contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+}
+
+/** Compact entry; expanding reveals disclosure and a separate explicit action.
+ * The header never launches an Android permission request or changes a grant. */
+@Composable
+internal fun FarmerPermissionRow(icon: ImageVector, accent: Color, title: String, status: String,
+    ready: Boolean = false, details: @Composable () -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val iconTint = if (MaterialTheme.colorScheme.surfaceContainerHigh.luminance() > 0.5f)
+        Color(accent.red * 0.50f, accent.green * 0.50f, accent.blue * 0.50f) else accent
+    Surface(Modifier.fillMaxWidth(), shape = AppShapes.CardMedium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, if (ready) MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))) {
+        Column {
+            Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(iconTint.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = iconTint, modifier = Modifier.size(20.dp))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(status, style = MaterialTheme.typography.labelSmall,
+                        color = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (expanded) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)) { details() }
+        }
+    }
+}
+
+@Composable
+private fun FarmerPermissionAction(request: Boolean, onClick: () -> Unit, label: String? = null) {
+    OutlinedButton(onClick = onClick, shape = AppShapes.ButtonRounded) {
+        Text(label ?: stringResource(if (request) R.string.device_permission_request else R.string.device_permission_settings))
+    }
+}
+
+@Composable
+internal fun FarmerPermissionAIConnection(keySaved: Boolean, enabled: Boolean = true,
+    actionLabel: String, onOpen: () -> Unit) {
+    FarmerPermissionRow(Icons.Rounded.AutoAwesome, Color(0xFFA7DA77),
+        stringResource(R.string.device_permission_ai_connection),
+        stringResource(if (keySaved) R.string.farmer_ai_key_saved_compact else R.string.farmer_ai_key_missing_compact)) {
+        Text(stringResource(if (keySaved) R.string.wizard_key_saved_unverified else R.string.wizard_key_not_saved),
+            style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(enabled = enabled, onClick = onOpen, shape = AppShapes.ButtonRounded) { Text(actionLabel) }
+    }
 }
 
 @Composable
@@ -666,8 +909,8 @@ private fun AnimatedPermissionCard(
         colors = CardDefaults.cardColors(containerColor = bgColor, disabledContainerColor = bgColor),
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(if (FarmerEditionPolicy.legacyIntegrationEnabled) 14.dp else 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.Top,
         ) {
             Box(

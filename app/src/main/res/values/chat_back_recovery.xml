@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_back_temporary_title">Leave temporary chat?</string>
+    <string name="chat_back_temporary_body">Temporary chats are not saved to history. Return to Home only if you are finished.</string>
+    <string name="chat_back_unsent_title">Unsent draft</string>
+    <string name="chat_back_unsent_body">Your draft has not been sent. Keep editing, or explicitly discard it to return to Home.</string>
+    <string name="chat_back_home">Return to Home</string>
+    <string name="chat_back_discard_draft">Discard draft</string>
+    <string name="chat_back_stop_temporary_first">Stop the current temporary reply before leaving.</string>
+</resources>

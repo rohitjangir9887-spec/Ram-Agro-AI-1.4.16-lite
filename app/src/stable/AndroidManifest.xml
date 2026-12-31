@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <!-- Farmer stable: only in-app farm assistant; do not bind legacy phone/audio/screen services.
+             Preserve source and stored settings for separate dev/migration work. -->
+        <service android:name=".phoneuse.PhoneUseAccessibilityService"
+            android:enabled="false" tools:replace="android:enabled" />
+        <service android:name=".service.AssistantNotificationListener" android:enabled="false" />
+        <service android:name=".service.assist.LastChatVoiceInteractionService" android:enabled="false" />
+        <service android:name=".service.assist.LastChatVoiceInteractionSessionService" android:enabled="false" />
+        <service android:name=".service.assist.LastChatRecognitionService" android:enabled="false" />
+        <activity android:name=".ui.activity.AssistantOverlayActivity" android:enabled="false" />
+        <activity android:name=".ui.activity.TextSelectionActivity" android:enabled="false" />
+    </application>
+</manifest>

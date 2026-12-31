@@ -67,6 +67,17 @@ internal class WeatherVM(private val repository: WeatherRepository) : ViewModel(
             load(place, false)
         }
     }
+    /** Age visible content without issuing another request. */
+    fun markForecastAge(nowMs: Long = System.currentTimeMillis()) {
+        forecast.update { state ->
+            val aged = state.snapshot?.ageAt(nowMs)
+            state.copy(
+                snapshot = aged,
+                issue = if (state.snapshot != null && aged == null && !state.loading)
+                    state.issue ?: WeatherIssue.InvalidData else state.issue,
+            )
+        }
+    }
     fun refresh() { if (!state.value.loading) state.value.place?.let { load(it, true) } }
     fun forget() { fetch?.cancel(); resetSearch(); repository.forget(); forecast.value = ForecastUi() }
     private fun load(place: WeatherPlace, force: Boolean) {

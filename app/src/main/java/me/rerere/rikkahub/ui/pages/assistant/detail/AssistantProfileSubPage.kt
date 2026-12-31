@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.FarmerEditionPolicy
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.ui.components.ui.DebouncedTextField
 import me.rerere.rikkahub.ui.components.ui.TagsInput
@@ -135,8 +136,8 @@ fun AssistantProfileSubPage(
                 }
             )
             
-            // Tags - vertical layout to prevent height growth
-            Surface(
+            // Tags are legacy organization settings, not a normal farmer profile control.
+            if (FarmerEditionPolicy.legacyIntegrationEnabled) Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
@@ -173,6 +174,10 @@ fun AssistantProfileSubPage(
             onStopAutomaticMessages = vm::stopLegacyAutomaticMessages,
             onDisableToolAccess = vm::disableLegacyToolAccess,
         )
+
+        // Keep an off-only privacy control for previously granted use of saved context.
+        // Never enable this automatically or delete historic records.
+        if (!FarmerEditionPolicy.legacyIntegrationEnabled) ExistingSavedContextControl(assistant, onUpdate)
 
         // ═══════════════════════════════════════════════════════════════════
         // APPEARANCE GROUP
@@ -211,6 +216,23 @@ fun AssistantProfileSubPage(
                 }
             )
         }
+    }
+}
+
+/** Removing the Memory editor must not strand a user's existing consent. */
+@Composable
+internal fun ExistingSavedContextControl(assistant: Assistant, onUpdate: (Assistant) -> Unit) {
+    if (!assistant.enableMemory && !assistant.enableRecentChatsReference && !assistant.enableMemorySearchTool) return
+    SettingsGroup(title = stringResource(R.string.farmer_saved_context_privacy)) {
+        SettingGroupItem(title = stringResource(R.string.farmer_saved_context_active),
+            subtitle = stringResource(R.string.farmer_saved_context_active_desc),
+            trailing = {
+                TextButton(onClick = { onUpdate(assistant.copy(enableMemory = false,
+                    enableMemoryConsolidation = false, enableMemorySearchTool = false,
+                    enableRecentChatsReference = false)) }) {
+                    Text(stringResource(R.string.farmer_saved_context_stop))
+                }
+            })
     }
 }
 

@@ -3,6 +3,7 @@ package com.ramagro.ai
 import com.ramagro.ai.data.model.WeatherData
 import com.ramagro.ai.data.model.WeatherLoadStatus
 import com.ramagro.ai.data.model.ScanReport
+import com.ramagro.ai.data.model.FertilizerResult
 import com.ramagro.ai.data.local.FarmEntity
 import com.ramagro.ai.data.local.DiaryEntity
 import com.ramagro.ai.data.local.CalculationEntity
@@ -36,7 +37,7 @@ object FarmAskDraftContract {
         val paragraphs = text.split("\n\n").drop(1)
         val summaryPrefixes = listOf(
             "Public town model forecast (", "Saved observation (", "Local farm summary:",
-            "Local diary summary:", "Saved fertilizer calculation,", "Saved seed calculation,", "Current on-device grain calculator,", "Current on-device natural farming calculation,",
+            "Local diary summary:", "Saved fertilizer calculation,", "Current on-device fertilizer calculation,", "Saved seed calculation,", "Current on-device grain calculator,", "Current on-device natural farming calculation,",
             "Local saved record counts only:", "Selected saved/planned sowing date:", "Local crop calendar summary:",
             "Selected public town for crop advice (not device GPS):"
         )
@@ -88,6 +89,14 @@ internal object FarmAskDraft {
         "Saved fertilizer calculation, based on chosen inputs, NOT a recommendation: crop ${safeCrop(it.crop)}; area ${String.format(Locale.US, "%.2f", it.area)} ${it.unitLabel}; output urea ${it.ureaKg} kg, DAP ${it.dapKg} kg, MOP ${it.mopKg} kg. Verify crop, soil test and local guidance."
     }
 
+    /** Current validated calculation only. The area is normalized to acres using the
+     * visible calculator's selected conversion; a display label or private record is not forwarded. */
+    fun currentFertilizerSummary(result: FertilizerResult?, crop: String, acres: Double): String? =
+        result?.takeIf { acres.isFinite() && acres > 0 && acres <= 100_000.0 &&
+            it.area.isFinite() && it.area > 0 && listOf(it.ureaKg, it.dapKg, it.mopKg).all { kg -> kg >= 0 } }?.let {
+            "Current on-device fertilizer calculation, based on chosen inputs, NOT a recommendation: crop ${safeCrop(crop)}; converted area ${String.format(Locale.US, "%.2f", acres)} acres; output urea ${it.ureaKg} kg, DAP ${it.dapKg} kg, MOP ${it.mopKg} kg. Verify crop, soil test and local guidance."
+        }
+
     fun seedSummary(entry: GrainLogEntity?): String? = entry?.takeIf {
         it.areaBigha.isFinite() && it.areaBigha in 0.0..100_000_000.0 && it.areaBigha > 0 &&
             it.seedKg.isFinite() && it.seedKg in 0.0..100_000_000.0 && it.totalSeeds >= 0
@@ -121,9 +130,9 @@ internal object FarmAskDraft {
             selected.joinToString("; ") + ". Verify chosen rates and local guidance; no private notes or locations shared."
     }
 
-    fun recordsSummary(observations: Int, plots: Int, fertilizer: Int, seeds: Int, slips: Int): String? =
-        listOf(observations, plots, fertilizer, seeds, slips).takeIf { counts -> counts.all { it >= 0 } && counts.any { it > 0 } }?.let {
-            "Local saved record counts only: $observations crop observations; $plots plots; $fertilizer fertilizer calculations; $seeds seed calculations; $slips personal slips. No record content was shared."
+    fun recordsSummary(observations: Int, plots: Int, fertilizer: Int, seeds: Int, slips: Int, diary: Int = 0): String? =
+        listOf(observations, plots, fertilizer, seeds, slips, diary).takeIf { counts -> counts.all { it >= 0 } && counts.any { it > 0 } }?.let {
+            "Local saved record counts only: $observations crop observations; $plots plots; $fertilizer fertilizer calculations; $seeds seed calculations; $slips personal slips; $diary diary entries. No record content was shared."
         }
 
     /** Only a user-selected calendar date and whitelisted crop names, never farm names/boundaries. */

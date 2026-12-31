@@ -56,4 +56,15 @@ class FarmDestinationsTest {
         assertEquals(FarmBackAction.Home, FarmDestinations.backAction(listOf("home"), false))
     }
 
+    @Test fun standaloneRoutesPopToFarmHomeAndEmbeddedTaskRootRecoversHost() {
+        assertFalse(FarmDestinations.directHostEntry(false, "map"))
+        assertTrue(FarmDestinations.directHostEntry(true, "map"))
+        assertFalse(FarmDestinations.directHostEntry(true, "home"))
+        val stack = requireNotNull(FarmDestinations.embeddedTabStack("reports"))
+        assertEquals(FarmBackAction.Pop, FarmDestinations.backAction(stack, false))
+        assertEquals(FarmBackAction.ExitHost, FarmDestinations.backAction(stack, true))
+        assertTrue(FarmDestinations.needsHostRecovery(true, true))
+        assertFalse(FarmDestinations.needsHostRecovery(true, false))
+        assertFalse(FarmDestinations.needsHostRecovery(false, true))
+    }
 }

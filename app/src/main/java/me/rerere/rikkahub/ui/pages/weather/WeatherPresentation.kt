@@ -34,4 +34,4 @@ internal fun <T> summaryPoints(values: List<T>, maximum: Int): List<T> = when {
     values.size <= maximum -> values
     else -> (0 until maximum).map { i -> values[(i.toDouble() * values.lastIndex / (maximum - 1)).roundToInt()] }
 }
-internal enum class WeatherDetail { Hourly, FourDays, Day, Humidity, Wind, Precipitation, UV, Sun, Planner, Irrigation, Fieldwork, Crop, Soil, Sources }
+internal enum class WeatherDetail { Hourly, FourDays, Day, Humidity, Wind, Precipitation, UV, Sun, Planner, Irrigation, Fieldwork, Crop, Soil, Sources, AirQuality }

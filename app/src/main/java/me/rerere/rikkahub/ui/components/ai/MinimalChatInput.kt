@@ -373,8 +373,8 @@ fun MinimalChatInput(
     val isDarkMode = me.rerere.rikkahub.ui.theme.LocalDarkMode.current
     val isAmoled = amoledMode && isDarkMode
     val useHomeGlass = hostHomeGlass && isDarkMode
-    val homeGlassFill = Color(0xFF101411).copy(alpha = .79f)
-    val homeGlassAddEdge = BorderStroke(.8.dp, Color(0xFF808782).copy(alpha = .60f))
+    val homeGlassFill = Color(0xFF232323)
+    val homeGlassAddEdge = BorderStroke(1.dp, Color(0xFF656565))
     val homeGlassRim = if (useHomeGlass) rememberHomeGlassComposerRimModifier(hostHomeGlowEnabled) else Modifier
     // Picker sheet styling - optical roundness: outer (40dp) = button corners (24dp) + padding (16dp)
     // Sheet uses surfaceContainerLow always, buttons inside handle OLED colors
@@ -1572,7 +1572,7 @@ fun MinimalChatInput(
             )
         }
     }
-    if (showContextManagement) {
+    if (showContextManagement && me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) {
         ContextManagementDialog(
             conversation = conversation, assistant = assistant, model = currentChatModel,
             usage = contextUsage, status = contextCompressionStatus,
@@ -2206,8 +2206,10 @@ private fun MinimalPickerContent(
             )
         }
 
-        // Summarize button - show whenever there is enough history to summarize
-        if (assistant.canManuallySummarizeConversation(conversation.currentMessages.size)) {
+        // The technical context/token dialog is a developer-only surface.
+        // Farmer chats retain their stored context policy and normal AI Power.
+        if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled &&
+            assistant.canManuallySummarizeConversation(conversation.currentMessages.size)) {
             MinimalPickerItem(
                 icon = {
                     Icon(
@@ -2968,7 +2970,7 @@ private fun rememberHomeGlassComposerRimModifier(animate: Boolean): Modifier {
         val corner = (minOf(AppShapes.MessageBubbleRadius.toPx(), ringSize.minDimension / 2f) - inset)
             .coerceAtLeast(0f)
         val edge = Color(0xFF65716B).copy(alpha = .58f)
-        val lime = Color(0xFFA7ED77).copy(alpha = .92f)
+        val lime = Color(0xFFA7ED77).copy(alpha = .72f)
         onDrawWithContent {
             drawContent()
             if (ringSize.width > 0f && ringSize.height > 0f) {

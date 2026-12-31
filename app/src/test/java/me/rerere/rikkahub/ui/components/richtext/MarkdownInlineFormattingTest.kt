@@ -2,6 +2,9 @@ package me.rerere.rikkahub.ui.components.richtext
 
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import me.rerere.rikkahub.data.datastore.RpStyleRule
@@ -12,6 +15,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MarkdownInlineFormattingTest {
+
+    @Test fun lightUserBubbleNeverUsesInvisibleWhiteLink() {
+        assertEquals(Color.Black, readableMarkdownLinkColor(Color.White, Color.Black, Color(0xFFE8E8E8)))
+        assertEquals(Color.White, readableMarkdownLinkColor(Color.Black, Color.White, Color(0xFF202020)))
+        assertEquals(Color.Blue, readableMarkdownLinkColor(Color.Blue, Color.Black, Color.White))
+    }
+
+    @Test fun headingTrimPreservesHindiWordSpacingAndReadableLineHeight() {
+        assertEquals("गेहूँ की फसल की देखभाल", trimMarkdownHeading(AnnotatedString("  गेहूँ की फसल की देखभाल  ")).text)
+        assertTrue(readableMarkdownTextStyle(TextStyle(fontSize = 24.sp, lineHeight = 20.sp)).lineHeight.value >= 34f)
+        assertEquals(40.sp, readableMarkdownTextStyle(TextStyle(fontSize = 24.sp, lineHeight = 40.sp)).lineHeight)
+    }
+
 
     @Test
     fun `preProcess converts highlight syntax to mark tags`() {

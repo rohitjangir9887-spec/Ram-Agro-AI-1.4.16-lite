@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.phoneuse
 
 import android.os.Build
+import me.rerere.rikkahub.FarmerEditionPolicy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,7 +16,7 @@ import kotlin.uuid.Uuid
 /** Connected only after the user enables LastChat in Android accessibility settings. */
 class PhoneUseManager {
     companion object {
-        val isSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        val isSupported: Boolean get() = FarmerEditionPolicy.legacyIntegrationEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
     }
 
     private val _controller = MutableStateFlow<PhoneController?>(null)

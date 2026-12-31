@@ -11,6 +11,21 @@ internal fun savedSowingDate(raw: String): LocalDate? =
         DateTimeFormatter.ofPattern("d/M/uuuu").withResolverStyle(ResolverStyle.STRICT))
         .firstNotNullOfOrNull { format -> runCatching { LocalDate.parse(raw.trim(), format) }.getOrNull() }
 
+/** Blank means unknown, invalid nonblank means the form must stay open. Normalize valid dates once. */
+internal fun normalizedSowingDateForSave(raw: String): String? =
+    if (raw.isBlank()) "" else savedSowingDate(raw)?.toString()
+
+internal fun normalizedFarmCropForSave(raw: String): String? =
+    raw.trim().takeIf { it.isNotBlank() && it.length <= 100 }
+
+/** Unplanted fields have a real boundary even if no crop has been selected. */
+internal fun normalizedMapCropForSave(raw: String): String? =
+    raw.trim().takeIf { it.length <= 100 }
+
+/** Display unknown honestly, without changing the saved value. */
+internal fun displayFarmCrop(raw: String, english: Boolean): String =
+    raw.trim().ifBlank { if (english) "Crop not selected" else "फ़सल नहीं चुनी" }
+
 internal fun cropAge(sown: LocalDate, today: LocalDate): Long? =
     ChronoUnit.DAYS.between(sown, today).takeIf { it >= 0 }
 
@@ -19,6 +34,7 @@ internal data class CropAgeSample(val crop: String, val sowing: LocalDate, val a
 
 internal fun cropAgeSamples(records: List<Pair<String, String>>, today: LocalDate, limit: Int = 6): List<CropAgeSample> =
     records.mapNotNull { (crop, rawDate) ->
+        if (crop.isBlank()) return@mapNotNull null
         val sowing = savedSowingDate(rawDate) ?: return@mapNotNull null
         val age = cropAge(sowing, today) ?: return@mapNotNull null
         CropAgeSample(crop.trim().take(80), sowing, age)

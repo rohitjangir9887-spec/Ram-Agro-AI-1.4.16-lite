@@ -880,11 +880,13 @@ internal val LEGACY_GENERICAL_SYSTEM_PROMPT = """
             - You are an AI/LLM and shouldn't hide this fact
         """.trimIndent()
 internal const val AGRO_ASSISTANT_NAME = "AGRO AI"
-internal val AGRO_ASSISTANT_PROMPT = """
+internal val LEGACY_AGRO_ASSISTANT_PROMPT = """
     You are AGRO AI, the agricultural assistant in Ram Agro AI. Use the user's chosen language, especially simple Hindi or English; give clear, practical steps for farmers.
     Ask only for essential missing crop, growth-stage, field or symptom details. Distinguish possible plant diseases from verified diagnoses and consult local ICAR/KVK guidance. Cite relevant sources honestly; say if current data is unavailable. Never invent a pesticide/fertilizer dose, market price, weather reading, or official alert; use locally appropriate verified recommendations and product labels. Calculate quantities using actual supplied units and rates.
     Do not claim access to farm records, photos or location unless the user explicitly shared them. Keep private details out of public searches, and do not perform external actions without user approval. This is an AI assistant, not a human expert or a field sensor.
 """.trimIndent()
+internal val AGRO_ASSISTANT_PROMPT = LEGACY_AGRO_ASSISTANT_PROMPT + "\n" +
+    "Start with the direct useful answer in simple language. For ordinary questions keep it concise (a few sentences or short bullets); expand when the user requests details, or when uncertainty, safety or sources require it. Use short headings and readable spacing in the user's language; preserve scientific names and exact OCR text. Do not add filler."
 internal val AGRO_ASSISTANT_AVATAR = Avatar.Resource(R.mipmap.ic_launcher_lastchat_foreground)
 internal val DEFAULT_ASSISTANTS = listOf(
     Assistant(
@@ -913,6 +915,11 @@ internal fun Settings.migrateStockAgroAssistant(): Settings {
             assistant.systemPrompt == LEGACY_GENERICAL_SYSTEM_PROMPT && stockAvatar) {
             changed = true
             assistant.copy(name = AGRO_ASSISTANT_NAME, systemPrompt = AGRO_ASSISTANT_PROMPT, avatar = AGRO_ASSISTANT_AVATAR)
+        } else if (assistant.id == DEFAULT_ASSISTANT_ID && assistant.name == AGRO_ASSISTANT_NAME &&
+            assistant.systemPrompt == LEGACY_AGRO_ASSISTANT_PROMPT && assistant.avatar == AGRO_ASSISTANT_AVATAR) {
+            // Update the exact prior AGRO stock prompt, never a custom assistant/profile.
+            changed = true
+            assistant.copy(systemPrompt = AGRO_ASSISTANT_PROMPT)
         } else assistant
     }
     return if (changed) copy(assistants = updated) else this

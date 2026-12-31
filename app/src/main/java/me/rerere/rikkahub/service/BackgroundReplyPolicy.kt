@@ -7,6 +7,15 @@ import kotlin.uuid.Uuid
 
 internal const val MAX_REPLY_PROTECTION_MS = 10 * 60 * 1000L
 
+/** POST_NOTIFICATIONS is a runtime permission only on Android 13+. Global app
+ * notifications and the specific channel are separately user-controlled on every supported OS. */
+internal fun replyNotificationAllowed(
+    sdk: Int, runtimeGranted: Boolean, appEnabled: Boolean, channelEnabled: Boolean,
+): Boolean = (sdk < 33 || runtimeGranted) && appEnabled && channelEnabled
+
+internal fun shouldPostReplyNotice(enabled: Boolean, appForeground: Boolean, allowed: Boolean): Boolean =
+    enabled && !appForeground && allowed
+
 internal enum class BackgroundReplyAvailability { DISABLED, NOTIFICATIONS_BLOCKED, READY }
 
 /** “Ready” describes permission readiness, not a guarantee against OS process death. */
@@ -82,7 +91,7 @@ internal class InterruptedReplyLedger(
 
     /** A known failed background request keeps its warning after the job settles. */
     fun interruptIfActive(conversation: Uuid): Boolean = synchronized(lock) {
-        if (conversation !in active) return@synchronized false
+        if (conversation !in active || conversation in _interrupted.value) return@synchronized false
         _interrupted.value = (_interrupted.value + conversation).takeLastBounded()
         commit()
         true // even if the write failed, the in-process warning is still useful

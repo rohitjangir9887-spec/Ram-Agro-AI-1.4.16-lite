@@ -13,9 +13,11 @@ internal data class NaturalManualFigure(val titleHi: String, val titleEn: String
 }
 internal data class NaturalTopic(val hi: String, val en: String, val detailHi: String, val detailEn: String, val source: String, val kind: NaturalKind,
     val photo: NaturalReferencePhoto? = null, val manualFigures: List<NaturalManualFigure> = emptyList()) {
+    // Farmer-facing draft: do not put raw source URLs or hidden prompt instructions into the chat bubble.
+    // The fixed official references and safety guidance remain visible on the detail page.
     fun question(english: Boolean): String = if (english)
-        "Explain $en for my crop, using this ICAR training reference: $source. Ask for crop and field conditions. Do not invent a recipe, dose or guaranteed efficacy."
-    else "मेरी फसल के लिए $hi के बारे में बताइए। ICAR प्रशिक्षण संदर्भ: $source। फसल और खेत की स्थिति पूछें। बिना पुष्टि विधि, खुराक या लाभ का दावा न करें।"
+        "How can I use $en safely for my crop? Please ask about my crop and local conditions first."
+    else "मेरी फसल में $hi का सुरक्षित उपयोग कैसे करें? पहले फसल और स्थानीय स्थिति पूछें।"
 }
 internal object NaturalFarmingData {
     private const val TRAINING = "https://icar.gov.in/en/icar-kvk-ccari-organises-two-day-natural-farming-training-cum-demonstration"

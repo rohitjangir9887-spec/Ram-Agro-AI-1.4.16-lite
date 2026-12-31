@@ -170,6 +170,7 @@ class BackgroundReplyPolicyTest {
         assertFalse(ledger.interruptIfActive(another))
         ledger.begin(id, run)
         assertTrue(ledger.interruptIfActive(id))
+        assertFalse(ledger.interruptIfActive(id)) // repeated failure cannot post another notice
         ledger.finish(id, run)
         assertEquals(setOf(id), ledger.interrupted.value)
         assertEquals(setOf(id), disk)
@@ -183,4 +184,20 @@ class BackgroundReplyPolicyTest {
         val ledger = InterruptedReplyLedger(restored) { true }
         assertEquals(128, ledger.interrupted.value.size)
     }
+    @Test fun replyNotificationPermissionDependsOnAndroidVersionAndActualChannel() {
+        assertTrue(replyNotificationAllowed(28, false, true, true))
+        assertTrue(replyNotificationAllowed(32, false, true, true))
+        assertFalse(replyNotificationAllowed(33, false, true, true))
+        assertTrue(replyNotificationAllowed(36, true, true, true))
+        assertFalse(replyNotificationAllowed(36, true, false, true))
+        assertFalse(replyNotificationAllowed(36, true, true, false))
+        assertFalse(replyNotificationAllowed(32, false, false, true))
+        assertFalse(replyNotificationAllowed(32, false, true, false))
+    }
+
+    @Test fun completionAndFailureNoticesRespectCurrentConsentAndAppVisibility() {
+        for (optIn in listOf(false, true)) for (foreground in listOf(false, true)) for (allowed in listOf(false, true))
+            assertEquals(optIn && !foreground && allowed, shouldPostReplyNotice(optIn, foreground, allowed))
+    }
+
 }

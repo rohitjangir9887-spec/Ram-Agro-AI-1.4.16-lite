@@ -56,14 +56,15 @@ class FarmerHomeActionAuditTest {
 
     @Test fun everyFarmCardOnSmallPhoneOpensItsExplicitRouteAndAdviceUsesOnlyMainDraft() {
         val routes = linkedMapOf(
+            R.string.fh_map to FarmEntry.FieldMap,
             R.string.fh_crop to FarmEntry.CropObservation,
-            R.string.fh_map to FarmEntry.MyFarms,
             R.string.fh_calendar to FarmEntry.CropCalendar,
             R.string.fh_irrigation to FarmEntry.RainIrrigation,
             R.string.fh_fertilizer to FarmEntry.Fertilizer,
             R.string.fh_seed to FarmEntry.SeedWater,
             R.string.fh_schemes to FarmEntry.GovtSchemes,
             R.string.fh_records to FarmEntry.SavedRecords,
+            R.string.fh_my_farms to FarmEntry.MyFarms,
         )
         routes.forEach { (label, expected) ->
             ui.onNodeWithText(ui.activity.getString(label)).performScrollTo().assertHasClickAction().performClick()
@@ -91,7 +92,6 @@ class FarmerHomeActionAuditTest {
     }
     @Test fun farmToolPairsMatchSizeAndAllLabelsFitOnSmallPhone() {
         val tiles = listOf(
-            R.string.fh_map to R.string.fh_map_sub,
             R.string.fh_calendar to R.string.fh_calendar_sub,
             R.string.fh_irrigation to R.string.fh_irrigation_sub,
             R.string.fh_fertilizer to R.string.fh_fertilizer_sub,
@@ -99,6 +99,7 @@ class FarmerHomeActionAuditTest {
             R.string.fh_schemes to R.string.fh_schemes_sub,
             R.string.fh_advice to R.string.fh_advice_sub,
             R.string.fh_records to R.string.fh_records_sub,
+            R.string.fh_my_farms to R.string.fh_my_farms_sub,
         )
         tiles.chunked(2).forEach { pair ->
             val a = ui.onNodeWithTag("farm_home_tile_${pair[0].first}")
@@ -127,5 +128,22 @@ class FarmerHomeActionAuditTest {
                 }
             }
         }
+    }
+    @Test fun mapPrecedesWeatherAndEveryCompactMetricRemainsReachable() {
+        val map = ui.onNodeWithTag("farm_home_tile_${R.string.fh_map}")
+        val weather = ui.onNodeWithTag("home_weather_hero")
+        map.performScrollTo().assertHasClickAction()
+        assertTrue(map.getUnclippedBoundsInRoot().top < weather.getUnclippedBoundsInRoot().top)
+        val labels = listOf(R.string.fh_humidity, R.string.fh_wind, R.string.fh_metric_rain_chance,
+            R.string.fh_metric_soil, R.string.fh_metric_recent_rain, R.string.fh_metric_daylight)
+        labels.forEach { label ->
+            val metric = ui.onNodeWithTag("home_weather_metric_$label", useUnmergedTree = true)
+            metric.performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText(ui.activity.getString(label), useUnmergedTree = true).assertIsDisplayed()
+        }
+        ui.onNodeWithTag("home_forecast_entry", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        assertEquals(3, homeWeatherMetricColumns(376f, 1f))
+        assertEquals(2, homeWeatherMetricColumns(264f, 1f))
+        assertEquals(1, homeWeatherMetricColumns(264f, 2f))
     }
 }

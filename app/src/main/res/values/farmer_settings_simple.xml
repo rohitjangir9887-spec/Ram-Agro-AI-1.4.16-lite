@@ -1,0 +1,20 @@
+<resources>
+    <string name="farmer_settings_title">Settings</string>
+    <string name="farmer_general_settings">Language &amp; appearance</string>
+    <string name="farmer_display_settings">Display &amp; theme</string>
+    <string name="farmer_data_storage">Data &amp; storage</string>
+    <string name="farmer_chat_storage">Chat storage</string>
+    <string name="farmer_about">About</string>
+    <string name="farmer_channel_enabled">Enabled</string>
+    <string name="farmer_channel_blocked">Blocked</string>
+    <string name="farmer_channel_not_created">Not created yet</string>
+    <string name="farmer_channel_unavailable">Unavailable</string>
+    <string name="farmer_notification_channels">Notification channels</string>
+    <string name="farmer_farm_channel_status">Farm alerts: %1$s</string>
+    <string name="farmer_reply_channel_status">Background replies: %1$s</string>
+    <string name="farmer_completed_channel_status">Reply completed: %1$s</string>
+    <string name="farmer_reply_notice_title">Notify when my reply is ready</string>
+    <string name="farmer_reply_notice_desc">While the app is not in front, show a private notice for a saved reply. Android notification permission and the reply-completed channel must also be enabled.</string>
+    <string name="farmer_notification_channels_note">Channel status is independent of app permission. Android may delay notifications.</string>
+    <string name="farmer_core_permission_count">%1$d of %2$d core permissions ready</string>
+</resources>

@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import me.rerere.ai.provider.providers.OpenAIProvider
 import me.rerere.ai.ui.UIMessage
+import me.rerere.ai.ui.handleMessageChunk
 import me.rerere.ai.util.KeyRequestException
 import me.rerere.common.platform.PlatformHttpClient
 import me.rerere.common.platform.PlatformHttpRequest
@@ -833,6 +834,61 @@ class NvidiaHostedEndpointTest {
         assertTrue(history.first().parts.any { it is me.rerere.ai.ui.UIMessagePart.Image })
         assertEquals(listOf(photo, UIMessage.user("What plant is this photo? ")).first(),
             nvidiaAutoRequestMessages(listOf(photo, UIMessage.user("What plant is this photo? "))).first())
+    }
+
+    @Test fun finalHiddenReasoningTransportFailureIsBeforeVisibleReply() = runBlocking {
+        val candidate = "test/reasoning-only"
+        val posts = mutableListOf<String>()
+        val http = object : PlatformHttpClient {
+            override suspend fun execute(request: PlatformHttpRequest): PlatformHttpResponse {
+                assertEquals("GET", request.method)
+                return PlatformHttpResponse(200, emptyMap(),
+                    """{"data":[{"id":"$candidate"}]}""".encodeToByteArray())
+            }
+            override fun streamEvents(request: PlatformHttpRequest): Flow<PlatformServerEvent> = kotlinx.coroutines.flow.flow {
+                val model = Json.parseToJsonElement(request.body!!.decodeToString()).jsonObject.getValue("model").jsonPrimitive.content
+                posts += model
+                emit(PlatformServerEvent.Open(200))
+                emit(PlatformServerEvent.Event(data = """{"choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"hidden fixture"},"finish_reason":null}]}"""))
+                emit(PlatformServerEvent.Failure(statusCode = 200, message = "fixture disconnect"))
+            }
+        }
+        val received = mutableListOf<me.rerere.ai.ui.MessageChunk>()
+        val error = runCatching {
+            OpenAIProvider(http, media).streamText(provider(), messages,
+                TextGenerationParams(model = nvidiaAutoModel())).toList(received)
+        }.exceptionOrNull()
+        assertTrue(error is me.rerere.ai.util.ProviderStreamInterrupted)
+        assertFalse((error as me.rerere.ai.util.ProviderStreamInterrupted).hasUsableOutput)
+        assertTrue(received.isEmpty())
+        assertEquals(listOf(candidate), posts)
+    }
+
+    @Test fun autoStreamPreservesHindiWordWhitespaceCombiningMarksAndLineBreaks() = runBlocking {
+        val candidate = "test/fast-lightning"
+        val parts = listOf("नमस्ते", " ", "कि", "सान", "।", "\n", "फ", "स", "ल", " ", "ठीक", " ", "है", "।")
+        val http = object : PlatformHttpClient {
+            override suspend fun execute(request: PlatformHttpRequest): PlatformHttpResponse {
+                assertEquals("GET", request.method)
+                return PlatformHttpResponse(200, emptyMap(),
+                    """{"data":[{"id":"$candidate"}]}""".encodeToByteArray())
+            }
+            override fun streamEvents(request: PlatformHttpRequest): Flow<PlatformServerEvent> = kotlinx.coroutines.flow.flow {
+                emit(PlatformServerEvent.Open(200))
+                for ((i, part) in parts.withIndex()) {
+                    val finish = if (i == parts.lastIndex) "\"stop\"" else "null"
+                    emit(PlatformServerEvent.Event(data =
+                        """{"choices":[{"index":0,"delta":{"role":"assistant","content":${JsonPrimitive(part)}},"finish_reason":$finish}]}"""))
+                }
+                emit(PlatformServerEvent.Event(data = "[DONE]"))
+            }
+        }
+        val input = listOf(UIMessage.user("हिंदी में बताओ"))
+        val chunks = OpenAIProvider(http, media).streamText(provider(), input,
+            TextGenerationParams(model = nvidiaAutoModel())).toList()
+        val result = chunks.fold(input) { transcript, chunk -> transcript.handleMessageChunk(chunk) }
+        assertEquals("नमस्ते किसान।\nफसल ठीक है।",
+            result.last().parts.filterIsInstance<me.rerere.ai.ui.UIMessagePart.Text>().joinToString("") { it.text })
     }
 
     @Test fun autoTextReasoningOnlyFallsBackButNeverReplaysVisibleOrToolOutput() = runBlocking {

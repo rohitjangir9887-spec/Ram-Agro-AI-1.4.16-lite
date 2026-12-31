@@ -42,7 +42,7 @@ fun FarmCalendarScreen(farms: List<FarmEntity>, lang: String, onBack: () -> Unit
     val sowings = remember(farms) { farms.mapNotNull { farm -> savedSowingDate(farm.sowingDate)?.let { it to farm } }.groupBy({ it.first }, { it.second }) }
     val visible = selected?.let { sowings[it].orEmpty() } ?: farms
     val reviewedCropRecords = visible.mapNotNull { farm ->
-        savedSowingDate(farm.sowingDate)?.let { farm.crop to it }
+        if (farm.crop.isBlank()) null else savedSowingDate(farm.sowingDate)?.let { farm.crop to it }
     }
     val ageSamples = remember(visible, today) { cropAgeSamples(visible.map { it.crop to it.sowingDate }, today) }
     Column(Modifier.fillMaxSize().background(c.bg).padding(horizontal = 16.dp)) {
@@ -165,12 +165,12 @@ fun FarmCalendarScreen(farms: List<FarmEntity>, lang: String, onBack: () -> Unit
                 Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(farm.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
-                        Text(farm.crop, style = MaterialTheme.typography.bodyMedium)
+                        Text(displayFarmCrop(farm.crop, en), style = MaterialTheme.typography.bodyMedium)
                         Text(date?.let { (if (en) "Sowing: " else "बुवाई: ") + it.format(format) }
                             ?: if (en) "No valid sowing date recorded" else "बुवाई तिथि दर्ज नहीं है")
                         if (age != null) Text(if (en) "Crop age: $age days" else "फसल की उम्र: $age दिन")
                         else if (date != null) Text(if (en) "Sowing is planned for a future date" else "बुवाई की योजना भविष्य की है")
-                        if (date != null && onAskAi != null) {
+                        if (date != null && farm.crop.isNotBlank() && onAskAi != null) {
                             OutlinedButton(onClick = { onAskAi(FarmAskDraft.calendarRecordsSummary(listOf(farm.crop to date), today)) },
                                 modifier = Modifier.fillMaxWidth()) {
                                 Text(if (en) "Ask AI for this crop" else "इस फसल के लिए AI सलाह")

@@ -81,6 +81,7 @@ internal fun WeatherDetail.label(): Int = when (this) {
     WeatherDetail.Planner -> R.string.wx_planner; WeatherDetail.Irrigation -> R.string.wx_irrigation
     WeatherDetail.Fieldwork -> R.string.wx_fieldwork; WeatherDetail.Crop -> R.string.wx_crop
     WeatherDetail.Soil -> R.string.wx_soil; WeatherDetail.Sources -> R.string.wx_source
+    WeatherDetail.AirQuality -> R.string.wx_air_quality
 }
 internal fun uvBand(uv: Double): Int = when (uv.roundToInt()) {
     in 0..2 -> R.string.wx_uv_low; in 3..5 -> R.string.wx_uv_moderate

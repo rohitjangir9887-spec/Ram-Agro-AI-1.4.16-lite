@@ -47,7 +47,7 @@
     <string name="settings_group_agriculture">Agriculture &amp; Weather</string>
     <string name="settings_item_weather">Weather &amp; Location</string>
     <string name="settings_item_weather_desc">Forecast, saved village &amp; spray guidance</string>
-    <string name="settings_item_farm_tools">Farm Tools (23 screens)</string>
+    <string name="settings_item_farm_tools">All AGRO AI Features</string>
     <string name="settings_item_farm_tools_desc">Maps, crop scanner, diary, rates &amp; guides</string>
     <string name="settings_item_ui_custom">UI Customization</string>
     <string name="settings_item_fonts">Fonts &amp; Reading</string>
@@ -99,4 +99,13 @@
     <string name="wizard_finalize_failed">Could not finish setup. Try again.</string>
     <string name="wizard_manual_town">Choose town manually</string>
     <string name="wizard_location_services_off">Location services off · open settings</string>
+    <string name="device_permission_summary_heading">Core permissions</string>
+    <string name="device_permission_compact_explanation">Choose only what you need. Photos use the Android chooser; no broad storage permission.</string>
+    <string name="device_permission_ai_connection">AI connection</string>
+    <string name="device_permission_manage_ai">Manage connection</string>
+    <string name="device_permission_optional_note">All access is optional. Changing a setting here never uploads your photos or farm records.</string>
+    <string name="farmer_chooser_available_compact">Chooser available</string>
+    <string name="farmer_ai_key_saved_compact">Key saved · not verified</string>
+    <string name="farmer_ai_key_missing_compact">Key not saved</string>
+    <string name="farmer_skip_remaining_permissions">Skip remaining optional setup</string>
 </resources>

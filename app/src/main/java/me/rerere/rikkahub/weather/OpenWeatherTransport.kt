@@ -16,7 +16,8 @@ internal class OpenWeatherTransport(private val http: OkHttpClient) : WeatherTra
         val target = request.url
         require(target.scheme == "https" && target.port == 443 && target.username.isEmpty() && target.password.isEmpty() && (
             target.host == "api.open-meteo.com" && target.encodedPath == "/v1/forecast" ||
-            target.host == "geocoding-api.open-meteo.com" && target.encodedPath == "/v1/search"
+            target.host == "geocoding-api.open-meteo.com" && target.encodedPath == "/v1/search" ||
+            target.host == "air-quality-api.open-meteo.com" && target.encodedPath == "/v1/air-quality"
         ))
         require(target.queryParameter("apikey") == null && !target.queryParameterNames.any { it.equals("api_key", ignoreCase = true) })
         val call = http.newCall(request)

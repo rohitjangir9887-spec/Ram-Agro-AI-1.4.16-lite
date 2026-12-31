@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.pages.weather
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -35,6 +36,10 @@ private const val cropSource = "https://www.icar.gov.in/sites/default/files/Circ
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=14.dp,vertical=8.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)){
         when(detail) {
+            WeatherDetail.AirQuality -> {
+                AirQualityDetail(state.place,choose,locale,use24)
+                return@Column
+            }
             WeatherDetail.Soil -> {
                 state.place?.let { Heading(displayWeatherPlace(it, locale.language)) }
                 WeatherStatus(state,choose)
@@ -45,6 +50,23 @@ private const val cropSource = "https://www.icar.gov.in/sites/default/files/Circ
                     else stringResource(R.string.wx_soil_estimate_value,value) +
                         "\n" + stringResource(R.string.wx_data_time,timeLabel(data?.now?.time,locale,use24)) +
                         " · " + data?.zone?.id.orEmpty())
+                data?.now?.let { now ->
+                    WxCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                            Heading(stringResource(R.string.wx_soil_depths))
+                            PairLine(R.string.wx_soil_0_1, surfaceSoilMoistureLabel(now.surfaceSoilMoisture,locale))
+                            PairLine(R.string.wx_soil_1_3, surfaceSoilMoistureLabel(now.soilMoisture1To3cm,locale))
+                            PairLine(R.string.wx_soil_3_9, surfaceSoilMoistureLabel(now.soilMoisture3To9cm,locale))
+                            PairLine(R.string.wx_soil_9_27, surfaceSoilMoistureLabel(now.soilMoisture9To27cm,locale))
+                            PairLine(R.string.wx_soil_27_81, surfaceSoilMoistureLabel(now.soilMoisture27To81cm,locale))
+                            Heading(stringResource(R.string.wx_soil_temperature))
+                            PairLine(R.string.wx_soil_temp_0, measure(now.soilTemperature0cm,"°C",locale))
+                            PairLine(R.string.wx_soil_temp_6, measure(now.soilTemperature6cm,"°C",locale))
+                            PairLine(R.string.wx_soil_temp_18, measure(now.soilTemperature18cm,"°C",locale))
+                            PairLine(R.string.wx_soil_temp_54, measure(now.soilTemperature54cm,"°C",locale))
+                        }
+                    }
+                }
                 Hint(stringResource(R.string.wx_soil_body))
                 SourceButton("Open-Meteo",WeatherEndpoints.SOURCE)
                 return@Column
@@ -62,6 +84,24 @@ private const val cropSource = "https://www.icar.gov.in/sites/default/files/Circ
                 return@Column
             }
             WeatherDetail.Crop -> {
+                state.place?.let { Heading(displayWeatherPlace(it,locale.language)) }
+                WeatherStatus(state,choose)
+                WxCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                        Heading(stringResource(R.string.wx_planting_check))
+                        Hint(stringResource(R.string.wx_planting_note))
+                        if (data != null) {
+                            val today=data.days.firstOrNull { it.date == data.now.time.toLocalDate() }
+                            PairLine(R.string.wx_highlow,today?.let { highLow(it,locale) } ?: "—")
+                            PairLine(R.string.wx_soil_temp_6,measure(data.now.soilTemperature6cm,"°C",locale))
+                            PairLine(R.string.wx_soil_3_9,surfaceSoilMoistureLabel(data.now.soilMoisture3To9cm,locale))
+                            PairLine(R.string.wx_precipitation,measure(today?.precipitationSumMm," mm",locale))
+                            if (state.snapshot?.origin == WeatherOrigin.OfflineCache)
+                                Hint(stringResource(R.string.wx_planting_stale))
+                        } else Hint(stringResource(R.string.wx_missing_data))
+                        Hint(stringResource(R.string.wx_planting_field_check))
+                    }
+                }
                 var season by rememberSaveable { mutableIntStateOf(0) }
                 val names=listOf(R.string.wx_kharif,R.string.wx_rabi,R.string.wx_zaid)
                 val notes=listOf(R.string.wx_kharif_text,R.string.wx_rabi_text,R.string.wx_zaid_text)
@@ -104,7 +144,12 @@ private const val cropSource = "https://www.icar.gov.in/sites/default/files/Circ
             }
             WeatherDetail.FourDays,WeatherDetail.Planner,WeatherDetail.Irrigation -> {
                 if(detail==WeatherDetail.Planner) Hint(stringResource(R.string.wx_plan_note))
-                if(detail==WeatherDetail.Irrigation){Hint(stringResource(R.string.wx_irrigation_note));Hint(stringResource(R.string.wx_rain_note))}
+                if(detail==WeatherDetail.Irrigation){
+                    Hint(stringResource(R.string.wx_irrigation_note));Hint(stringResource(R.string.wx_rain_note))
+                    Hint(stringResource(R.string.wx_et0_note))
+                    RainEt0Chart(days,locale)
+                }
+                if (days.isNotEmpty() && days.size < 7) Hint(stringResource(R.string.wx_days_available,days.size))
                 if(days.isEmpty()) Hint(stringResource(R.string.wx_missing_data))
                 days.forEachIndexed { i,d ->
                     WxCard(Modifier.fillMaxWidth(),{open(WeatherDetail.Day,i)}) {
@@ -113,6 +158,7 @@ private const val cropSource = "https://www.icar.gov.in/sites/default/files/Circ
                             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
                                 Heading(d.date.format(tf)); Hint(stringResource(d.condition.label())+" · "+highLow(d,locale))
                                 Hint(stringResource(R.string.wx_precipitation)+": "+measure(d.precipitationSumMm," mm",locale)+" · "+measure(d.precipitationChancePercent?.toDouble(),"%",locale,0))
+                                Hint(stringResource(R.string.wx_et0)+": "+measure(d.referenceEt0Mm," mm",locale))
                             }
                         }
                     }
@@ -126,6 +172,7 @@ private const val cropSource = "https://www.icar.gov.in/sites/default/files/Circ
                         WeatherGlyph(d.condition,true,Modifier.size(52.dp)); Heading(d.date.format(tf)); Hint(stringResource(d.condition.label()))
                         PairLine(R.string.wx_highlow,highLow(d,locale)); PairLine(R.string.wx_precipitation,measure(d.precipitationSumMm," mm",locale))
                         PairLine(R.string.wx_chance,measure(d.precipitationChancePercent?.toDouble(),"%",locale,0))
+                        PairLine(R.string.wx_et0,measure(d.referenceEt0Mm," mm",locale))
                         PairLine(R.string.wx_peak_uv,number(d.maxUv,locale)); PairLine(R.string.wx_rise,timeLabel(d.sunrise,locale,use24))
                         PairLine(R.string.wx_set,timeLabel(d.sunset,locale,use24))
                     }
@@ -138,6 +185,15 @@ private const val cropSource = "https://www.icar.gov.in/sites/default/files/Circ
                     else -> R.string.wx_field_note
                 }
                 Hint(stringResource(note))
+                if (detail == WeatherDetail.Wind || detail == WeatherDetail.Fieldwork) {
+                    WxCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                            Heading(stringResource(R.string.wx_wind))
+                            PairLine(R.string.wx_gust,measure(now.windGustKmh," km/h",locale))
+                            PairLine(R.string.wx_wind_direction,measure(now.windDirectionDegrees?.toDouble(),"°",locale,0))
+                        }
+                    }
+                }
                 if(detail!=WeatherDetail.Fieldwork) {
                     val cur=when(detail){
                         WeatherDetail.Humidity->measure(now.humidityPercent?.toDouble(),"%",locale,0)
@@ -185,6 +241,27 @@ private const val cropSource = "https://www.icar.gov.in/sites/default/files/Circ
             else -> Unit
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** Direct comparison of two modeled daily totals using a shared scale. Missing values
+ * have no bar and remain unavailable; zero is displayed as zero, never as missing. */
+@Composable private fun RainEt0Chart(days: List<WeatherDay>, locale: Locale) {
+    if (days.isEmpty()) return
+    val scale = days.flatMap { listOfNotNull(it.precipitationSumMm,it.referenceEt0Mm) }
+        .maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
+    WxCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+            Heading(stringResource(R.string.wx_rain_et0_chart))
+            days.forEach { d ->
+                Text(d.date.format(DateTimeFormatter.ofPattern("EEE d",locale)),color=ink,fontWeight=FontWeight.SemiBold)
+                listOf(R.string.wx_precipitation to d.precipitationSumMm,R.string.wx_et0 to d.referenceEt0Mm).forEachIndexed { index,(label,value) ->
+                    PairLine(label,measure(value," mm",locale))
+                    if (value != null && value > 0.0) Box(Modifier.fillMaxWidth((value/scale).toFloat().coerceIn(0f,1f))
+                        .height(5.dp).background(if(index==0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary))
+                }
+            }
+        }
     }
 }
 

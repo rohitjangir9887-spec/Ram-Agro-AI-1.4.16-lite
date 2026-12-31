@@ -34,6 +34,9 @@ val LocalMessageBubbleShape = staticCompositionLocalOf<Shape?> { null }
  */
 val LocalMessageBubbleColor = staticCompositionLocalOf<Color?> { null }
 
+/** Actual text background for contrast; unlike the rich-edge local, available in padded bubbles. */
+val LocalMessageContentBackground = staticCompositionLocalOf<Color?> { null }
+
 /** The production LastChat grouped-message container, shared by Android and iOS. */
 @Composable
 fun GroupedMessageBubble(
@@ -110,6 +113,7 @@ fun GroupedMessageBubble(
             ),
             LocalMessageBubbleShape provides if (flush) shape else null,
             LocalMessageBubbleColor provides if (flush) bubbleColor else null,
+            LocalMessageContentBackground provides bubbleColor,
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = horizontal, vertical = vertical),

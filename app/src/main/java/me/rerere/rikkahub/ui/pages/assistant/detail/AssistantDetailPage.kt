@@ -33,6 +33,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -50,6 +53,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.FarmerEditionPolicy
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.ui.components.nav.BackButton
@@ -103,6 +107,11 @@ fun AssistantDetailPage(
             parametersOf(id)
         }
     )
+
+    if (!FarmerEditionPolicy.legacyIntegrationEnabled) {
+        FarmerAssistantDetails(vm)
+        return
+    }
 
     val navController = rememberNavController()
     val rootNavController = LocalNavController.current
@@ -529,6 +538,32 @@ fun AssistantDetailPage(
     }
 }
 
+/** Stable farmer route has no legacy nested destinations, prompt export, or memory deep link. */
+@Composable
+private fun FarmerAssistantDetails(vm: AssistantDetailVM) {
+    val assistant by vm.assistant.collectAsStateWithLifecycle()
+    val tags by vm.tags.collectAsStateWithLifecycle()
+    var editingProfile by rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    BackHandler(enabled = editingProfile) { editingProfile = false }
+    Scaffold(topBar = {
+        TopAppBar(title = { Text(assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) },
+            maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            navigationIcon = {
+                if (editingProfile) IconButton(onClick = { editingProfile = false }) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.wizard_back))
+                } else BackButton()
+            })
+    }) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            if (editingProfile) AssistantProfileSubPage(assistant = assistant, tags = tags,
+                onUpdate = vm::update, vm = vm)
+            else AssistantDetailHome(assistant = assistant,
+                onNavigateToProfile = { editingProfile = true },
+                onNavigateToModel = {}, onNavigateToMemory = {})
+        }
+    }
+}
+
 /**
  * Home screen with header and navigation cards
  */
@@ -578,7 +613,7 @@ private fun AssistantDetailHome(
                 textAlign = TextAlign.Center
             )
             
-            if (assistant.systemPrompt.isNotBlank()) {
+            if (FarmerEditionPolicy.legacyIntegrationEnabled && assistant.systemPrompt.isNotBlank()) {
                 Text(
                     text = assistant.systemPrompt,
                     style = MaterialTheme.typography.bodyMedium,
@@ -616,14 +651,14 @@ internal fun AssistantDetailNavigationCards(
             description = stringResource(R.string.assistant_detail_profile_desc),
             onClick = onNavigateToProfile
         )
-        NavigationCard(
+        if (FarmerEditionPolicy.legacyIntegrationEnabled) NavigationCard(
             icon = Icons.Rounded.Psychology,
             title = stringResource(R.string.assistant_detail_models),
             description = stringResource(R.string.assistant_detail_models_simple_desc),
             onClick = onNavigateToModel
         )
     }
-    SettingsGroup(title = stringResource(R.string.assistant_detail_group_capabilities)) {
+    if (FarmerEditionPolicy.legacyIntegrationEnabled) SettingsGroup(title = stringResource(R.string.assistant_detail_group_capabilities)) {
         NavigationCard(
             icon = Icons.Rounded.Memory,
             title = stringResource(R.string.assistant_page_tab_memory),

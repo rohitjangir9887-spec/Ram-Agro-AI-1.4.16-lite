@@ -47,11 +47,17 @@ data class WeatherNow(
     val windKmh: Double?, val precipitationMm: Double?, val intervalSeconds: Int?, val isDay: Boolean?, val condition: WeatherKind,
     // Regional model volumetric water fraction, uppermost 0–1 cm, not a field sensor.
     val surfaceSoilMoisture: Double? = null,
+    val soilMoisture1To3cm: Double? = null, val soilMoisture3To9cm: Double? = null,
+    val soilMoisture9To27cm: Double? = null, val soilMoisture27To81cm: Double? = null,
+    val soilTemperature0cm: Double? = null, val soilTemperature6cm: Double? = null,
+    val soilTemperature18cm: Double? = null, val soilTemperature54cm: Double? = null,
+    val windGustKmh: Double? = null, val windDirectionDegrees: Int? = null,
 )
 data class WeatherDay(
     val date: LocalDate, val condition: WeatherKind, val minC: Double?, val maxC: Double?,
     val sunrise: LocalDateTime?, val sunset: LocalDateTime?, val precipitationChancePercent: Int?, val maxUv: Double?,
     val precipitationSumMm: Double? = null,
+    val referenceEt0Mm: Double? = null,
 )
 /** Time in the report's local zone; precipitation is rain + showers + snow in preceding hour. UV is modeled instantaneous irradiance index. */
 data class WeatherHour(
@@ -63,7 +69,14 @@ data class WeatherReport(val zone: ZoneId, val now: WeatherNow, val days: List<W
     /** Includes the hour containing this report's observation. Use its timestamp, not device-local time, for a cached report. */
     fun upcomingHours(count: Int = 12): List<WeatherHour> = hours.asSequence()
         .filter { !it.time.isBefore(now.time.truncatedTo(ChronoUnit.HOURS)) }
-        .take(count.coerceIn(0, 24)).toList()
+        .take(count.coerceIn(0, 48)).toList()
+}
+
+/** Open-Meteo/CAMS regional model, US AQI scale (not India's CPCB index). */
+data class AirQualityReport(val zone: ZoneId, val time: LocalDateTime,
+    val usAqi: Int?, val pm25: Double?, val pm10: Double?) {
+    fun hasCurrentModelTime(nowMs: Long): Boolean =
+        time.atZone(zone).toInstant().toEpochMilli() in (nowMs - 2 * 60 * 60 * 1000L)..(nowMs + 30 * 60 * 1000L)
 }
 
 enum class WeatherIssue { Network, RateLimited, Service, InvalidData }
@@ -108,10 +121,10 @@ internal object WeatherJson {
     private fun hours(hourly: JsonObject?, date: LocalDate): List<WeatherHour> {
         if (hourly == null) return emptyList()
         val times = hourly["time"] as? JsonArray ?: return emptyList()
-        // Four forecast days normally provide 96 timestamps, but local DST boundaries need not have 24 hours.
-        return times.take(100).mapIndexedNotNull { index, raw ->
+        // Seven forecast days normally provide 168 timestamps; allow DST boundaries.
+        return times.take(180).mapIndexedNotNull { index, raw ->
             val t = time((raw as? JsonPrimitive)?.contentOrNull) ?: return@mapIndexedNotNull null
-            if (t.toLocalDate().isBefore(date) || t.toLocalDate().isAfter(date.plusDays(4))) return@mapIndexedNotNull null
+            if (t.toLocalDate().isBefore(date) || t.toLocalDate().isAfter(date.plusDays(6))) return@mapIndexedNotNull null
             WeatherHour(t, hourly.item("temperature_2m",index).number(),
                 WeatherKind.fromWmo(hourly.item("weather_code",index)?.intOrNull), daylight(hourly.item("is_day",index)?.intOrNull),
                 hourly.item("relative_humidity_2m",index)?.intOrNull?.takeIf { it in 0..100 },
@@ -121,6 +134,20 @@ internal object WeatherJson {
                 hourly.item("uv_index",index).number()?.takeIf { it >= 0 })
         }.sortedBy { it.time }
     }
+    fun airQuality(body: String): AirQualityReport {
+        val root = obj(body)
+        val zone = root.str("timezone")?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+            ?: throw WeatherFailure(WeatherIssue.InvalidData)
+        val current = root["current"] as? JsonObject ?: throw WeatherFailure(WeatherIssue.InvalidData)
+        val time = time(current.str("time")) ?: throw WeatherFailure(WeatherIssue.InvalidData)
+        val result = AirQualityReport(zone,time,
+            current.int("us_aqi")?.takeIf { it >= 0 },
+            current.num("pm2_5")?.takeIf { it >= 0 },
+            current.num("pm10")?.takeIf { it >= 0 })
+        if (result.usAqi == null && result.pm25 == null && result.pm10 == null) throw WeatherFailure(WeatherIssue.InvalidData)
+        return result
+    }
+
     fun forecast(body: String): WeatherReport {
         val root = obj(body)
         val cur = root["current"] as? JsonObject ?: throw WeatherFailure(WeatherIssue.InvalidData)
@@ -133,10 +160,20 @@ internal object WeatherJson {
             cur.int("interval")?.takeIf { it > 0 }, daylight(cur.int("is_day")),
             WeatherKind.fromWmo(cur.int("weather_code")),
             cur.num("soil_moisture_0_to_1cm")?.takeIf { it in 0.0..1.0 },
+            cur.num("soil_moisture_1_to_3cm")?.takeIf { it in 0.0..1.0 },
+            cur.num("soil_moisture_3_to_9cm")?.takeIf { it in 0.0..1.0 },
+            cur.num("soil_moisture_9_to_27cm")?.takeIf { it in 0.0..1.0 },
+            cur.num("soil_moisture_27_to_81cm")?.takeIf { it in 0.0..1.0 },
+            cur.num("soil_temperature_0cm")?.takeIf { it in -100.0..100.0 },
+            cur.num("soil_temperature_6cm")?.takeIf { it in -100.0..100.0 },
+            cur.num("soil_temperature_18cm")?.takeIf { it in -100.0..100.0 },
+            cur.num("soil_temperature_54cm")?.takeIf { it in -100.0..100.0 },
+            cur.num("wind_gusts_10m")?.takeIf { it >= 0 },
+            cur.int("wind_direction_10m")?.takeIf { it in 0..360 },
         )
         val daily = root["daily"] as? JsonObject ?: throw WeatherFailure(WeatherIssue.InvalidData)
         val dates = daily["time"] as? JsonArray ?: throw WeatherFailure(WeatherIssue.InvalidData)
-        val days = dates.take(4).mapIndexedNotNull { index, raw ->
+        val days = dates.take(7).mapIndexedNotNull { index, raw ->
             val date = (raw as? JsonPrimitive)?.contentOrNull?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                 ?: return@mapIndexedNotNull null
             // Always retain the original parallel-array index; a polar-night null sunrise must not shift another day's data.
@@ -145,7 +182,8 @@ internal object WeatherJson {
                 daily.item("temperature_2m_max",index).number(), time(daily.item("sunrise",index)?.contentOrNull),
                 time(daily.item("sunset",index)?.contentOrNull), daily.item("precipitation_probability_max",index)?.intOrNull?.takeIf { it in 0..100 },
                 daily.item("uv_index_max",index).number()?.takeIf { it >= 0 },
-                daily.item("precipitation_sum",index).number()?.takeIf { it >= 0 })
+                daily.item("precipitation_sum",index).number()?.takeIf { it >= 0 },
+                daily.item("et0_fao_evapotranspiration",index).number()?.takeIf { it >= 0 })
         }
         if (days.isEmpty()) throw WeatherFailure(WeatherIssue.InvalidData)
         return WeatherReport(zone, now, days, hours(root["hourly"] as? JsonObject, now.time.toLocalDate()))

@@ -65,6 +65,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -328,8 +329,11 @@ fun ChatList(
     onJumpToMessage: (Int) -> Unit = {},
     onGenerativeUiAction: (String) -> Unit = {},
     onRequestGenerativeUiTurn: (suspend (surfaceId: String, prompt: String, stateJson: kotlinx.serialization.json.JsonElement?) -> Result<kotlinx.serialization.json.JsonElement>)? = null,
+    bottomViewportInset: Dp = 0.dp,
 ) {
-    SharedTransitionLayout {
+    val viewportReserved = bottomViewportInset > 0.dp
+    SharedTransitionLayout(modifier = if (viewportReserved)
+        Modifier.padding(bottom = bottomViewportInset).clipToBounds() else Modifier) {
         AnimatedContent(
             targetState = previewMode,
             label = "ChatListMode",
@@ -340,6 +344,7 @@ fun ChatList(
             if (target) {
                 ChatListPreview(
                     innerPadding = innerPadding,
+                    viewportReserved = viewportReserved,
                     conversation = conversation,
                     settings = settings,
                     contentMaxWidth = contentMaxWidth,
@@ -351,6 +356,7 @@ fun ChatList(
             } else {
                 ChatListNormal(
                     innerPadding = innerPadding,
+                    viewportReserved = viewportReserved,
                     conversation = conversation,
                     state = state,
                     loading = loading,
@@ -379,6 +385,7 @@ fun ChatList(
 @Composable
 private fun SharedTransitionScope.ChatListNormal(
     innerPadding: PaddingValues,
+    viewportReserved: Boolean,
     conversation: Conversation,
     state: LazyListState,
     loading: Boolean,
@@ -800,7 +807,9 @@ private fun SharedTransitionScope.ChatListNormal(
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             LazyColumn(
                 state = state,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 16.dp) + PaddingValues(bottom = 32.dp) + innerPadding + androidx.compose.foundation.layout.WindowInsets.ime.asPaddingValues(),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 16.dp) + innerPadding +
+                    (if (viewportReserved) PaddingValues(0.dp) else
+                        PaddingValues(bottom = 32.dp) + androidx.compose.foundation.layout.WindowInsets.ime.asPaddingValues()),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(9.dp),
                     modifier = Modifier
@@ -1045,6 +1054,7 @@ private fun buildHighlightedText(
 @Composable
 private fun SharedTransitionScope.ChatListPreview(
     innerPadding: PaddingValues,
+    viewportReserved: Boolean,
     conversation: Conversation,
     settings: Settings,
     contentMaxWidth: Dp,
@@ -1092,7 +1102,8 @@ private fun SharedTransitionScope.ChatListPreview(
         // 消息预览
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, top = 64.dp, end = 16.dp, bottom = 120.dp),
+                contentPadding = PaddingValues(start = 16.dp, top = 64.dp, end = 16.dp,
+                    bottom = if (viewportReserved) 16.dp else 120.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .lastChatBlurSource()

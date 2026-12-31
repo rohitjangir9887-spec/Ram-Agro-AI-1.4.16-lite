@@ -150,11 +150,11 @@ fun SettingPage(
     Scaffold(
         topBar = {
             OneUITopAppBar(
-                title = stringResource(R.string.settings),
+                title = stringResource(if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) R.string.settings else R.string.farmer_settings_title),
                 scrollBehavior = scrollBehavior,
                 navigationIcon = { BackButton() },
                 actions = {
-                    if (settings.developerMode) {
+                    if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled && settings.developerMode) {
                         IconButton(onClick = { navController.navigate(Screen.Developer) }) {
                             Icon(Icons.Rounded.Build, stringResource(R.string.developer))
                         }
@@ -170,7 +170,7 @@ fun SettingPage(
             contentPadding = innerPadding,
             verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
-            if (settings.isNotConfigured()) {
+            if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled && settings.isNotConfigured()) {
                 item("api_warning") {
                     AnimatedVisibility(visible = true, enter = fadeIn() + slideInVertically { -it / 4 }) {
                         ProviderConfigWarningCard(navController)
@@ -227,8 +227,18 @@ fun SettingPage(
                 }
             }
 
-            // Models, AI & Assistants Section
-            item("models_services") {
+            // Farmer edition has one simple AI service entry; owner diagnostics are reached
+            // explicitly from its connection action, never via the old top-level model/character list.
+            if (!me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) item("farmer_ai_service") {
+                SettingsGroup(title = stringResource(R.string.farmer_ai_service)) {
+                    SettingGroupItem(title = stringResource(R.string.farmer_ai_service),
+                        subtitle = stringResource(R.string.farmer_ai_automatic),
+                        icon = { Icon(Icons.Rounded.AutoAwesome, null, modifier = Modifier.size(20.dp)) },
+                        contentPadding = mainSettingItemPadding,
+                        onClick = { navController.navigate(Screen.SettingModels) })
+                }
+            }
+            if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) item("models_services") {
                 SettingsGroup(title = stringResource(R.string.setting_page_model_and_services)) {
                     SettingGroupItem(
                         title = stringResource(R.string.settings_active_character),
@@ -245,7 +255,7 @@ fun SettingPage(
                         onClick = { navController.navigate(Screen.AssistantDetail(id = activeAssistant.id.toString())) },
                     )
                     SettingGroupItem(
-                        title = stringResource(R.string.setting_page_default_model),
+                        title = stringResource(if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) R.string.setting_page_default_model else R.string.farmer_ai_service),
                         icon = { Icon(Icons.Rounded.AccountTree, null, modifier = Modifier.size(20.dp)) },
                         contentPadding = mainSettingItemPadding,
                         onClick = { navController.navigate(Screen.SettingModels) },
@@ -287,9 +297,11 @@ fun SettingPage(
 
             // General Display & Theme Section
             item("general") {
-                SettingsGroup(title = stringResource(R.string.setting_page_general_settings)) {
+                SettingsGroup(title = stringResource(if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled)
+                    R.string.setting_page_general_settings else R.string.farmer_general_settings)) {
+                    if (!me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) FarmerLanguageSetting()
                     SettingGroupItem(
-                        title = stringResource(R.string.setting_page_display_setting),
+                        title = stringResource(if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) R.string.setting_page_display_setting else R.string.farmer_display_settings),
                         icon = { Icon(Icons.Rounded.Tune, null, modifier = Modifier.size(20.dp)) },
                         contentPadding = mainSettingItemPadding,
                         onClick = { navController.navigate(Screen.SettingDisplay) },
@@ -311,9 +323,9 @@ fun SettingPage(
 
             // Data Section
             item("data") {
-                SettingsGroup(title = stringResource(R.string.setting_page_data_settings)) {
+                SettingsGroup(title = stringResource(if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) R.string.setting_page_data_settings else R.string.farmer_data_storage)) {
                     SettingGroupItem(
-                        title = stringResource(R.string.setting_page_chat_storage),
+                        title = stringResource(if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) R.string.setting_page_chat_storage else R.string.farmer_chat_storage),
                         icon = { Icon(Icons.Rounded.Storage, null, modifier = Modifier.size(20.dp)) },
                         contentPadding = mainSettingItemPadding,
                         onClick = { navController.navigate(Screen.SettingChatStorage) },
@@ -324,9 +336,9 @@ fun SettingPage(
 
             // About Section
             item("about") {
-                SettingsGroup(title = stringResource(R.string.setting_page_about)) {
+                SettingsGroup(title = stringResource(if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) R.string.setting_page_about else R.string.farmer_about)) {
                     SettingGroupItem(
-                        title = stringResource(R.string.setting_page_about),
+                        title = stringResource(if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) R.string.setting_page_about else R.string.farmer_about),
                         icon = { Icon(Icons.Rounded.Info, null, modifier = Modifier.size(20.dp)) },
                         contentPadding = mainSettingItemPadding,
                         onClick = { navController.navigate(Screen.SettingAbout) },

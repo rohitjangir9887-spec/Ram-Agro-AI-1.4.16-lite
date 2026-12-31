@@ -15,6 +15,9 @@ import com.ramagro.ai.data.model.*
 import com.ramagro.ai.FarmForecastCatalog
 import com.ramagro.ai.data.repository.AgriRepository
 import com.ramagro.ai.data.seed.AgriData
+import com.ramagro.ai.ui.screens.normalizedSowingDateForSave
+import com.ramagro.ai.ui.screens.normalizedFarmCropForSave
+import com.ramagro.ai.ui.screens.normalizedMapCropForSave
 import com.ramagro.ai.util.AlertNotifier
 import com.ramagro.ai.util.GeoMath
 import com.ramagro.ai.util.TtsHelper
@@ -500,6 +503,13 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
     // Farms & Diary
     suspend fun addFarm(name: String, crop: String, bigha: Double, sowingDate: String, notes: String = "", source: String = "manual", plotCode: String = ""): Boolean {
         return try {
+            val normalizedCrop = normalizedFarmCropForSave(crop)
+            val normalizedDate = normalizedSowingDateForSave(sowingDate)
+            if (normalizedCrop == null || normalizedDate == null) {
+                showToast(if (prefs.value.lang == "en") "Enter a valid crop and sowing date, or leave the date blank."
+                    else "सही फ़सल और बुवाई तिथि दें, या तिथि खाली छोड़ें।")
+                return false
+            }
             val factor = GeoMath.sqmPerBigha(prefs.value.bighaType, prefs.value.customBighaSqm)
             val squareMetres = bigha * factor
             if (!squareMetres.isFinite() || squareMetres < 1.0 || squareMetres > Int.MAX_VALUE) {
@@ -509,13 +519,13 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
             check(repo.saveFarm(
                 FarmEntity(
                     name = name.ifBlank { "मेरा खेत ${farms.value.size + 1}" },
-                    crop = crop,
+                    crop = normalizedCrop,
                     areaBigha = bigha,
                     areaAcre = squareMetres / 4046.8564,
                     areaHectare = squareMetres / 10000.0,
                     areaSqm = squareMetres.roundToInt(),
                     plotCode = plotCode,
-                    sowingDate = sowingDate,
+                    sowingDate = normalizedDate,
                     notes = notes.trim(),
                     source = source,
                     createdAt = repo.nowIso()
@@ -531,10 +541,8 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
     }
 
     suspend fun updateFarmCrop(id: Long, crop: String, sowing: String): Boolean = try {
-        val value = crop.trim()
-        val date = sowing.trim()
-        require(value.isNotBlank() && value.length <= 100)
-        require(date.isEmpty() || runCatching { java.time.LocalDate.parse(date) }.isSuccess)
+        val value = requireNotNull(normalizedFarmCropForSave(crop))
+        val date = requireNotNull(normalizedSowingDateForSave(sowing))
         check(repo.updateFarmCrop(id, value, date))
         showToast(if (prefs.value.lang == "en") "Crop saved offline" else "फसल सेव हो गई")
         true
@@ -568,20 +576,27 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
             showToast(if (prefs.value.lang == "en") "A valid field outline is required." else "खेत की सही सीमा बनाएं।")
             return null
         }
+        val normalizedCrop = normalizedMapCropForSave(crop)
+        val normalizedDate = normalizedSowingDateForSave(sowingDate)
+        if (normalizedCrop == null || normalizedDate == null) {
+            showToast(if (prefs.value.lang == "en") "Enter a valid crop name and sowing date, or leave either blank."
+                else "सही फ़सल और बुवाई तिथि दें, या इनमें से कोई भी खाली छोड़ें।")
+            return null
+        }
         val code = "PLOT-${(10000..89999).random()}"
         val finalName = name.ifBlank { "खेत $code" }
-        val polyJson = if (points.size >= 3) GeoMath.exportGeoJson(finalName, crop, points) else ""
+        val polyJson = if (points.size >= 3) GeoMath.exportGeoJson(finalName, normalizedCrop, points) else ""
         return try {
             repo.savePlotAndFarm(
                 PlotEntity(
-                    plotCode = code, name = finalName, crop = crop,
+                    plotCode = code, name = finalName, crop = normalizedCrop,
                     areaBigha = area.bigha, areaAcre = area.acre, createdAt = repo.nowIso()
                 ),
                 FarmEntity(
-                    name = finalName, crop = crop,
+                    name = finalName, crop = normalizedCrop,
                     areaBigha = area.sqm / GeoMath.sqmPerBigha(prefs.value.bighaType, prefs.value.customBighaSqm),
                     areaAcre = area.acre, areaHectare = area.hectare, areaSqm = area.sqm,
-                    plotCode = code, sowingDate = sowingDate.trim(), notes = notes.trim(),
+                    plotCode = code, sowingDate = normalizedDate, notes = notes.trim(),
                     polygonJson = polyJson, perimeterM = area.perimeterM,
                     source = "gps", createdAt = repo.nowIso()
                 )

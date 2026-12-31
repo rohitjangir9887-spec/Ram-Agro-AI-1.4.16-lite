@@ -62,9 +62,7 @@ class ZeroCostApiService(private val weatherCacheDao: WeatherCacheDao) {
             if (now - cached.updatedAt !in 0..(72 * 60 * 60 * 1000L)) return@withContext null
             val data = runCatching { json.decodeFromString<WeatherData>(cached.dataJson) }.getOrNull()
                 ?.takeIf { it.status == WeatherLoadStatus.READY && it.temp != null } ?: return@withContext null
-            val saved = data.copy(live = false, cacheExpiresAtMillis = cached.expiresAt)
-            if (cached.expiresAt <= now) FarmWeatherResponseParser.stale(saved, language)
-            else saved.copy(isStale = false)
+            return@withContext FarmWeatherResponseParser.cached(data, cached.expiresAt, language, now)
         }
 
     internal suspend fun fetchCityForecast(cityIndex: Int, lang: String, forceRefresh: Boolean, networkValidated: Boolean = true): WeatherData =
@@ -80,7 +78,8 @@ class ZeroCostApiService(private val weatherCacheDao: WeatherCacheDao) {
                     ?.takeIf { it.status == WeatherLoadStatus.READY && it.temp != null && now - entry.updatedAt in 0..(72 * 60 * 60 * 1000L) }
             }
             if (!forceRefresh && previous != null && cached.expiresAt > now) {
-                return@withContext previous.copy(live = false, isStale = false)
+                val saved = FarmWeatherResponseParser.cached(previous, cached.expiresAt, language, now)
+                if (!saved.isStale) return@withContext saved
             }
             val failure = when {
                 !networkValidated -> message("Internet not confirmed. Connect and retry.", "इंटरनेट कनेक्शन उपलब्ध नहीं। कनेक्ट करके दोबारा प्रयास करें।")
@@ -96,10 +95,14 @@ class ZeroCostApiService(private val weatherCacheDao: WeatherCacheDao) {
                     } else {
                         val receivedAt = System.currentTimeMillis()
                         val result = FarmWeatherResponseParser.parse(response.body, language, receivedAt)
-                        try { weatherCacheDao.putCache(WeatherCacheEntity(cacheKey, json.encodeToString(result), receivedAt, result.cacheExpiresAtMillis)) }
-                        catch (e: CancellationException) { throw e }
-                        catch (_: Exception) { /* Current valid response remains usable. */ }
-                        return@withContext result
+                        if (result.isStale) {
+                            message("Weather source returned an old model time. Retry later.", "मौसम स्रोत का मॉडल समय पुराना है। बाद में प्रयास करें।")
+                        } else {
+                            try { weatherCacheDao.putCache(WeatherCacheEntity(cacheKey, json.encodeToString(result), receivedAt, result.cacheExpiresAtMillis)) }
+                            catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { /* Current valid response remains usable. */ }
+                            return@withContext result
+                        }
                     }
                 } catch (e: CancellationException) { throw e }
                   catch (_: UnknownHostException) { message("Weather address could not be reached. Check internet or private DNS.", "मौसम सर्वर तक नहीं पहुँचा। इंटरनेट या निजी DNS जाँचें।") }
@@ -107,7 +110,8 @@ class ZeroCostApiService(private val weatherCacheDao: WeatherCacheDao) {
                   catch (_: IOException) { message("Weather service connection failed. Retry.", "मौसम सेवा कनेक्शन विफल। पुनः प्रयास करें।") }
                   catch (_: Exception) { message("Weather service returned incomplete or invalid data. Retry.", "मौसम सेवा से अधूरा या अमान्य डेटा आया। पुनः प्रयास करें।") }
             }
-            previous?.let { if (cached.expiresAt <= now) FarmWeatherResponseParser.stale(it, language).copy(errorMessage = failure) else it.copy(live = false, isStale = false, errorMessage = failure) }
+            previous?.takeIf { System.currentTimeMillis() - cached.updatedAt in 0..(72 * 60 * 60 * 1000L) }
+                ?.let { FarmWeatherResponseParser.cached(it, cached.expiresAt, language, System.currentTimeMillis()).copy(errorMessage = failure) }
                 ?: WeatherData(status = WeatherLoadStatus.ERROR, errorMessage = failure)
         }
 
@@ -138,6 +142,21 @@ internal object FarmWeatherResponseParser {
         live = false, isStale = true, sprayOk = null, warnings = emptyList(),
         hourly = data.hourly.map { it.copy(sprayStatus = "unknown", sprayReason = if (lang == "en") "Stale forecast" else "पुराना पूर्वानुमान") }
     )
+
+    /** Native forecast requests explicitly use IST; provider current time is not receipt time. */
+    internal fun modelTimeCurrent(modelTimeIso: String, nowMs: Long): Boolean =
+        runCatching {
+            val modelMs = java.time.LocalDateTime.parse(modelTimeIso)
+                .atZone(java.time.ZoneId.of("Asia/Kolkata")).toInstant().toEpochMilli()
+            modelMs in (nowMs - 2 * 60 * 60 * 1000L)..(nowMs + 30 * 60 * 1000L)
+        }.getOrDefault(false)
+
+    internal fun cached(data: WeatherData, expiresAt: Long, lang: String, nowMs: Long): WeatherData {
+        val saved = data.copy(live = false, cacheExpiresAtMillis = expiresAt)
+        return if (saved.isStale || expiresAt <= nowMs ||
+            (saved.modelTimeIso.isNotBlank() && !modelTimeCurrent(saved.modelTimeIso, nowMs))) stale(saved, lang)
+        else saved
+    }
 
     private val istZone = TimeZone.getTimeZone("Asia/Kolkata")
     private val hiDays = listOf("रवि", "सोम", "मंगल", "बुध", "गुरु", "शुक्र", "शनि")
@@ -359,7 +378,7 @@ internal object FarmWeatherResponseParser {
         val today = forecast.firstOrNull { it.dateIso == currentDate }
         val expiresMs = nowMs + 30 * 60 * 1000L
 
-        return WeatherData(
+        val result = WeatherData(
             status = WeatherLoadStatus.READY,
             temp = curTemp,
             feelsLike = cur["apparent_temperature"]?.jsonPrimitive?.doubleOrNull?.takeIf { it.isFinite() }?.roundToInt(),
@@ -401,5 +420,6 @@ internal object FarmWeatherResponseParser {
             isStale = false,
             live = true
         )
+        return if (modelTimeCurrent(curTimeIso, nowMs)) result else stale(result, lang)
     }
 }

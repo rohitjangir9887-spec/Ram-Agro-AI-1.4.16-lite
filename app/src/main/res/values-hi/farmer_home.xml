@@ -10,8 +10,8 @@
     <string name="fh_weather_set_location">स्थान चुनें</string>
     <string name="fh_crop">खेत स्कैन करें / AI से पूछें</string>
     <string name="fh_crop_sub">फसल फोटो, नोट्स और वैकल्पिक AI सलाह</string>
-    <string name="fh_map">मेरे खेत और फसलें</string>
-    <string name="fh_map_sub">नक्शा, फसल और डायरी</string>
+    <string name="fh_map">खेत का नक्शा</string>
+    <string name="fh_map_sub">खेत की सीमा और GPS माप</string>
     <string name="fh_farm_tools">कृषि उपकरण</string>
     <string name="fh_farm_sub">खेती की सुविधाएँ</string>
     <string name="fh_image_sub">चित्र बनाएँ</string>
@@ -49,4 +49,12 @@
     <string name="fh_refresh_done">मौसम अपडेट हो गया।</string>
     <string name="fh_refresh_recent">सहेजा गया मौसम अभी ताज़ा है।</string>
     <string name="fh_scan_open_failed">फ़सल स्कैनर नहीं खुला। दोबारा प्रयास करें।</string>
+    <string name="fh_my_farms">मेरे खेत और फसलें</string>
+    <string name="fh_my_farms_sub">फसल और खेत डायरी</string>
+    <string name="fh_metric_rain_chance">बारिश की संभावना</string>
+    <string name="fh_metric_soil">मिट्टी की नमी</string>
+    <string name="fh_metric_recent_rain">हाल की वर्षा</string>
+    <string name="fh_metric_daylight">दिन / रात</string>
+    <string name="fh_four_day_forecast">4 दिन का मौसम</string>
+    <string name="fh_forecast_details">विवरण देखें</string>
 </resources>

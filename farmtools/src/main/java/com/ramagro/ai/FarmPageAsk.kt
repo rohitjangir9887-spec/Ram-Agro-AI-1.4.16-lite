@@ -27,5 +27,12 @@ internal object FarmPageAsk {
     // Calendar/scheme have contextual buttons; scanner has separately reviewed vision; home,
     // report, profile, offline guide and directory already have explicit Ask AI controls.
     val footerRoutes = setOf("weather", "farms", "calculator", "reports", "token", "natural", "community", "articles", "notifications")
+    /** Only the visible, explicitly opened report detail may offer a record.
+     * A remembered active report from an earlier page is not a selection on this page. */
+    fun selectedObservation(route: String, selected: com.ramagro.ai.data.model.ScanReport?): String? =
+        if (route != "report" || selected == null ||
+            com.ramagro.ai.data.repository.FarmReferenceTrust.isBundledExample(selected.id)) null
+        else FarmAskDraft.observationSummary(selected)
+
     fun question(route: String, english: Boolean): String? = topics[route]?.let { if (english) it.first else it.second }
 }

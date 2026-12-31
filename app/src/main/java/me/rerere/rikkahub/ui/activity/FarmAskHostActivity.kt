@@ -36,6 +36,7 @@ import androidx.lifecycle.lifecycleScope
 import com.ramagro.ai.FarmAskDraftContract
 import com.ramagro.ai.FarmVisionContract
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -75,31 +76,46 @@ class FarmAskHostActivity : ComponentActivity() {
     private val chatService: ChatService by inject()
     private var inlineId by mutableStateOf<Uuid?>(null)
     private var inlineFailure by mutableStateOf(false)
-    private var inlineHandedOff = false
+    private var inlineStopped by mutableStateOf(false)
+    private var inlineStartJob: Job? = null
+    private val inlineBinding by lazy {
+        InlineFarmReplyBinding<Uuid>(
+            retain = { chatService.addConversationReference(it, scheduleMemoryMaintenance = false) },
+            release = { chatService.removeConversationReference(it, scheduleMemoryMaintenance = false) },
+            stop = { chatService.stopGeneration(it) },
+        )
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        inlineId?.let { outState.putString(INLINE_CONVERSATION_STATE, it.toString()) }
+        outState.putBoolean(INLINE_STOPPED_STATE, inlineStopped)
+        super.onSaveInstanceState(outState)
+    }
 
     override fun onDestroy() {
-        inlineId?.let { id ->
-            // On rotation/recreation this transient result closes, rather than
-            // replaying the question or leaving an inaccessible running stream.
-            // A deliberate Full chat transfer is the sole exception.
-            if (!inlineHandedOff && chatService.isGenerating(id)) chatService.stopGeneration(id)
-            chatService.removeConversationReference(id, scheduleMemoryMaintenance = false)
-        }
+        // UI ownership is not request ownership. ChatService keeps active generation
+        // referenced in its application scope; only explicit Stop cancels it.
+        inlineBinding.detach()
         super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val text = intent.getStringExtra(FarmAskDraftContract.EXTRA_TEXT)
-        if ((savedInstanceState != null && intent.action != FarmVisionContract.ACTION) || !FarmAskDraftContract.validDraft(text)) {
+        val inline = intent.action == FarmAskDraftContract.ACTION_ASK_QUESTION &&
+            intent.getBooleanExtra(FarmAskDraftContract.EXTRA_INLINE_REPLY, false)
+        if ((savedInstanceState != null && intent.action != FarmVisionContract.ACTION && !inline) || !FarmAskDraftContract.validDraft(text)) {
             finish()
             return
         }
         when (intent.action) {
             FarmAskDraftContract.ACTION_ASK_QUESTION -> {
                 if (!FarmAskDraftContract.validQuestion(text)) { finish(); return }
-                if (intent.getBooleanExtra(FarmAskDraftContract.EXTRA_INLINE_REPLY, false)) {
-                    showInlineQuestion(text!!.trim())
+                if (inline) {
+                    inlineStopped = savedInstanceState?.getBoolean(INLINE_STOPPED_STATE, false) ?: false
+                    val restoredId = savedInstanceState?.getString(INLINE_CONVERSATION_STATE)
+                        ?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+                    showInlineQuestion(text!!.trim(), savedInstanceState != null, restoredId)
                     return
                 }
                 lifecycleScope.launch {
@@ -108,7 +124,7 @@ class FarmAskHostActivity : ComponentActivity() {
                         val assistant = resolveConfirmedFarmPhotoAssistant(settingsStore.settingsFlow.first { !it.init })
                         if (assistant == null) {
                             Toast.makeText(this@FarmAskHostActivity,
-                                "Save your NVIDIA key to send this question / सवाल भेजने के लिए NVIDIA key सहेजें",
+                                getString(me.rerere.rikkahub.R.string.farmer_ai_key_required),
                                 Toast.LENGTH_LONG).show()
                             openDraft(ResolvedSharePayload(text = question, mimeType = "text/plain", attachments = emptyList(), reviewedFarmTextDraft = true))
                         } else {
@@ -340,27 +356,32 @@ class FarmAskHostActivity : ComponentActivity() {
         }
     }
 
-    private fun showInlineQuestion(question: String) {
+    private fun showInlineQuestion(question: String, restoring: Boolean, restoredId: Uuid?) {
         val english = intent.getBooleanExtra(FarmAskDraftContract.EXTRA_INLINE_ENGLISH, true)
         val dark = intent.getBooleanExtra(FarmAskDraftContract.EXTRA_INLINE_DARK, true)
         fun t(hi: String, en: String) = if (english) en else hi
         fun close() {
-            // Closing an unfinished single request explicitly stops it; no retry or
-            // next provider request is spawned by this result UI.
-            inlineId?.let { if (chatService.isGenerating(it)) chatService.stopGeneration(it) }
-            finish()
+            // Preparing is brief but not yet accepted by ChatService. Let it finish
+            // or explicitly Stop; do not lose an unsent question on outside/back tap.
+            if (inlineId != null || inlineFailure || inlineStopped) finish()
+        }
+        fun stop() {
+            if (inlineStopped) return
+            inlineStopped = true
+            if (inlineId == null) inlineStartJob?.cancel()
+            else inlineBinding.stopExplicitly()
         }
         setContent {
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                 val id = inlineId
                 var reply = ""
-                var running = id == null && !inlineFailure
+                var running = id == null && !inlineFailure && !inlineStopped
                 if (id != null) {
                     val conversation by remember(id) { chatService.getConversationFlow(id) }.collectAsStateWithLifecycle()
                     val generating by remember(id) { chatService.getGenerationJobStateFlow(id).map { it != null } }
                         .collectAsStateWithLifecycle(initialValue = chatService.isGenerating(id))
                     reply = conversation.currentMessages.lastOrNull { it.role == MessageRole.ASSISTANT }?.toContentText().orEmpty()
-                    running = generating
+                    running = generating && !inlineStopped
                 }
                 AlertDialog(
                     onDismissRequest = ::close,
@@ -375,26 +396,35 @@ class FarmAskHostActivity : ComponentActivity() {
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                                 Text(t("जवाब आ रहा है…", "Replying…"))
-                            } else if (reply.isBlank()) {
-                                Text(if (inlineFailure) t("AI शुरू नहीं हुई। NVIDIA key और कनेक्शन जाँचें।",
-                                    "AI could not start. Check your NVIDIA key and connection.")
-                                else t("कोई पूरा जवाब नहीं मिला। कनेक्शन और मॉडल इतिहास जाँचें।",
-                                    "No complete reply received. Check connection and model history."))
+                            }
+                            if (running && id != null) Text(t("छिपाने से जवाब नहीं रुकेगा। चैट इतिहास में खोलें। Android बैकग्राउंड में काम रोक सकता है।",
+                                "Hiding does not stop this reply. Open it from chat history. Android may interrupt background work."),
+                                style = MaterialTheme.typography.bodySmall)
+                            if (inlineStopped) {
+                                Text(t("अनुरोध रोक दिया गया।", "Request stopped."))
+                            } else if (!running && reply.isBlank()) {
+                                Text(if (inlineFailure) t("अभी जवाब शुरू नहीं हो पाया। सवाल फिर भेज सकते हैं।",
+                                    "Could not start or reconnect. You can send the question again.")
+                                else t("पूरा जवाब नहीं मिला। चैट में सहेजा सवाल देखें।",
+                                    "No complete reply received. Open the chat to view the saved question."))
                             }
                         }
                     },
-                    confirmButton = { TextButton(onClick = ::close, modifier = Modifier.testTag("farm_inline_close")) {
-                        Text(if (running) t("रोकें और बंद करें", "Stop and close") else t("बंद करें", "Close"))
+                    confirmButton = { TextButton(onClick = ::close, enabled = id != null || inlineFailure || inlineStopped,
+                        modifier = Modifier.testTag("farm_inline_close")) {
+                        Text(if (running) t("छिपाएँ", "Hide") else t("बंद करें", "Close"))
                     } },
                     dismissButton = {
-                        // Open the same already-started conversation if requested, never send it again.
-                        if (id != null && !inlineFailure && (running || reply.isNotBlank())) {
-                            TextButton(onClick = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (running && (!restoring || id != null)) TextButton(onClick = ::stop, modifier = Modifier.testTag("farm_inline_stop")) {
+                                Text(t("रोकें", "Stop"))
+                            }
+                            // The accepted thread is the same on completion, failure, or while running.
+                            if (id != null) TextButton(onClick = {
                                 startActivity(Intent(this@FarmAskHostActivity, RouteActivity::class.java).apply {
                                     flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                                     putExtra(RouteActivity.EXTRA_CONVERSATION_ID, id.toString())
                                 })
-                                inlineHandedOff = true
                                 finish()
                             }, modifier = Modifier.testTag("farm_inline_open_chat")) {
                                 Text(t("पूरी चैट", "Full chat"))
@@ -403,8 +433,22 @@ class FarmAskHostActivity : ComponentActivity() {
                     })
             }
         }
-        lifecycleScope.launch {
+        inlineStartJob = lifecycleScope.launch {
             try {
+                if (restoring) {
+                    // Reconnect only to the app-owned previously accepted identifier.
+                    // A missing/invalid saved request is never replayed automatically.
+                    val id = restoredId
+                    val savedChat = id?.let { chatService.ensureConversationLoaded(it) }
+                    if (id == null || savedChat == null ||
+                        (savedChat.currentMessages.isEmpty() && !chatService.isGenerating(id))) {
+                        if (!inlineStopped) inlineFailure = true
+                        return@launch
+                    }
+                    inlineBinding.restore(id)
+                    inlineId = id
+                    return@launch
+                }
                 val assistant = resolveConfirmedFarmPhotoAssistant(settingsStore.settingsFlow.first { !it.init })
                     ?: run { inlineFailure = true; return@launch }
                 val id = Uuid.random()
@@ -412,14 +456,13 @@ class FarmAskHostActivity : ComponentActivity() {
                     .copy(title = question.take(60), enabledLorebookIds = emptySet(), enabledAdditionalContextIds = emptySet())
                 chatService.ensureConversationPersistenceMode(id, ChatPersistenceMode.PERSIST_ON_REPLY)
                 chatService.saveConversation(id, conversation, preserveConsolidation = true)
-                if (isFinishing) return@launch
-                // Keep a reference until this overlay is destroyed, so completed
-                // results cannot be removed from memory while it is still visible.
-                chatService.addConversationReference(id, scheduleMemoryMaintenance = false)
+                if (isFinishing || inlineStopped) return@launch
+                inlineBinding.start(id) { acceptedId ->
+                    chatService.sendMessage(acceptedId, listOf(UIMessagePart.Text(question)),
+                        persistenceMode = ChatPersistenceMode.PERSIST_ON_REPLY,
+                        userInitiated = true, isolatedFarmQuestion = true)
+                }
                 inlineId = id
-                chatService.sendMessage(id, listOf(UIMessagePart.Text(question)),
-                    persistenceMode = ChatPersistenceMode.PERSIST_ON_REPLY,
-                    userInitiated = true, isolatedFarmQuestion = true)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { inlineFailure = true }
         }
@@ -452,8 +495,13 @@ class FarmAskHostActivity : ComponentActivity() {
             putResolvedSharePayload(payload)
         })
     }
+    private companion object {
+        const val INLINE_CONVERSATION_STATE = "inline_farm_accepted_conversation_id"
+        const val INLINE_STOPPED_STATE = "inline_farm_stopped"
+    }
+
     private fun showMissingNvidia() {
-        Toast.makeText(this, "Save your NVIDIA key in Settings → Providers before photo analysis / पहले NVIDIA API key सहेजें", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, me.rerere.rikkahub.R.string.farmer_ai_key_required, Toast.LENGTH_LONG).show()
     }
     private fun showFailure() {
         Toast.makeText(this, "Could not start photo analysis / AI फ़ोटो जाँच शुरू नहीं हो सकी", Toast.LENGTH_LONG).show()

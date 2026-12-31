@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.pages.onboarding
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import androidx.activity.result.PickVisualMediaRequest
@@ -71,6 +72,19 @@ internal object DevicePermissionPrefs {
             isPermissionGranted(context, Manifest.permission.POST_NOTIFICATIONS)
         return runtimeOk && NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
+
+    enum class ChannelStatus(val label: Int) {
+        AVAILABLE(me.rerere.rikkahub.R.string.farmer_channel_enabled),
+        BLOCKED(me.rerere.rikkahub.R.string.farmer_channel_blocked),
+        NOT_CREATED(me.rerere.rikkahub.R.string.farmer_channel_not_created),
+        UNAVAILABLE(me.rerere.rikkahub.R.string.farmer_channel_unavailable),
+    }
+    // Read actual existing channel state only. Do not create/enable a channel in Settings.
+    fun channelStatus(context: Context, id: String): ChannelStatus = runCatching {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return ChannelStatus.UNAVAILABLE
+        val channel = manager.getNotificationChannel(id) ?: return ChannelStatus.NOT_CREATED
+        if (channel.importance == NotificationManager.IMPORTANCE_NONE) ChannelStatus.BLOCKED else ChannelStatus.AVAILABLE
+    }.getOrDefault(ChannelStatus.UNAVAILABLE)
 
     fun isCameraGranted(context: Context): Boolean =
         isPermissionGranted(context, Manifest.permission.CAMERA)

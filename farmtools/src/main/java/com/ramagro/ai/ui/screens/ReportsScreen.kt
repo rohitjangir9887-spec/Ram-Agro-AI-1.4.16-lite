@@ -73,6 +73,9 @@ fun ReportsScreen(
             "${it.crop} ${it.pestOrDisease} ${it.symptoms}".contains(query.trim(), ignoreCase = true)) }
     }
     fun matches(value: String) = query.isBlank() || value.contains(query.trim(), ignoreCase = true)
+    fun emptyText(hi: String, en: String, hasActualRecords: Boolean) =
+        if (query.isNotBlank() && hasActualRecords) t("खोज से कोई रिकॉर्ड नहीं मिला", "No matching records")
+        else t(hi, en)
     val filteredPlots = plots.filter { matches("${it.plotCode} ${it.name} ${it.crop}") }
     val filteredCalcs = calcs.filter { matches("${it.crop} ${it.type} NPK खाद fertilizer") }
     val filteredGrainLogs = grainLogs.filter { matches("${it.crop} seed बीज") }
@@ -109,7 +112,7 @@ fun ReportsScreen(
         item { Box(Modifier.testTag("farm_records_section_scans")) { SectionHeader(t("फसल अवलोकन", "Crop observations") + " (${filteredReports.size + legacy.size})") } }
         item { Text(t("केवल सहेजे गए अवलोकन; निदान या गंभीरता तय नहीं है।", "Saved observations only; diagnosis and severity are not assessed."), color = c.textMuted, fontSize = 12.sp) }
         if (filteredReports.isEmpty() && legacy.isEmpty()) {
-            item { RecordSectionEmpty(t("कोई सहेजी रिपोर्ट नहीं", "No saved observations")) }
+            item { RecordSectionEmpty(emptyText("कोई सहेजी रिपोर्ट नहीं", "No saved observations", recordCounts.observations > 0)) }
         } else {
             items(filteredReports, key = { "scan-${it.id}" }) { r ->
                 val title = if (r.source == com.ramagro.ai.data.repository.FarmReferenceTrust.SOURCE) r.diseaseName else t("पुराना असत्यापित अवलोकन", "Legacy unverified observation")
@@ -175,7 +178,7 @@ fun ReportsScreen(
         }
         item { Box(Modifier.testTag("farm_records_section_plots")) { SectionHeader(t("खेत के माप व Plot QR", "Field measurements & QR") + " (${filteredPlots.size})") } }
         if (filteredPlots.isEmpty()) {
-            item { RecordSectionEmpty(t("कोई खेत माप सहेजा नहीं", "No saved field measurements")) }
+            item { RecordSectionEmpty(emptyText("कोई खेत माप सहेजा नहीं", "No saved field measurements", recordCounts.plotRecords > 0)) }
         } else {
             items(filteredPlots, key = { "plot-${it.id}" }) { p ->
                 RaCard(padding = 10.dp, cornerRadius = 16.dp) {
@@ -196,7 +199,7 @@ fun ReportsScreen(
         }
         item { Box(Modifier.testTag("farm_records_section_calcs")) { SectionHeader(t("खाद, बीज व पानी की गणना", "Fertilizer, seed & water calculations") + " (${filteredCalcs.size + filteredGrainLogs.size})") } }
         if (filteredCalcs.isEmpty() && filteredGrainLogs.isEmpty()) {
-            item { RecordSectionEmpty(t("कोई सहेजी गणना नहीं", "No saved calculations")) }
+            item { RecordSectionEmpty(emptyText("कोई सहेजी गणना नहीं", "No saved calculations", recordCounts.calculations > 0)) }
         } else {
             items(filteredCalcs, key = { "npk-${it.id}" }) { calc ->
                 RaCard(padding = 10.dp, cornerRadius = 16.dp) {
@@ -240,7 +243,7 @@ fun ReportsScreen(
         }
         item { Box(Modifier.testTag("farm_records_section_tokens")) { SectionHeader(t("निजी खाद पर्चियाँ", "Personal fertilizer slips") + " (${filteredTokens.size})") } }
         if (filteredTokens.isEmpty()) {
-            item { RecordSectionEmpty(t("कोई स्थानीय पर्ची नहीं", "No saved local slips")) }
+            item { RecordSectionEmpty(emptyText("कोई स्थानीय पर्ची नहीं", "No saved local slips", recordCounts.slips > 0)) }
         } else {
             items(filteredTokens, key = { "token-${it.id}" }) { tk ->
                 RaCard(padding = 10.dp, cornerRadius = 16.dp) {

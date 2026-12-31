@@ -120,6 +120,10 @@ class ChatPageTest {
                 showNewChatContent = true,
                 hasTextInput = false,
                 isKeyboardOpen = false,
+                conversationInitialized = true,
+                isGenerating = false,
+                hasReplyStatus = false,
+                showModeComposer = false,
             )
         )
 
@@ -131,8 +135,53 @@ class ChatPageTest {
                 showNewChatContent = true,
                 hasTextInput = false,
                 isKeyboardOpen = false,
+                conversationInitialized = true,
+                isGenerating = false,
+                hasReplyStatus = false,
+                showModeComposer = false,
             )
         )
+    }
+
+    @Test
+    fun homeNeverCoversPendingOrRecoverableReplyEvenWhenThereAreNoMessages() {
+        fun home(initialized: Boolean = true, generating: Boolean = false,
+                 recovery: Boolean = false, mode: Boolean = false,
+                 draft: Boolean = false, keyboard: Boolean = false,
+                 temporary: Boolean = false, preset: Boolean = false) =
+            shouldShowNewChatContent(
+                isTemporaryChat = temporary,
+                hasConversationMessages = false,
+                hasAnyPresetMessages = preset,
+                showNewChatContent = true,
+                hasTextInput = draft,
+                isKeyboardOpen = keyboard,
+                conversationInitialized = initialized,
+                isGenerating = generating,
+                hasReplyStatus = recovery,
+                showModeComposer = mode,
+            )
+        assertTrue(home())
+        assertFalse(home(initialized = false))
+        assertFalse(home(generating = true))
+        assertFalse(home(recovery = true))
+        assertFalse(home(initialized = false, recovery = true))
+        assertFalse(home(mode = true))
+        assertFalse(home(draft = true))
+        assertFalse(home(keyboard = true))
+        assertFalse(home(temporary = true))
+        assertFalse(home(preset = true))
+        // Once recovery is actually dismissed and chat really is empty,
+        // Home may appear; no existing message or recovery is discarded.
+        assertTrue(home(recovery = false))
+    }
+
+    @Test
+    fun farmerChatDoesNotExposeTechnicalContextMeterEvenWithOldPreference() {
+        assertFalse(showTechnicalContextMeterInChat(legacyIntegrationEnabled = false, displayPreference = false))
+        assertFalse(showTechnicalContextMeterInChat(legacyIntegrationEnabled = false, displayPreference = true))
+        assertFalse(showTechnicalContextMeterInChat(legacyIntegrationEnabled = true, displayPreference = false))
+        assertTrue(showTechnicalContextMeterInChat(legacyIntegrationEnabled = true, displayPreference = true))
     }
 
     @Test
@@ -157,6 +206,10 @@ class ChatPageTest {
 
     @Test
     fun chatListPaddingSwitchesWithToolbarPlacement() {
+        // Actual measured composer includes navigation and keyboard; reserve once.
+        assertEquals(0.dp, measuredChatTimelineViewportInset(0.dp))
+        assertEquals(164.dp, measuredChatTimelineViewportInset(160.dp))
+        assertEquals(364.dp, measuredChatTimelineViewportInset(360.dp))
         val statusBarPadding = 24.dp
         assertEquals(120.dp, chatListTopPadding(chatTopBarPlacement(Settings()), statusBarPadding))
         assertEquals(140.dp, chatListBottomPadding(chatTopBarPlacement(Settings())))

@@ -184,7 +184,7 @@ internal fun FieldMapSection(
     var customBighaText by remember(prefs.customBighaSqm) { mutableStateOf(prefs.customBighaSqm.toInt().toString()) }
 
     var savePlotName by rememberSaveable { mutableStateOf("") }
-    var savePlotCrop by rememberSaveable { mutableStateOf("गेहूँ") }
+    var savePlotCrop by rememberSaveable { mutableStateOf("") }
     var savePlotSowing by rememberSaveable { mutableStateOf("") }
     var savePlotNotes by rememberSaveable { mutableStateOf("") }
     var showSaveDialog by remember { mutableStateOf(false) }
@@ -810,8 +810,13 @@ internal fun FieldMapSection(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = savePlotName, enabled = !savingPlot, onValueChange = { savePlotName = it }, label = { Text(if (en) "Plot Name" else "खेत का नाम") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = savePlotCrop, enabled = !savingPlot, onValueChange = { savePlotCrop = it }, label = { Text(if (en) "Crop" else "फ़सल") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = savePlotSowing, enabled = !savingPlot, onValueChange = { savePlotSowing = it }, label = { Text(if (en) "Sowing Date (YYYY-MM-DD)" else "बुवाई तिथि (वैकल्पिक)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = savePlotCrop, enabled = !savingPlot, onValueChange = { savePlotCrop = it }, label = { Text(if (en) "Crop (optional)" else "फ़सल (वैकल्पिक)") },
+                        isError = normalizedMapCropForSave(savePlotCrop) == null, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = savePlotSowing, enabled = !savingPlot, onValueChange = { savePlotSowing = it }, label = { Text(if (en) "Sowing Date (YYYY-MM-DD)" else "बुवाई तिथि (वैकल्पिक)") },
+                        isError = normalizedSowingDateForSave(savePlotSowing) == null,
+                        supportingText = if (normalizedSowingDateForSave(savePlotSowing) == null) ({
+                            Text(if (en) "Enter a valid date or leave blank" else "सही तिथि दें या खाली छोड़ें")
+                        }) else null, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = savePlotNotes, enabled = !savingPlot, onValueChange = { savePlotNotes = it }, label = { Text(if (en) "Notes" else "नोट्स (वैकल्पिक)") }, modifier = Modifier.fillMaxWidth())
                     if (plotSaveFailed) Text(if (en) "Not saved. Retry." else "सेव नहीं हुआ। फिर कोशिश करें।", color = c.error)
                     Text("${areaResult.bigha} बीघा · ${areaResult.acre} एकड़ · ${areaResult.perimeterM} m", fontSize = 12.sp, color = c.primary, fontWeight = FontWeight.SemiBold)
@@ -822,7 +827,7 @@ internal fun FieldMapSection(
                     onClick = {
                         if (!savingPlot) {
                             val points = polygonPoints.toList(); val measured = areaResult
-                            val name = savePlotName.trim(); val crop = savePlotCrop.trim().ifBlank { "गेहूँ" }
+                            val name = savePlotName.trim(); val crop = savePlotCrop.trim()
                             val sowing = savePlotSowing; val notes = savePlotNotes
                             savingPlot = true; plotSaveFailed = false
                             saveScope.launch {
@@ -835,7 +840,8 @@ internal fun FieldMapSection(
                             }
                         }
                     },
-                    enabled = !savingPlot && validation.isValid,
+                    enabled = !savingPlot && validation.isValid &&
+                        normalizedMapCropForSave(savePlotCrop) != null && normalizedSowingDateForSave(savePlotSowing) != null,
                     colors = ButtonDefaults.buttonColors(containerColor = c.primary)
                 ) { Text(if (savingPlot) { if (en) "Saving…" else "सेव हो रहा है…" } else if (en) "Save & Show QR" else "सेव करें") }
             },

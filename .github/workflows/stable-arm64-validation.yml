@@ -13,6 +13,7 @@ on:
     paths:
       - '.github/workflows/stable-arm64-validation.yml'
       - 'app/**'
+      - 'backend/**'
       - 'ai/**'
       - 'shared/**'
       - 'common/**'
@@ -29,6 +30,7 @@ on:
       - '.github/workflows/stable-arm64-validation.yml'
       - '.github/workflows/farmtools-validation.yml'
       - 'app/**'
+      - 'backend/**'
       - 'ai/**'
       - 'farmtools/**'
       - 'local-llm/**'
@@ -152,6 +154,9 @@ jobs:
         run: |
           npm ci
           npm run typecheck
+      - name: Run isolated backend gateway and admin policy tests
+        run: python3 -B -m unittest discover -s backend/tests -v
+
       - name: Install ARMHF smoke-test emulator
         run: |
           sudo apt-get update -qq
@@ -196,11 +201,11 @@ jobs:
             --tests '*AddonComposerUiTest' --tests '*QuestionnaireMotionTest' \
             --tests '*PromptPlaceholdersTest' --tests '*PromptHistoryBoundaryTest' \
             --tests '*AssistantInitialMessagesTest' --tests '*ChatGenerationTransformersTest' \
-            --tests '*WeatherDashboardInteractionTest' --tests '*HomeDaylightTest' --tests '*FarmerHomeActionAuditTest' --tests '*HostFarmBottomNavigation*Test' --tests '*AgroLogoOrbitTest' --tests '*AddonPagerLayoutTest' --tests '*OneUITopAppBarTest' \
+            --tests '*WeatherDashboardInteractionTest' --tests '*HomeDaylightTest' --tests '*FarmerHomeActionAuditTest' --tests '*HostFarmBottomNavigation*Test' --tests '*HomeContentPaddingTest' --tests '*InlineFarmReplyBindingTest' --tests '*ChatPageTest' --tests '*ChatBackPolicyTest' --tests '*FarmerPermissionSurfaceTest' --tests '*AgroLogoOrbitTest' --tests '*AddonPagerLayoutTest' --tests '*OneUITopAppBarTest' \
             --tests '*SkillEditPersistenceTest' --tests '*PromptEditorBehaviorTest' --tests '*ImageAspectFollowUpTest' --tests '*ChatPhotoLibraryTest' --tests '*OnboardingDisplayNameTest' --tests '*StockAgroAssistantMigrationTest' \
             --tests '*LocalSpeechModelSettingsSyncTest' \
             --tests '*WidgetReliabilityTest' --tests '*WidgetAvatarRendererTest' \
-            --tests '*Tts*Test' --tests '*DirectAppCommandTest' --tests '*ForegroundAppLauncherTest' --tests '*SettingsShortcutTest' --tests '*PhonePermissionStatusTest' --tests '*ReplyStyleTest' --tests '*AssistantReplyStyleUiTest' --tests '*MarkdownMathParsingTest' --tests '*ContextUsageMenuTest' \
+            --tests '*Tts*Test' --tests '*DirectAppCommandTest' --tests '*ForegroundAppLauncherTest' --tests '*SettingsShortcutTest' --tests '*PhonePermissionStatusTest' --tests '*ReplyStyleTest' --tests '*AssistantReplyStyleUiTest' --tests '*MarkdownMathParsingTest' --tests '*MarkdownInlineFormattingTest' --tests '*ContextUsageMenuTest' \
             --tests '*GrokBlinkRenderTest' --tests '*GrokEyeRoundingTest' --tests '*EyeStyleLerpTest' \
             --tests '*AnimatedAvatarContinuityTest' --tests '*ParallelTiltTest' \
             --tests '*SkillActivationResumeTest' --tests '*LorebookEntryEditorTest' \

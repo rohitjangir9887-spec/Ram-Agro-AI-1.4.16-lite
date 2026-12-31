@@ -107,4 +107,24 @@ class FarmPageAskTest {
         assertFalse(FarmAskDraftContract.validQuestion("x".repeat(FarmAskDraftContract.MAX_QUESTION_LENGTH + 1)))
         assertTrue(FarmAskDraftContract.validDraft("x".repeat(FarmAskDraftContract.MAX_QUESTION_LENGTH + 1)))
     }
+    @Test fun reportContextIsTheActuallyOpenedRecordAndNeverAnOldPageOrExample() {
+        val report = com.ramagro.ai.data.repository.FarmReferenceTrust.observation(
+            "private-id", "pest", "गेहूँ", "leaf", "content://private-photo", "private-place", "private-date")
+        assertNull(FarmPageAsk.selectedObservation("reports", report))
+        assertNull(FarmPageAsk.selectedObservation("weather", report))
+        assertNull(FarmPageAsk.selectedObservation("report", null))
+        val selected = requireNotNull(FarmPageAsk.selectedObservation("report", report))
+        assertTrue(selected.contains("गेहूँ")); assertFalse(selected.contains("private-")); assertFalse(selected.contains("content://"))
+    }
+
+    @Test fun currentCalculationAndDiaryCountAreBoundedReviewedContext() {
+        val result = com.ramagro.ai.data.model.FertilizerResult("PRIVATE", 2.0, "PRIVATE LABEL", 4, 0.1, 6, 0.1, 8, 0.2)
+        val summary = requireNotNull(FarmAskDraft.currentFertilizerSummary(result, "गेहूँ", 1.25))
+        assertTrue(summary.contains("1.25 acres")); assertTrue(summary.contains("NOT a recommendation"))
+        assertFalse(summary.contains("PRIVATE")); assertNull(FarmAskDraft.currentFertilizerSummary(result, "गेहूँ", Double.NaN))
+        val exact = requireNotNull(FarmAskDraft.build("Review this", null, null, null, page = summary))
+        assertTrue(FarmAskDraftContract.containsReviewedLocalSummary(exact))
+        assertTrue(FarmAskDraft.recordsSummary(0,0,0,0,0,1)!!.contains("1 diary entries"))
+    }
+
 }

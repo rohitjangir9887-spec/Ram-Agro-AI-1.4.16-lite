@@ -309,12 +309,9 @@ class ChatCompletionsAPI(
                             try {
                                 parseStreamData(event.data).forEach { chunk ->
                                     hasEmittedChunk = true
-                                    hasUsableOutput = hasUsableOutput || chunk.hasNvidiaContent() ||
-                                        chunk.choices.any { choice ->
-                                            (choice.delta?.parts.orEmpty() + choice.message?.parts.orEmpty()).any {
-                                                it is UIMessagePart.Reasoning || it is UIMessagePart.Thinking
-                                            }
-                                        }
+                                    // A hidden reasoning delta does not commit a user-visible reply.
+                                    // Keep the transport interruption classification aligned with automatic fallback.
+                                    hasUsableOutput = hasUsableOutput || chunk.hasNvidiaContent()
                                     completed = completed || chunk.choices.any { choice ->
                                         choice.finishReason in setOf("stop", "length", "tool_calls", "function_call", "content_filter")
                                     }

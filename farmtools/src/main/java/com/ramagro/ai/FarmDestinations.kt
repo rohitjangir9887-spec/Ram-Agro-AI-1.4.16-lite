@@ -17,6 +17,13 @@ internal object FarmDestinations {
     fun embeddedTabStack(route: String): List<String>? =
         if (route in setOf("reports", "scanner", "services", "profile")) listOf("home", route) else null
 
+    /** Only actual embedded launches may return to the host from their first native page. */
+    fun directHostEntry(embeddedLaunch: Boolean, route: String): Boolean =
+        embeddedLaunch && canonical(route) in pages && canonical(route) != "home"
+
+    /** A restored embedded Farm activity can be task root; then finishing alone exits the app. */
+    fun needsHostRecovery(embeddedLaunch: Boolean, taskRoot: Boolean): Boolean = embeddedLaunch && taskRoot
+
     /** Direct host launches exit the Farm activity when its initial native page is popped. */
     fun backAction(stack: List<String>, directHostEntry: Boolean): FarmBackAction = when {
         stack.size <= 1 -> FarmBackAction.Home

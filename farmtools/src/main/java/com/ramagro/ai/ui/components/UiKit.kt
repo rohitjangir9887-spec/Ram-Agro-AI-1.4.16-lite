@@ -568,6 +568,7 @@ fun BottomNavigationBar(
     onScan: () -> Unit
 ) {
     val c = AgroTheme.colors
+    val largeNavText = LocalDensity.current.fontScale > 1.3f
     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -576,7 +577,8 @@ fun BottomNavigationBar(
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(4.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                    .padding(horizontal = 4.dp, vertical = if (largeNavText) 12.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceAround
             ) {
@@ -621,7 +623,7 @@ fun BottomNavigationBar(
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(if (lang == "en") "Scan" else "स्कैन", style = MaterialTheme.typography.labelSmall,
-                        color = c.text, maxLines = 1)
+                        color = c.text, textAlign = TextAlign.Center, softWrap = true)
                 }
                 NavItem(
                     label = if (lang == "en") "Tools" else "औज़ार",
@@ -655,7 +657,9 @@ private fun NavItem(
         modifier = modifier
             .heightIn(min = 64.dp)
             .semantics { this.selected = selected }
-            .clip(RoundedCornerShape(50))
+            // The label may wrap at large font scales; a circular outer clip would
+            // conceal the lower corners of a multi-line label.
+            .then(if (LocalDensity.current.fontScale > 1.3f) Modifier else Modifier.clip(RoundedCornerShape(50)))
             .clickable(role = Role.Button, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -680,7 +684,8 @@ private fun NavItem(
             style = MaterialTheme.typography.labelSmall,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = if (selected) c.text else c.textMuted,
-            maxLines = 1
+            textAlign = TextAlign.Center,
+            softWrap = true,
         )
     }
 }

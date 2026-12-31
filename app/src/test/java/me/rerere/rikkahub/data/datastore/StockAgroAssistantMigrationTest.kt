@@ -33,6 +33,21 @@ class StockAgroAssistantMigrationTest {
             assertSame(before, before.migrateStockAgroAssistant())
         }
     }
+    @Test fun exactPriorAgroPromptGetsConciseAnswerGuidanceWithoutChangingUserProfiles() {
+        val previous = current.copy(systemPrompt = LEGACY_AGRO_ASSISTANT_PROMPT,
+            enableMemory = true)
+        val before = Settings(assistants = listOf(previous))
+        val migrated = before.migrateStockAgroAssistant()
+        assertEquals(previous.copy(systemPrompt = AGRO_ASSISTANT_PROMPT), migrated.assistants.single())
+        assertTrue(migrated.assistants.single().systemPrompt.contains("Start with the direct useful answer"))
+        assertSame(migrated, migrated.migrateStockAgroAssistant())
+        for (custom in listOf(previous.copy(systemPrompt = "My own instructions"),
+            previous.copy(name = "My farmer"), previous.copy(avatar = Avatar.Emoji("🌱")),
+            previous.copy(id = Uuid.random()))) {
+            val settings = Settings(assistants = listOf(custom))
+            assertSame(settings, settings.migrateStockAgroAssistant())
+        }
+    }
     @Test fun newDefaultAndLegacyStockPictureUseExistingAppArtwork() {
         assertEquals("AGRO AI", current.name)
         assertEquals(DEFAULT_ASSISTANT_ID, current.id)

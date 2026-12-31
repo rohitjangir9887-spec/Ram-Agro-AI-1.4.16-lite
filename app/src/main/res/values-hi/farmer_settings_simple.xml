@@ -1,0 +1,20 @@
+<resources>
+    <string name="farmer_settings_title">सेटिंग</string>
+    <string name="farmer_general_settings">भाषा और रूप</string>
+    <string name="farmer_display_settings">डिस्प्ले और थीम</string>
+    <string name="farmer_data_storage">डेटा और स्टोरेज</string>
+    <string name="farmer_chat_storage">चैट स्टोरेज</string>
+    <string name="farmer_about">ऐप के बारे में</string>
+    <string name="farmer_channel_enabled">चालू</string>
+    <string name="farmer_channel_blocked">बंद</string>
+    <string name="farmer_channel_not_created">अभी नहीं बना</string>
+    <string name="farmer_channel_unavailable">उपलब्ध नहीं</string>
+    <string name="farmer_notification_channels">सूचना चैनल</string>
+    <string name="farmer_farm_channel_status">खेती अलर्ट: %1$s</string>
+    <string name="farmer_reply_channel_status">बैकग्राउंड जवाब: %1$s</string>
+    <string name="farmer_completed_channel_status">जवाब तैयार: %1$s</string>
+    <string name="farmer_reply_notice_title">जवाब तैयार होने पर सूचना दें</string>
+    <string name="farmer_reply_notice_desc">ऐप सामने न हो तो सहेजे हुए जवाब के लिए निजी सूचना दिखाएँ। Android की सूचना अनुमति और जवाब तैयार चैनल भी चालू होना चाहिए।</string>
+    <string name="farmer_notification_channels_note">चैनल और ऐप की अनुमति अलग हैं। Android सूचना देर से दे सकता है।</string>
+    <string name="farmer_core_permission_count">%2$d में से %1$d मुख्य अनुमतियाँ तैयार</string>
+</resources>

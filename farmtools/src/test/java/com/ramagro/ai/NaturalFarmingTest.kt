@@ -5,13 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NaturalFarmingTest {
-    @Test fun topicQuestionsCiteExactTrainingSourcesWithoutInventingDosage() {
+    @Test fun topicQuestionsAreReadableAndSourcesStayInDetail() {
         assertEquals(8, NaturalFarmingData.TOPICS.size)
         for (topic in NaturalFarmingData.TOPICS) {
             assertTrue(topic.source.startsWith("https://icar.gov.in/") || topic.source.startsWith("https://www.icar.gov.in/"))
-            assertTrue(topic.question(true).contains(topic.source))
-            assertTrue(topic.question(false).contains(topic.source))
-            assertTrue(topic.question(true).contains("Do not invent"))
+            assertTrue(topic.question(true).contains(topic.en))
+            assertTrue(topic.question(false).contains(topic.hi))
+            assertTrue(topic.question(true).contains("safely"))
+            assertFalse(topic.question(true).contains("https://"))
+            assertFalse(topic.question(false).contains("https://"))
         }
     }
     @Test fun referencePhotosAreFixedLicensedTopicExamplesOnly() {
@@ -63,4 +65,14 @@ class NaturalFarmingTest {
         org.junit.Assert.assertFalse(com.ramagro.ai.util.IntentHelper.isAllowedReferenceUrl("https://www.niti.gov.in/sites/default/files/2026-03/Training-Manual-English.pdf#page=999"))
     }
 
+
+    @Test fun eachTopicHasFourBilingualSourceBackedDetailSections() {
+        NaturalFarmingData.TOPICS.forEach { topic ->
+            val detail = com.ramagro.ai.data.seed.NaturalTopicDetails.forTopic(topic)
+            assertEquals(setOf("Materials", "Method", "When and how to use", "Cautions"), detail.sections.map { it.titleEn }.toSet())
+            assertTrue(detail.sections.all { it.titleHi.isNotBlank() && it.textHi.isNotBlank() && it.textEn.isNotBlank() })
+            assertTrue(com.ramagro.ai.util.IntentHelper.isAllowedReferenceUrl(detail.source))
+            assertFalse(com.ramagro.ai.util.IntentHelper.isAllowedReferenceUrl(detail.source + "&private=1"))
+        }
+    }
 }
