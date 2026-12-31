@@ -9,7 +9,8 @@ import android.os.SystemClock
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.core.app.ActivityScenario
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import org.junit.FixMethodOrder
 import org.junit.runners.MethodSorters
 import org.junit.Rule
@@ -245,25 +246,55 @@ class FarmToolsNavigationTest {
         }
     }
 
+    private fun withChildActivity(entry: FarmEntry, embedded: Boolean, verify: (FarmToolsActivity, FarmToolsActivity) -> Unit) {
+        val caller = ui.activity
+        val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+        val intent = Intent(caller, FarmToolsActivity::class.java)
+            .putExtra(FarmEntry.EXTRA, entry.name)
+            .putExtra(FarmHostSetup.EMBEDDED_EXTRA, embedded)
+        var child: FarmToolsActivity? = null
+        ui.runOnUiThread { caller.startActivity(intent) }
+        ui.waitUntil(20_000) {
+            ui.runOnUiThread {
+                child = monitor.getActivitiesInStage(Stage.RESUMED).filterIsInstance<FarmToolsActivity>()
+                    .singleOrNull { it !== caller }
+                child != null
+            }
+        }
+        val launched = requireNotNull(child)
+        try {
+            org.junit.Assert.assertFalse(ui.runOnUiThread { launched.isTaskRoot })
+            org.junit.Assert.assertEquals(ui.runOnUiThread { caller.taskId }, ui.runOnUiThread { launched.taskId })
+            verify(caller, launched)
+        } finally {
+            ui.runOnUiThread { if (!launched.isDestroyed && !launched.isFinishing) launched.finish() }
+            ui.waitUntil(15_000) {
+                ui.runOnUiThread { monitor.getLifecycleStageOf(launched) == Stage.DESTROYED && monitor.getLifecycleStageOf(caller) == Stage.RESUMED }
+            }
+        }
+    }
+    private fun assertChildReturned(caller: FarmToolsActivity, launched: FarmToolsActivity) {
+        val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+        ui.waitUntil(15_000) {
+            ui.runOnUiThread { monitor.getLifecycleStageOf(launched) == Stage.DESTROYED && monitor.getLifecycleStageOf(caller) == Stage.RESUMED }
+        }
+        org.junit.Assert.assertTrue(ui.runOnUiThread { launched.isDestroyed })
+        org.junit.Assert.assertEquals(Stage.RESUMED, ui.runOnUiThread { monitor.getLifecycleStageOf(caller) })
+    }
+
     private fun assertTypedEntry(entry: FarmEntry, scannerHeaderBack: Boolean = false, verifyContent: () -> Unit) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val permissions = listOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
         val before = permissions.map { ContextCompat.checkSelfPermission(context, it) }
-        val intent = Intent(context, FarmToolsActivity::class.java).putExtra(FarmEntry.EXTRA, entry.name)
-        ActivityScenario.launch<FarmToolsActivity>(intent).use { scenario ->
+        withChildActivity(entry, embedded = true) { caller, launched ->
             val route = hasTestTag("farm_route_${FarmDestinations.canonical(entry.route)}")
-            val skip = hasTestTag("onboarding_skip_button")
-            ui.waitUntil(20_000) { ui.onAllNodes(route or skip).fetchSemanticsNodes().isNotEmpty() }
-            if (ui.onAllNodes(skip).fetchSemanticsNodes().isNotEmpty()) ui.onNode(skip).performClick()
-            ui.waitUntil(15_000) { ui.onAllNodes(route).fetchSemanticsNodes().isNotEmpty() }
+            ui.waitUntil(20_000) { ui.onAllNodes(route).fetchSemanticsNodes().isNotEmpty() }
             ui.onNode(route).assertIsDisplayed()
+            ui.onAllNodesWithTag("onboarding_skip_button").assertCountEquals(0)
             verifyContent()
             if (scannerHeaderBack) ui.onNodeWithTag("scanner_back_button").assertIsDisplayed().performClick()
-            else scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-            // The directly launched Farm Activity exits to its caller, instead of substituting
-            // its internal Home for the actual LastChat Home. The prior test Activity then resumes.
-            ui.waitUntil(15_000) { scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
-            org.junit.Assert.assertEquals(androidx.lifecycle.Lifecycle.State.DESTROYED, scenario.state)
+            else ui.runOnUiThread { launched.onBackPressedDispatcher.onBackPressed() }
+            assertChildReturned(caller, launched)
             ui.onAllNodes(route).assertCountEquals(0)
         }
         org.junit.Assert.assertEquals(before, permissions.map { ContextCompat.checkSelfPermission(context, it) })
@@ -273,15 +304,33 @@ class FarmToolsNavigationTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val permissions = listOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
         val before = permissions.map { ContextCompat.checkSelfPermission(context, it) }
-        val intent = Intent(context, FarmToolsActivity::class.java)
-            .putExtra(FarmEntry.EXTRA, FarmEntry.Tools.name)
-            .putExtra(FarmHostSetup.EMBEDDED_EXTRA, true)
-        ActivityScenario.launch<FarmToolsActivity>(intent).use { scenario ->
+        withChildActivity(FarmEntry.Tools, embedded = true) { caller, launched ->
             val route = hasTestTag("farm_route_services")
             ui.waitUntil(20_000) { ui.onAllNodes(route).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNode(route).assertIsDisplayed()
             ui.onNodeWithTag("nav_home").assertHasClickAction().performClick()
-            ui.waitUntil(15_000) { scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
-            org.junit.Assert.assertEquals(androidx.lifecycle.Lifecycle.State.DESTROYED, scenario.state)
+            assertChildReturned(caller, launched)
+            ui.onAllNodes(route).assertCountEquals(0)
+        }
+        org.junit.Assert.assertEquals(before, permissions.map { ContextCompat.checkSelfPermission(context, it) })
+    }
+
+    @Test fun standaloneTypedCalendarBackReturnsToNativeHome() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val permissions = listOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
+        val before = permissions.map { ContextCompat.checkSelfPermission(context, it) }
+        withChildActivity(FarmEntry.CropCalendar, embedded = false) { _, launched ->
+            val route = hasTestTag("farm_route_calendar")
+            val skip = hasTestTag("onboarding_skip_button")
+            ui.waitUntil(20_000) { ui.onAllNodes(route or skip).fetchSemanticsNodes().isNotEmpty() }
+            if (ui.onAllNodes(skip).fetchSemanticsNodes().isNotEmpty()) ui.onNode(skip).performClick()
+            ui.onNode(route).assertIsDisplayed()
+            ui.runOnUiThread { launched.onBackPressedDispatcher.onBackPressed() }
+            ui.waitUntil(15_000) { ui.onAllNodesWithTag("farm_route_home").fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithTag("farm_route_home").assertIsDisplayed()
+            ui.onAllNodes(route).assertCountEquals(0)
+            org.junit.Assert.assertEquals(Stage.RESUMED, ui.runOnUiThread { ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(launched) })
+            org.junit.Assert.assertFalse(ui.runOnUiThread { launched.isFinishing })
         }
         org.junit.Assert.assertEquals(before, permissions.map { ContextCompat.checkSelfPermission(context, it) })
     }

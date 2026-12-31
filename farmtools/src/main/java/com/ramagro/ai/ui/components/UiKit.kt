@@ -568,7 +568,8 @@ fun BottomNavigationBar(
     onScan: () -> Unit
 ) {
     val c = AgroTheme.colors
-    val largeNavText = LocalDensity.current.fontScale > 1.3f
+    val fontScale = LocalDensity.current.fontScale
+    val isTools = currentRoute !in setOf("home", "reports", "report", "scanner", "profile")
     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -576,69 +577,80 @@ fun BottomNavigationBar(
             border = BorderStroke(1.dp, c.border),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                    .padding(horizontal = 4.dp, vertical = if (largeNavText) 12.dp else 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceAround
-            ) {
-                val isTools = currentRoute !in setOf("home", "reports", "report", "scanner", "profile")
-                NavItem(
-                    label = if (lang == "en") "Home" else "होम",
-                    icon = if (currentRoute == "home") Icons.Filled.Home else Icons.Outlined.Home,
-                    selected = currentRoute == "home",
-                    onClick = { onNavigate("home") },
-                    modifier = Modifier.weight(1f).testTag("nav_home")
-                )
-                NavItem(
-                    label = if (lang == "en") "Reports" else "रिपोर्ट",
-                    icon = if (currentRoute == "reports" || currentRoute == "report") Icons.Filled.Description else Icons.Outlined.Description,
-                    selected = currentRoute == "reports" || currentRoute == "report",
-                    onClick = { onNavigate("reports") },
-                    modifier = Modifier.weight(1f).testTag("nav_reports")
-                )
-                // Center elevated Scan button
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                // Five equal tabs on ordinary phones; large text gets genuinely wider cells.
+                // At 320dp and 200% font, three + two tabs remain visible without ellipses.
+                // The last row expands to equal widths instead of reserving empty columns.
+                val minCellWidth = if (fontScale > 1.3f) (44f * fontScale).dp else 48.dp
+                val itemsPerRow = (maxWidth.value / minCellWidth.value).toInt().coerceIn(1, 5)
+                val reflow = itemsPerRow < 5
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 64.dp)
-                        .clickable(role = Role.Button, onClick = onScan)
-                        .testTag("nav_scan"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                    Modifier.fillMaxWidth().padding(vertical = if (reflow) 8.dp else 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (reflow) 4.dp else 0.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(c.primary),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.QrCodeScanner,
-                            contentDescription = null,
-                            tint = c.btnDarkFg,
-                            modifier = Modifier.size(22.dp)
-                        )
+                    (0..4).toList().chunked(itemsPerRow).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceAround
+                        ) {
+                            rowItems.forEach { item ->
+                                when (item) {
+                                    0 -> NavItem(
+                                        label = if (lang == "en") "Home" else "होम",
+                                        icon = if (currentRoute == "home") Icons.Filled.Home else Icons.Outlined.Home,
+                                        selected = currentRoute == "home",
+                                        onClick = { onNavigate("home") },
+                                        modifier = Modifier.weight(1f).testTag("nav_home")
+                                    )
+                                    1 -> NavItem(
+                                        label = if (lang == "en") "Reports" else "रिपोर्ट",
+                                        icon = if (currentRoute == "reports" || currentRoute == "report") Icons.Filled.Description else Icons.Outlined.Description,
+                                        selected = currentRoute == "reports" || currentRoute == "report",
+                                        onClick = { onNavigate("reports") },
+                                        modifier = Modifier.weight(1f).testTag("nav_reports")
+                                    )
+                                    2 -> Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 64.dp)
+                                            .clickable(role = Role.Button, onClick = onScan)
+                                            .testTag("nav_scan"),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(36.dp).clip(CircleShape).background(c.primary),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Rounded.QrCodeScanner, null, tint = c.btnDarkFg,
+                                                modifier = Modifier.size(22.dp))
+                                        }
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(androidx.compose.ui.text.AnnotatedString(if (lang == "en") "Scan" else "स्कैन"),
+                                            modifier = Modifier.fillMaxWidth(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = c.text, textAlign = TextAlign.Center, softWrap = true)
+                                    }
+                                    3 -> NavItem(
+                                        label = if (lang == "en") "Tools" else "औज़ार",
+                                        icon = if (isTools) Icons.Rounded.Apps else Icons.Rounded.GridView,
+                                        selected = isTools,
+                                        onClick = { onNavigate("services") },
+                                        modifier = Modifier.weight(1f).testTag("nav_tools")
+                                    )
+                                    4 -> NavItem(
+                                        label = if (lang == "en") "Profile" else "प्रोफाइल",
+                                        icon = if (currentRoute == "profile") Icons.Filled.Person else Icons.Outlined.Person,
+                                        selected = currentRoute == "profile",
+                                        onClick = { onNavigate("profile") },
+                                        modifier = Modifier.weight(1f).testTag("nav_profile")
+                                    )
+                                }
+                            }
+                        }
                     }
-                    Spacer(Modifier.height(2.dp))
-                    Text(if (lang == "en") "Scan" else "स्कैन", style = MaterialTheme.typography.labelSmall,
-                        color = c.text, textAlign = TextAlign.Center, softWrap = true)
                 }
-                NavItem(
-                    label = if (lang == "en") "Tools" else "औज़ार",
-                    icon = if (isTools) Icons.Rounded.Apps else Icons.Rounded.GridView,
-                    selected = isTools,
-                    onClick = { onNavigate("services") },
-                    modifier = Modifier.weight(1f).testTag("nav_tools")
-                )
-                NavItem(
-                    label = if (lang == "en") "Profile" else "प्रोफाइल",
-                    icon = if (currentRoute == "profile") Icons.Filled.Person else Icons.Outlined.Person,
-                    selected = currentRoute == "profile",
-                    onClick = { onNavigate("profile") },
-                    modifier = Modifier.weight(1f).testTag("nav_profile")
-                )
             }
         }
     }
@@ -680,7 +692,8 @@ private fun NavItem(
         }
         Spacer(Modifier.height(2.dp))
         Text(
-            text = label,
+            text = androidx.compose.ui.text.AnnotatedString(label),
+            modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = if (selected) c.text else c.textMuted,
