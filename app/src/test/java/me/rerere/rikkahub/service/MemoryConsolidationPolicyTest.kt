@@ -39,4 +39,9 @@ class MemoryConsolidationPolicyTest {
             ),
         )
     }
+    @Test fun isolatedOneTurnNeverSpendsConsolidationCallButContinuedFullChatCan() {
+        for (count in 0..2) assertEquals(MemoryConsolidationDecision.NotWorthwhile,
+            decideMemoryConsolidation(count, Long.MAX_VALUE, 0))
+        assertEquals(MemoryConsolidationDecision.Schedule(0L), decideMemoryConsolidation(4, Long.MAX_VALUE, 0))
+    }
 }

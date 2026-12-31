@@ -126,8 +126,15 @@ fun ScannerScreen(
     }
     var previewDecoded by remember(photo, previewRevision) { mutableStateOf(false) }
     var previewFailed by remember(photo, previewRevision) { mutableStateOf(false) }
-    val unavailablePhoto = review && photo.isNotBlank() && (selectedPhotoModel == null || previewFailed)
-    val availablePhoto = review && photo.isNotBlank() && selectedPhotoModel != null && previewDecoded && !previewFailed
+    var previewReadable by remember(photo, previewRevision) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(photo, previewRevision, ctx) {
+        if (photo.isNotBlank()) {
+            val selected = photo
+            previewReadable = withContext(Dispatchers.IO) { com.ramagro.ai.isReadableFarmPhoto(ctx, selected) }
+        }
+    }
+    val unavailablePhoto = review && photo.isNotBlank() && (selectedPhotoModel == null || previewFailed || previewReadable == false)
+    val availablePhoto = review && photo.isNotBlank() && selectedPhotoModel != null && previewReadable == true && previewDecoded && !previewFailed
     val showOfflineGuide = offlineExpanded || onVisionDraft == null || (review && photo.isBlank()) || unavailablePhoto
 
     fun sendSelectedPhoto(selected: String, ocr: Boolean) {
@@ -227,6 +234,8 @@ fun ScannerScreen(
                     t("फ़ोटो हट गई, खराब है या उसकी अनुमति समाप्त हो गई। दूसरी फ़ोटो चुनें या बिना फ़ोटो गाइड खोलें।",
                         "The photo was removed, is unreadable, or access expired. Choose another photo or use the offline guide.")
                 )
+                review && photo.isNotBlank() && previewReadable == null ->
+                    PreviewNotice(t("फ़ोटो खुल रही है", "Loading photo"), "")
                 review && photo.isNotBlank() -> {
                     val request = remember(selectedPhotoModel, previewRevision, ctx) {
                         ImageRequest.Builder(ctx).data(selectedPhotoModel)
@@ -235,10 +244,12 @@ fun ScannerScreen(
                             .networkCachePolicy(CachePolicy.DISABLED)
                             .build()
                     }
-                    AsyncImage(model = request, contentDescription = t("आपकी चुनी हुई फ़ोटो", "Your selected field photo"),
-                        contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
-                        onSuccess = { previewDecoded = true },
-                        onError = { previewDecoded = false; previewFailed = true })
+                    key(photo, previewRevision) {
+                        AsyncImage(model = request, contentDescription = t("आपकी चुनी हुई फ़ोटो", "Your selected field photo"),
+                            contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
+                            onSuccess = { previewDecoded = true },
+                            onError = { previewDecoded = false; previewFailed = true })
+                    }
                     if (!previewDecoded) PreviewNotice(t("फ़ोटो खुल रही है", "Loading photo"), "")
                 }
                 !review && hasCamera -> {
@@ -309,7 +320,8 @@ fun ScannerScreen(
                     else if (unavailablePhoto) t("फ़ोटो उपलब्ध नहीं", "Photo unavailable")
                     else if (!review && hasCamera && bound != null) t("लाइव कैमरा", "Live camera")
                     else t("फ़ील्ड नोट", "Field note"),
-                    style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                    style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        .then(if (unavailablePhoto) Modifier.testTag("scanner_unavailable_photo") else Modifier))
             }
             if (!review && bound != null) {
                 Row(Modifier.align(Alignment.BottomEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -68,7 +68,7 @@ class FarmAskHostActivity : ComponentActivity() {
             // replaying the question or leaving an inaccessible running stream.
             // A deliberate Full chat transfer is the sole exception.
             if (!inlineHandedOff && chatService.isGenerating(id)) chatService.stopGeneration(id)
-            chatService.removeConversationReference(id)
+            chatService.removeConversationReference(id, scheduleMemoryMaintenance = false)
         }
         super.onDestroy()
     }
@@ -245,7 +245,7 @@ class FarmAskHostActivity : ComponentActivity() {
                 if (isFinishing) return@launch
                 // Keep a reference until this overlay is destroyed, so completed
                 // results cannot be removed from memory while it is still visible.
-                chatService.addConversationReference(id)
+                chatService.addConversationReference(id, scheduleMemoryMaintenance = false)
                 inlineId = id
                 chatService.sendMessage(id, listOf(UIMessagePart.Text(question)),
                     persistenceMode = ChatPersistenceMode.PERSIST_ON_REPLY,

@@ -831,7 +831,9 @@ class ChatService(
             conversationReferences.containsKey(conversationId)
         }
 
-    fun addConversationReference(conversationId: Uuid) {
+    fun addConversationReference(conversationId: Uuid) = addConversationReference(conversationId, true)
+
+    fun addConversationReference(conversationId: Uuid, scheduleMemoryMaintenance: Boolean) {
         val referenceCount = synchronized(conversationReferencesLock) {
             val nextCount = conversationReferences.getOrDefault(conversationId, 0) + 1
             conversationReferences[conversationId] = nextCount
@@ -843,11 +845,13 @@ class ChatService(
         )
         // Opening or starting another chat is a cheap opportunity to catch up eligible prior
         // conversations. WorkManager keeps this non-blocking and deduplicates concurrent scans.
-        MemoryConsolidationWorker.enqueueCatchUp(context)
+        if (scheduleMemoryMaintenance) MemoryConsolidationWorker.enqueueCatchUp(context)
     }
 
     // 移除引用
-    fun removeConversationReference(conversationId: Uuid) {
+    fun removeConversationReference(conversationId: Uuid) = removeConversationReference(conversationId, true)
+
+    fun removeConversationReference(conversationId: Uuid, scheduleMemoryMaintenance: Boolean) {
         val referenceCount = synchronized(conversationReferencesLock) {
             conversationReferences[conversationId]?.let { count ->
                 if (count > 1) {
@@ -866,7 +870,7 @@ class ChatService(
         )
         appScope.launch {
             delay(500)
-            if (referenceCount == 0) {
+            if (referenceCount == 0 && scheduleMemoryMaintenance) {
                 enqueueAutomaticMemoryConsolidation(conversationId)
             }
             checkAllConversationsReferences()

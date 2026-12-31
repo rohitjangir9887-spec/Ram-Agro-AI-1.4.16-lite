@@ -25,6 +25,7 @@ class FarmVisionConsentUiTest {
             val bitmap = Bitmap.createBitmap(32, 24, Bitmap.Config.ARGB_8888)
             image.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
             bitmap.recycle()
+            assertTrue(isReadableFarmPhoto(context, Uri.fromFile(image).toString()))
             ui.setContent {
                 RamAgroTheme {
                     ScannerScreen(lang = "en", initialImagePath = Uri.fromFile(image).toString(),
@@ -65,6 +66,9 @@ class FarmVisionConsentUiTest {
         val image = File.createTempFile("corrupt-fixture-", ".jpg", directory)
         image.writeText("not an image")
         try {
+            val uri = Uri.fromFile(image).toString()
+            assertNotNull(resolveLocalFarmPhoto(context, uri))
+            assertFalse(isReadableFarmPhoto(context, uri))
             ui.setContent {
                 RamAgroTheme {
                     ScannerScreen(lang = "en", initialImagePath = Uri.fromFile(image).toString(),
@@ -73,8 +77,10 @@ class FarmVisionConsentUiTest {
                 }
             }
             ui.waitUntil(10_000) {
-                ui.onAllNodesWithText("Photo unavailable").fetchSemanticsNodes().isNotEmpty()
+                ui.onAllNodesWithTag("scanner_unavailable_photo", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             }
+            ui.onNodeWithTag("scanner_unavailable_photo", useUnmergedTree = true)
+                .performScrollTo().assertTextEquals("Photo unavailable").assertIsDisplayed()
             ui.onNodeWithTag("scanner_direct_ai_send").performScrollTo().assertIsNotEnabled()
             ui.onNodeWithText("Take or choose another photo").assertExists()
             ui.onNodeWithText("Offline symptom guide").performScrollTo().assertIsDisplayed()

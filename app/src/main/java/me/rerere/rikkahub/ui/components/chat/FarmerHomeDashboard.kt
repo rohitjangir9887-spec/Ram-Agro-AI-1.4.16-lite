@@ -3,6 +3,7 @@ package me.rerere.rikkahub.ui.components.chat
 import android.animation.ValueAnimator
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import me.rerere.rikkahub.ui.pages.weather.WeatherUseLocationDialog
 import me.rerere.rikkahub.ui.pages.weather.displayWeatherPlace
@@ -443,7 +444,7 @@ private data class HomeTile(val icon: ImageVector, val title: Int, val subtitle:
         val natural = Constraints(minWidth = width, maxWidth = width)
         val naturalHeight = pair.indices.maxOf { index ->
             subcompose("probe-$index") {
-                HomeTileBody(pair[index], stackedIcon)
+                HomeTileBody(pair[index], stackedIcon, probe = true)
             }.single().measure(natural).height
         }
         // Both cards have identical dimensions. A small gutter above/below allows for
@@ -485,7 +486,7 @@ private data class HomeTile(val icon: ImageVector, val title: Int, val subtitle:
     }
 }
 
-@Composable private fun HomeTileBody(tile: HomeTile, stackedIcon: Boolean) {
+@Composable private fun HomeTileBody(tile: HomeTile, stackedIcon: Boolean, probe: Boolean = false) {
     val titleStyle = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
     val subtitleStyle = MaterialTheme.typography.labelMedium
     val title = stringResource(tile.title)
@@ -498,8 +499,11 @@ private data class HomeTile(val icon: ImageVector, val title: Int, val subtitle:
     }
     val labels: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = titleStyle)
-            Text(subtitle, style = subtitleStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Strip semantics on the actual measurement-only text nodes, not just their parent:
+            // Compose test/accessibility traversal may enumerate unplaced subcomposition slots.
+            val textSemantics = if (probe) Modifier.clearAndSetSemantics { } else Modifier
+            Text(title, modifier = textSemantics, style = titleStyle)
+            Text(subtitle, modifier = textSemantics, style = subtitleStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (stackedIcon) {
