@@ -4,7 +4,6 @@ import android.animation.ValueAnimator
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.semantics
 import me.rerere.rikkahub.ui.pages.weather.WeatherUseLocationDialog
 import me.rerere.rikkahub.ui.pages.weather.displayWeatherPlace
 import me.rerere.rikkahub.weather.WeatherOrigin
@@ -22,7 +21,6 @@ import me.rerere.rikkahub.ui.pages.weather.number
 import android.text.format.DateFormat
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -44,7 +42,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.AnnotatedString
@@ -271,29 +268,15 @@ internal fun FarmerHomeDashboard(
     }
 }
 
-/** The clean, existing FarmTools mascot; motion is local and independent of the weather refresh. */
+/** One native local asset player shared with FarmTools, with app-level motion policy. */
 @Composable private fun GreetingMascot(enabled: Boolean, modifier: Modifier = Modifier) {
-    var replay by remember { mutableIntStateOf(0) }
-    val scale = remember { Animatable(1f) }
-    LaunchedEffect(enabled, replay) {
-        scale.snapTo(1f)
-        if (enabled) {
-            scale.animateTo(0.94f, tween(180))
-            scale.animateTo(1f, tween(260))
-        }
-    }
-    val label = stringResource(R.string.fh_mascot)
-    Box(modifier) {
-        Image(painterResource(com.ramagro.ai.R.drawable.farmer_mascot), null,
-            Modifier.matchParentSize().graphicsLayer {
-                scaleX = scale.value
-                scaleY = scale.value
-            }, alignment = Alignment.BottomEnd,
-            contentScale = androidx.compose.ui.layout.ContentScale.Fit)
-        if (enabled) Box(Modifier.matchParentSize().testTag("home_farmer_replay")
-            .semantics { contentDescription = label }
-            .clickable(role = Role.Button, onClickLabel = label) { replay++ })
-    }
+    com.ramagro.ai.ui.components.FarmMascotAnimation(
+        modifier = modifier,
+        enabled = enabled,
+        tapLabel = stringResource(R.string.fh_mascot),
+        tapTag = "home_farmer_replay",
+        bottomEnd = true,
+    )
 }
 
 /** Original mascot, separate compact greeting and one direct field-map shortcut. */

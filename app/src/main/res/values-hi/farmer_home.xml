@@ -57,4 +57,5 @@
     <string name="fh_metric_daylight">दिन / रात</string>
     <string name="fh_four_day_forecast">4 दिन का मौसम</string>
     <string name="fh_forecast_details">विवरण देखें</string>
+    <string name="fh_weather_mascot">किसान का मौसम संकेत दोबारा चलाएँ</string>
 </resources>

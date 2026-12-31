@@ -2,7 +2,6 @@ package me.rerere.rikkahub.ui.pages.weather
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -20,7 +19,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -70,9 +68,13 @@ import java.util.Locale
                         Text(stringResource(data?.now?.condition?.label()?:R.string.wx_no_live),
                             color=ink,style=MaterialTheme.typography.titleSmall)
                     }
-                    Image(painterResource(R.drawable.weather_namaste),null,
-                        Modifier.weight(1f).heightIn(max=134.dp).aspectRatio(.84f),
-                        contentScale=ContentScale.Fit,alignment=Alignment.BottomCenter)
+                    com.ramagro.ai.ui.components.FarmMascotAnimation(
+                        modifier = Modifier.weight(1f).heightIn(max = 134.dp).aspectRatio(.84f),
+                        enabled = !LocalMotionPolicy.current.reduceMotion,
+                        tapLabel = stringResource(R.string.fh_weather_mascot),
+                        tapTag = "weather_farmer_replay",
+                        weather = true,
+                    )
                 }
                 HorizontalDivider(color=border)
                 val first= data?.let(::forecastAtHour)

@@ -69,7 +69,7 @@
     <string name="wx_soil_estimate_value">Open-Meteo estimate: %1$s by volume</string>
     <string name="wx_soil_unavailable">Soil moisture estimate unavailable</string>
     <string name="wx_not_connected">Not connected</string>
-    <string name="wx_soil_body">Regional Open-Meteo model estimates, not field sensors. Soil moisture is volumetric water content at the stated depth; temperatures are modeled. Check actual soil at the crop root depth before deciding to irrigate.</string>
+    <string name="wx_soil_body">Regional Open-Meteo model estimate, not a field sensor reading. No hardware is connected. Soil moisture is volumetric water content at the stated depth; temperatures are modeled. Check actual soil at the crop root depth before deciding to irrigate.</string>
     <string name="wx_summary">Forecast at a glance</string>
     <string name="wx_summary_empty">Select a location to see forecast highs, lows and precipitation.</string>
     <string name="wx_source">Data &amp; sources</string>

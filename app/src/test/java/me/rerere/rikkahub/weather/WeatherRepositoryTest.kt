@@ -220,7 +220,7 @@ class WeatherRepositoryTest {
         assertNull(data.days[3].referenceEt0Mm); assertEquals(3.0,data.days[6].referenceEt0Mm)
     }
 
-    @Test fun explicitAirQualityEndpointAndParserKeepRealZeroAndScale() = runBlocking {
+    @Test fun explicitAirQualityEndpointAndParserKeepRealZeroAndScale() = runBlocking<Unit> {
         val raw = """{"timezone":"Asia/Kolkata","current":{"time":"2026-12-29T14:30","us_aqi":96,"pm2_5":54.6,"pm10":0.0}}"""
         val address = URI(WeatherEndpoints.airQuality(city))
         assertEquals("air-quality-api.open-meteo.com",address.host)

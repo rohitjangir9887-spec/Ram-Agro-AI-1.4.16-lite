@@ -69,7 +69,7 @@
     <string name="wx_soil_estimate_value">Open-Meteo अनुमान: आयतन का %1$s</string>
     <string name="wx_soil_unavailable">मिट्टी की नमी का अनुमान उपलब्ध नहीं है</string>
     <string name="wx_not_connected">कनेक्ट नहीं है</string>
-    <string name="wx_soil_body">ये क्षेत्रीय Open-Meteo मॉडल अनुमान हैं, खेत के सेंसर नहीं। नमी बताई गई गहराई पर आयतन के अनुसार पानी की मात्रा है। सिंचाई से पहले वास्तविक जड़ क्षेत्र की मिट्टी जाँचें।</string>
+    <string name="wx_soil_body">ये क्षेत्रीय Open-Meteo मॉडल अनुमान हैं, खेत के सेंसर की रीडिंग नहीं। कोई हार्डवेयर जुड़ा नहीं है। नमी बताई गई गहराई पर आयतन के अनुसार पानी की मात्रा है। सिंचाई से पहले वास्तविक जड़ क्षेत्र की मिट्टी जाँचें।</string>
     <string name="wx_summary">पूर्वानुमान एक नज़र में</string>
     <string name="wx_summary_empty">अधिकतम, न्यूनतम तापमान और वर्षण देखने के लिए जगह चुनें।</string>
     <string name="wx_source">आँकड़े और स्रोत</string>

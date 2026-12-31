@@ -128,7 +128,6 @@ fun HomeScreen(
         ServiceTile("schemes", "योजनाएँ", "Schemes", Icons.Default.AccountBalance, c.yellowCard, c.warning) { onNavigate("schemes") }
     )
 
-    val heroPainter = if (LocalInspectionMode.current) painterResource(R.drawable.farmer_mascot) else null
     val leafPainter = if (LocalInspectionMode.current) painterResource(R.drawable.scanner_leaf) else null
 
     LazyColumn(
@@ -271,15 +270,10 @@ fun HomeScreen(
                             }
                         }
                     }
-                    AsyncImage(
-                        model = R.drawable.farmer_mascot,
-                        contentDescription = null,
-                        placeholder = heroPainter,
-                        error = heroPainter,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .size(104.dp)
-                            .align(Alignment.Bottom)
+                    FarmMascotAnimation(
+                        modifier = Modifier.size(104.dp).align(Alignment.Bottom),
+                        tapLabel = t("किसान का अभिवादन चलाएँ", "Play farmer greeting"),
+                        tapTag = "farm_home_farmer_replay",
                     )
                 }
             }

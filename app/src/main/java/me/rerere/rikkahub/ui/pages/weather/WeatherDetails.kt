@@ -50,6 +50,7 @@ private const val cropSource = "https://www.icar.gov.in/sites/default/files/Circ
                     else stringResource(R.string.wx_soil_estimate_value,value) +
                         "\n" + stringResource(R.string.wx_data_time,timeLabel(data?.now?.time,locale,use24)) +
                         " · " + data?.zone?.id.orEmpty())
+                Hint(stringResource(R.string.wx_soil_body))
                 data?.now?.let { now ->
                     WxCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
@@ -67,7 +68,6 @@ private const val cropSource = "https://www.icar.gov.in/sites/default/files/Circ
                         }
                     }
                 }
-                Hint(stringResource(R.string.wx_soil_body))
                 SourceButton("Open-Meteo",WeatherEndpoints.SOURCE)
                 return@Column
             }

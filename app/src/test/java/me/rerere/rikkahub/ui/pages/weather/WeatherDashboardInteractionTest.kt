@@ -146,14 +146,14 @@ class WeatherDashboardInteractionTest {
         mount(ForecastUi())
         compose.onNodeWithText("Soil moisture (0–1 cm)").performScrollTo().performClick()
         compose.onNodeWithText("Soil moisture estimate unavailable").assertIsDisplayed()
-        compose.onNodeWithText("No hardware is connected",substring=true).assertIsDisplayed()
+        compose.onNodeWithText("No hardware is connected",substring=true).performScrollTo().assertIsDisplayed()
     }
     @Test fun soilTileDisplaysModeledValueAndTimestampNotFieldSensorClaim(){
         mount(fixture(0.245))
         compose.onNodeWithText("Soil moisture (0–1 cm)").performScrollTo().performClick()
         compose.onNodeWithText("Open-Meteo estimate: 24.5% by volume",substring=true).assertIsDisplayed()
         compose.onNodeWithText("Conditions at 08:00",substring=true).assertIsDisplayed()
-        compose.onNodeWithText("not a field sensor",substring=true).assertIsDisplayed()
+        compose.onNodeWithText("not a field sensor",substring=true).performScrollTo().assertIsDisplayed()
     }
     @Test fun plannerRoutesTheTappedDayWithTheActualProviderAmounts(){
         mount()
