@@ -187,7 +187,7 @@ class FarmToolsNavigationTest {
                 ui.onNodeWithTag("farm_diary_list").performScrollToNode(hasTestTag("farm_inline_map_section"))
                 ui.onNodeWithTag("farm_inline_map_section").assertExists()
                 ui.onNodeWithTag("farm_map_panel").assertExists()
-                org.junit.Assert.assertTrue(ui.onNodeWithTag("farm_map_panel").getUnclippedBoundsInRoot().height.value >= 260f)
+                org.junit.Assert.assertTrue(ui.onNodeWithTag("farm_map_panel").getUnclippedBoundsInRoot().height >= 260f * ui.activity.resources.displayMetrics.density - 1f)
                 ui.onNodeWithTag("map_online_toggle").assertHasClickAction()
                 ui.onNodeWithContentDescription("Zoom in").assertHasClickAction()
                 ui.onNodeWithContentDescription("Zoom out").assertHasClickAction()
