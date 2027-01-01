@@ -1744,14 +1744,6 @@ private fun ChatPageContent(
                     var activeComposerHeightPx by remember(showHome, showModeComposer, toolbarPlacement) { mutableStateOf(0) }
                     val timelineViewportInset = measuredChatTimelineViewportInset(with(density) { activeComposerHeightPx.toDp() })
                     val recentlyRestoredNodeIds = vm.recentlyRestoredNodeIds.collectAsStateWithLifecycle().value
-                    val conversationSnapshots = remember { mutableMapOf<Uuid, Conversation>() }
-                    val chatListStateSnapshots = remember { mutableMapOf<Uuid, LazyListState>() }
-                    val searchQuerySnapshots = remember { mutableMapOf<Uuid, String?>() }
-                    SideEffect {
-                        conversationSnapshots[conversation.id] = conversation
-                        chatListStateSnapshots[conversation.id] = chatListState
-                        searchQuerySnapshots[conversation.id] = initialSearchQuery
-                    }
                     // Remove Home and its hit targets immediately when a chat or recovery is active.
                     // This also ends any outgoing conversation transition before showing Home.
                     if (!showHome) AnimatedContent(
@@ -1760,27 +1752,17 @@ private fun ChatPageContent(
                             if (reduceMotion || !chatAnimationsEnabled || initialState == targetState) {
                                 fadeIn(animationSpec = tween(0)) togetherWith fadeOut(animationSpec = tween(0))
                             } else {
-                                fadeIn(animationSpec = tween(150)) togetherWith fadeOut(animationSpec = tween(110))
+                                fadeIn(animationSpec = tween(150)) togetherWith fadeOut(animationSpec = tween(0))
                             }
                         },
                         label = "chat_conversation_content",
                         modifier = Modifier.fillMaxSize(),
                     ) { targetConversationId ->
-                        val frameConversation = if (targetConversationId == conversation.id) {
-                            conversation
-                        } else {
-                            conversationSnapshots[targetConversationId] ?: Conversation.ofId(targetConversationId)
-                        }
-                        val frameListState = if (targetConversationId == conversation.id) {
-                            chatListState
-                        } else {
-                            chatListStateSnapshots.getOrPut(targetConversationId) { LazyListState() }
-                        }
-                        val frameInitialSearchQuery = if (targetConversationId == conversation.id) {
-                            initialSearchQuery
-                        } else {
-                            searchQuerySnapshots[targetConversationId]
-                        }
+                        // Never keep another conversation's messages, gestures or list state mounted.
+                        if (targetConversationId != conversation.id) return@AnimatedContent
+                        val frameConversation = conversation
+                        val frameListState = chatListState
+                        val frameInitialSearchQuery = initialSearchQuery
                         CompositionLocalProvider(
                             LocalChatAnimationsEnabled provides (chatAnimationsEnabled && !reduceMotion)
                         ) {

@@ -1,5 +1,6 @@
 package me.rerere.rikkahub.ui.activity
 
+import kotlinx.coroutines.ensureActive
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -180,37 +181,44 @@ class FarmAskHostActivity : ComponentActivity() {
                     try {
                         val direct = intent.getBooleanExtra(FarmVisionContract.EXTRA_CONFIRMED_SEND, false) &&
                             FarmVisionContract.isShortRequest(text!!)
-                        if (direct && resolveConfirmedFarmPhotoAssistant(settingsStore.settingsFlow.first { !it.init }) == null) {
+                        if (direct) {
                             val selection = FarmVisionSelection(
                                 intent.getStringExtra(FarmVisionContract.EXTRA_SELECTED_CROP),
                                 intent.getStringExtra(FarmVisionContract.EXTRA_SELECTED_PART),
                                 intent.getStringExtra(FarmVisionContract.EXTRA_SELECTED_MODE),
                             )
                             val draft = pendingStore.save(staged, text!!, selection)
-                            if (draft == null) showFailure()
-                            else {
-                                retained = true
+                            if (draft == null) {
+                                showFailure()
+                                return@launch
+                            }
+                            retained = true
+                            val target = resolveConfirmedFarmPhotoAssistant(settingsStore.settingsFlow.first { !it.init })
+                            if (target == null) {
                                 showPendingPhoto(draft, pendingStore)
+                            } else {
+                                try {
+                                    sendReviewedPhoto(draft, pendingStore, target)
+                                    finish()
+                                } catch (cancel: CancellationException) { throw cancel }
+                                catch (_: Exception) {
+                                    showFailure()
+                                    if (pendingStore.load() == draft) showPendingPhoto(draft, pendingStore) else finish()
+                                }
                             }
                             return@launch
                         }
                         val imported = ChatAttachmentManager.importChatFile(Uri.fromFile(staged), "crop-photo.jpg", "image/jpeg")
                             ?: error("Could not attach the reviewed photo")
                         me.rerere.rikkahub.data.ai.FarmVisionOrigin.remember(this@FarmAskHostActivity, imported.uri)
-                        if (direct) {
-                            if (FarmVisionContract.wantsPublicReference(text!!)) {
-                                me.rerere.rikkahub.data.ai.FarmVisionOrigin.rememberPublicReference(this@FarmAskHostActivity, imported.uri)
-                            }
-                            openConfirmedPhotoChat(text!!, imported.uri)
-                        } else {
-                            // Retain older explicit draft behavior; never auto-send a legacy prompt.
-                            openDraft(ResolvedSharePayload(text = text!!, mimeType = "image/jpeg", requiresFarmVision = true,
-                                attachments = listOf(ShareAttachment(imported.uri.toString(), "crop-photo.jpg", "image/jpeg"))))
-                        }
+                        // Legacy prompts may open a draft but are never posted automatically.
+                        openDraft(ResolvedSharePayload(text = text!!, mimeType = "image/jpeg", requiresFarmVision = true,
+                            attachments = listOf(ShareAttachment(imported.uri.toString(), "crop-photo.jpg", "image/jpeg"))))
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
                         showFailure()
+                        if (retained) finish()
                     } finally {
                         if (!retained) {
                             staged.delete()
@@ -330,20 +338,16 @@ class FarmAskHostActivity : ComponentActivity() {
                             modifier = Modifier.testTag("pending_farm_send"), onClick = {
                                 busy = true; failure = false
                                 lifecycleScope.launch {
-                                    val target = resolveConfirmedFarmPhotoAssistant(settingsStore.settingsFlow.first { !it.init })
-                                    if (target == null) { busy = false; failure = true; return@launch }
-                                    val claimed = store.claim(draft)
-                                    if (claimed == null) { busy = false; expired = true; return@launch }
                                     try {
-                                        val imported = ChatAttachmentManager.importChatFile(Uri.fromFile(claimed.file), "crop-photo.jpg", "image/jpeg")
-                                            ?: error("Could not attach the reviewed photo")
-                                        me.rerere.rikkahub.data.ai.FarmVisionOrigin.remember(this@FarmAskHostActivity, imported.uri)
-                                        if (FarmVisionContract.wantsPublicReference(claimed.request))
-                                            me.rerere.rikkahub.data.ai.FarmVisionOrigin.rememberPublicReference(this@FarmAskHostActivity, imported.uri)
-                                        openConfirmedPhotoChat(claimed.request, imported.uri, target)
+                                        val target = resolveConfirmedFarmPhotoAssistant(settingsStore.settingsFlow.first { !it.init })
+                                            ?: error("Photo setup changed")
+                                        sendReviewedPhoto(draft, store, target)
+                                        finish()
                                     } catch (cancel: CancellationException) { throw cancel }
-                                    catch (_: Exception) { showFailure() }
-                                    finally { claimed.file.delete(); finish() }
+                                    catch (_: Exception) {
+                                        expired = store.load() != draft
+                                        failure = true
+                                    } finally { busy = false }
                                 }
                             }) { Text(t("फ़ोटो भेजें", "Send photo")) }
                     },
@@ -468,12 +472,20 @@ class FarmAskHostActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun openConfirmedPhotoChat(text: String, photo: Uri, selectedAssistant: Assistant? = null) {
-        val settings = settingsStore.settingsFlow.first { !it.init }
-        val assistant = selectedAssistant ?: resolveConfirmedFarmPhotoAssistant(settings)
-        if (assistant == null) {
-            showMissingNvidia()
-            return
+    // Keep the private draft through decode, disk import and chat setup. Only the winner
+    // of the final atomic claim can dispatch. Rotation or a full disk cannot consume a draft early.
+    private suspend fun sendReviewedPhoto(
+        draft: FarmPendingVisionDraft,
+        store: FarmPendingVisionStore,
+        assistant: Assistant,
+    ) {
+        check(store.load() == draft)
+        val text = draft.request
+        val photo = ChatAttachmentManager.importChatFile(Uri.fromFile(draft.file), "crop-photo.jpg", "image/jpeg")
+            ?.uri ?: error("Could not attach the reviewed photo")
+        me.rerere.rikkahub.data.ai.FarmVisionOrigin.remember(this, photo)
+        if (FarmVisionContract.wantsPublicReference(text)) {
+            me.rerere.rikkahub.data.ai.FarmVisionOrigin.rememberPublicReference(this, photo)
         }
         // Do not initialize preset messages, memory, or prior conversations.
         val id = Uuid.random()
@@ -481,8 +493,16 @@ class FarmAskHostActivity : ComponentActivity() {
         chatService.ensureConversationPersistenceMode(id, ChatPersistenceMode.PERSIST_ON_REPLY)
         chatService.saveConversation(id, conversation, preserveConsolidation = true)
         val content = listOf(UIMessagePart.Text(text), UIMessagePart.Image(photo.toString()))
-        chatService.sendMessage(id, content, persistenceMode = ChatPersistenceMode.PERSIST_ON_REPLY,
-            userInitiated = true, originalComposerContent = content)
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val claimed = store.claim(draft) ?: error("Review changed or expired")
+        try {
+            chatService.sendMessage(id, content, persistenceMode = ChatPersistenceMode.PERSIST_ON_REPLY,
+                userInitiated = true, originalComposerContent = content)
+        } catch (failure: Exception) {
+            store.restoreUnsent(claimed)
+            throw failure
+        }
+        claimed.file.delete()
         startActivity(Intent(this, RouteActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(RouteActivity.EXTRA_CONVERSATION_ID, id.toString())

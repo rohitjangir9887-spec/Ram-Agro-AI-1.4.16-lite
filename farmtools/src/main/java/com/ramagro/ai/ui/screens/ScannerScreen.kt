@@ -306,8 +306,10 @@ fun ScannerScreen(
                         val cap = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
                         val executor = ContextCompat.getMainExecutor(ctx)
                         loadFailed = false
-                        val future = ProcessCameraProvider.getInstance(ctx)
-                        future.addListener({
+                        val cameraFuture = runCatching { ProcessCameraProvider.getInstance(ctx) }.getOrNull()
+                        if (cameraFuture == null) loadFailed = true
+                        cameraFuture?.let { future ->
+                            future.addListener({
                             if (alive) {
                                 try {
                                     val p = future.get()
@@ -329,11 +331,12 @@ fun ScannerScreen(
                                     }
                                 } catch (_: Exception) { loadFailed = true }
                             }
-                        }, executor)
+                            }, executor)
+                        }
                         onDispose {
                             alive = false
                             // Release only these use cases, never the host application's other camera use cases.
-                            provider?.unbind(preview, cap)
+                            runCatching { provider?.unbind(preview, cap) }
                             bound = null; capture = null; maySwitch = false; torchOn = false
                         }
                     }

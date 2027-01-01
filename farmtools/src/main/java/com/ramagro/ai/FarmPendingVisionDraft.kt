@@ -69,6 +69,17 @@ class FarmPendingVisionStore(context: Context, private val clock: () -> Long = S
         current.takeIf { prefs.edit().clear().commit() }
     }
 
+    /** Restore only a synchronous pre-dispatch failure, never extend the original expiry. */
+    fun restoreUnsent(draft: FarmPendingVisionDraft): Boolean = synchronized(lock) {
+        if (load() != null || staged(draft.file.name) != draft.file ||
+            !FarmVisionContract.isShortRequest(draft.request) ||
+            clock() - draft.createdAt !in 0L until MAX_AGE_MS) return@synchronized false
+        val selection = draft.selection.validated()
+        prefs.edit().putString("file", draft.file.name).putString("request", draft.request)
+            .putString("crop", selection.crop).putString("part", selection.part)
+            .putString("mode", selection.mode).putLong("created", draft.createdAt).commit()
+    }
+
     fun discard(expected: FarmPendingVisionDraft): Boolean = synchronized(lock) {
         val current = claim(expected) ?: return@synchronized false
         current.file.delete()

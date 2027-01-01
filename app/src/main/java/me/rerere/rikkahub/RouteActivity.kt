@@ -46,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import me.rerere.highlight.Highlighter
 import me.rerere.highlight.LocalHighlighter
 import me.rerere.rikkahub.data.datastore.SpontaneousMessagingStateStore
@@ -269,7 +270,7 @@ internal fun determineInitialChatScreen(
 ): Screen.Chat {
     return when {
         spontaneousTarget != null -> spontaneousTarget.toScreen()
-        !deepLinkedConversationId.isNullOrBlank() -> Screen.Chat(id = deepLinkedConversationId)
+        deepLinkedConversationId.toUuidOrNull() != null -> Screen.Chat(id = deepLinkedConversationId.toUuidOrNull().toString())
         else -> defaultScreen
     }
 }
@@ -323,7 +324,25 @@ class RouteActivity : ComponentActivity() {
     private var pendingResolvedSpontaneousTarget by mutableStateOf<ResolvedSpontaneousChatTarget?>(null)
     private var pendingShareIntent by mutableStateOf<ResolvedSharePayload?>(null)
     private var initialChatScreen by mutableStateOf<Screen.Chat?>(null)
-    private var hasSuccessfulReplyBeforeSetup by mutableStateOf<Boolean?>(null)
+    private var startWithSetup = false
+    private var startFailed by mutableStateOf(false)
+
+    // Until the initial settings snapshot is available do not mount a temporary chat graph.
+    // A failed local read must never reset the farmer's profile or mark consent as granted.
+    @Composable
+    private fun LaunchStatus() {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.Center) {
+            if (startFailed) {
+                androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    androidx.compose.material3.Text(getString(R.string.farmer_start_retry_hint))
+                    androidx.compose.material3.Button(onClick = { recreate() }) {
+                        androidx.compose.material3.Text(getString(R.string.farmer_start_retry))
+                    }
+                }
+            } else androidx.compose.material3.CircularProgressIndicator()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         try {
@@ -331,12 +350,6 @@ class RouteActivity : ComponentActivity() {
             androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
             disableNavigationBarContrast()
             super.onCreate(savedInstanceState)
-            lifecycleScope.launch {
-                hasSuccessfulReplyBeforeSetup = withContext(Dispatchers.IO) {
-                    conversationRepo.hasSuccessfulAssistantReply()
-                }
-            }
-            
             // Track app launch and initialize usage stats
             lifecycleScope.launch(Dispatchers.IO) {
                 kotlinx.coroutines.delay(1500)
@@ -365,20 +378,32 @@ class RouteActivity : ComponentActivity() {
             pendingTextSelection = intent?.readQuickAskContinuationData()
             pendingShareIntent = intent?.readResolvedSharePayload()
             lifecycleScope.launch {
-                // A conversation hand-off from the assistant overlay must select its
-                // character before ChatVM initializes. This also covers the short window
-                // where the in-memory conversation is released while the app task resumes.
-                if (!intentConversationId.isNullOrBlank()) {
-                    intentAssistantId.toUuidOrNull()?.let { assistantId ->
-                        settingsStore.updateAssistant(assistantId)
-                        settingsStore.markAssistantUsed(assistantId)
+                try {
+                    val profile = kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                        settingsStore.settingsFlow.first { !it.init }
+                    } ?: error("Profile not available")
+                    startWithSetup = !profile.setupCompleted && !withContext(Dispatchers.IO) {
+                        conversationRepo.hasSuccessfulAssistantReply()
                     }
+                    val requested = intentConversationId.toUuidOrNull()
+                    if (!startWithSetup && requested != null) {
+                        intentAssistantId.toUuidOrNull()?.takeIf { id -> profile.assistants.any { it.id == id } }?.let {
+                            settingsStore.updateAssistant(it)
+                            settingsStore.markAssistantUsed(it)
+                        }
+                    }
+                    initialChatScreen = determineInitialChatScreen(
+                        defaultScreen = defaultStartScreen(),
+                        deepLinkedConversationId = requested?.toString(),
+                        spontaneousTarget = spontaneousNotification?.takeUnless { startWithSetup }
+                            ?.let { resolveSpontaneousChatTarget(it) },
+                    )
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    android.util.Log.w(TAG, "Local startup unavailable: ${error.javaClass.simpleName}")
+                    startFailed = true
                 }
-                initialChatScreen = determineInitialChatScreen(
-                    defaultScreen = defaultStartScreen(),
-                    deepLinkedConversationId = intentConversationId,
-                    spontaneousTarget = spontaneousNotification?.let { resolveSpontaneousChatTarget(it) },
-                )
             }
 
             setContent {
@@ -387,11 +412,7 @@ class RouteActivity : ComponentActivity() {
                 RikkahubTheme {
                     val startScreen = initialChatScreen
                     if (startScreen == null) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.background)
-                        )
+                        LaunchStatus()
                     } else {
                         val context = LocalContext.current
                         ShareHandler(navStack)
@@ -412,10 +433,11 @@ class RouteActivity : ComponentActivity() {
             if (intentAssistantId != null && intentConversationId.isNullOrBlank()) {
                 lifecycleScope.launch {
                     // Wait for navStack to be ready (set in composition)
-                    while (navStack == null) {
+                    while (!startFailed && navStack?.currentBackStackEntry == null) {
                         kotlinx.coroutines.delay(50)
                     }
                     try {
+                        if (startFailed || startWithSetup) return@launch
                         val assistantId = Uuid.parse(intentAssistantId)
                         // Update the selected assistant
                         settingsStore.updateAssistant(assistantId)
@@ -429,7 +451,9 @@ class RouteActivity : ComponentActivity() {
                 }
             }
         } catch (e: Exception) {
-            android.util.Log.e(TAG, "Fatal error in RouteActivity.onCreate", e)
+            android.util.Log.e(TAG, "Launch error: ${e.javaClass.simpleName}")
+            startFailed = true
+            setContent { MaterialTheme { LaunchStatus() } }
         }
     }
 
@@ -447,22 +471,19 @@ class RouteActivity : ComponentActivity() {
     }
 
     private fun defaultStartScreen(): Screen.Chat {
-        return Screen.Chat(
-            id = if (readBooleanPreference("create_new_conversation_on_start", true)) {
-                Uuid.random().toString()
-            } else {
-                readStringPreference(
-                    "lastConversationId",
-                    Uuid.random().toString()
-                ) ?: Uuid.random().toString()
-            }
-        )
+        val savedId = try {
+            if (readBooleanPreference("create_new_conversation_on_start", true)) null
+            else readStringPreference("lastConversationId", null).toUuidOrNull()
+        } catch (_: ClassCastException) {
+            null // Earlier versions could store a different preference type.
+        }
+        return Screen.Chat(id = (savedId ?: Uuid.random()).toString())
     }
 
     private fun navigateToIncomingConversation(conversationIdText: String) {
         conversationIdText.toUuidOrNull()?.let { conversationId ->
             val controller = navStack
-            if (controller == null || initialChatScreen == null) {
+            if (controller == null || controller.currentBackStackEntry == null || initialChatScreen == null) {
                 // A NavHostController is created before AppRoutes installs its graph. An
                 // incoming intent in that window would make navigate() throw, so defer it
                 // until NotificationHandler is composed with the real chat NavHost.
@@ -812,21 +833,8 @@ class RouteActivity : ComponentActivity() {
                 }
                 Box(modifier = Modifier.fillMaxSize()) {
                 TTSController()
-                val shouldShowSetup = !settings.init &&
-                    !settings.setupCompleted &&
-                    hasSuccessfulReplyBeforeSetup == false
-                LaunchedEffect(shouldShowSetup) {
-                    if (shouldShowSetup) {
-                        navBackStack.navigate(Screen.Setup) {
-                            popUpTo(0) { inclusive = true }
-                        }
-                    }
-                }
-                val actualStartDestination: Screen = if (shouldShowSetup) {
-                    Screen.Setup
-                } else {
-                    startDestination
-                }
+                // Keep the graph stable. OnboardingPage performs the one explicit handoff.
+                val actualStartDestination: Screen = if (startWithSetup) Screen.Setup else startDestination
                 val windowSize = currentWindowDpSize()
                 val useWideSettingsLayout = windowSize.width >= 840.dp && windowSize.height >= 600.dp
                 NavHost(
@@ -887,7 +895,8 @@ class RouteActivity : ComponentActivity() {
                             .getStateFlow(CHAT_ROUTE_TARGET_KEY, initialChatTarget)
                             .collectAsStateWithLifecycle()
                         ChatPage(
-                            target = activeChatTarget,
+                            target = if (activeChatTarget.id.toUuidOrNull() != null) activeChatTarget
+                                else startDestination.toChatRouteTarget(),
                         )
                     }
 

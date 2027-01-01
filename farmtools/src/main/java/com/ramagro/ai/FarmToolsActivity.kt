@@ -112,7 +112,10 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
     val legacyPestReports by vm.userPestReports.collectAsStateWithLifecycle()
     val unreadCount by vm.unreadCount.collectAsStateWithLifecycle()
     val speakingId by vm.speakingId.collectAsStateWithLifecycle()
-    val activeReport by vm.activeReport.collectAsStateWithLifecycle()
+    val reportCandidate by vm.activeReport.collectAsStateWithLifecycle()
+    val selectedReportId by vm.selectedReportId.collectAsStateWithLifecycle()
+    // Room and SavedStateHandle emit independently. Never briefly expose the previous scan.
+    val activeReport = reportCandidate?.takeIf { it.id == selectedReportId }
     val isOnline by vm.isOnline.collectAsStateWithLifecycle()
     val toast by vm.toast.collectAsStateWithLifecycle()
     val hostAskAvailable = remember(context) { hasFarmAskHost(context) }
@@ -165,6 +168,7 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
             if (embeddedLaunch) onReturnHost() else navigateFarmRoute("home")
             return
         }
+        if (route == currentRoute) return
         val stack = FarmDestinations.embeddedTabStack(route) ?: return
         // Bottom tabs are peers, not a nested history. Standalone Back pops to native Home.
         directHostEntry = embeddedLaunch
@@ -434,8 +438,14 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
     val showFloatingAsk = shouldShowFarmAskDock(currentRoute, showBottomBar,
         floatingAskQuestion != null && askWithQuestion != null)
     // Only animate the new content; the previous route (including its camera) leaves immediately.
-    val enter = remember(currentRoute) { Animatable(0f) }
-    LaunchedEffect(enter) { enter.animateTo(1f, tween(170)) }
+    val allowMotion = android.animation.ValueAnimator.areAnimatorsEnabled()
+    val enter = remember(currentRoute, allowMotion) { Animatable(if (allowMotion) 0f else 1f) }
+    LaunchedEffect(enter) {
+        if (allowMotion) enter.animateTo(1f, tween(170))
+    }
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != "calendar") showCalendarTownPicker = false
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize().imePadding(),
@@ -473,6 +483,7 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
                     OfflineBanner(lang = lang)
                 }
 
+                androidx.compose.runtime.key(currentRoute, if (currentRoute == "report") selectedReportId else null) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth().testTag("farm_route_$currentRoute").graphicsLayer {
                     alpha = enter.value
                     translationY = (1f - enter.value) * 5.dp.toPx()
@@ -725,6 +736,8 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
                         )
                     }
                 }
+            }
+
             }
 
             // Toast overlay

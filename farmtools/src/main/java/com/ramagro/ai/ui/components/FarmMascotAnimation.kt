@@ -138,18 +138,23 @@ fun FarmMascotAnimation(
         val callback = object : Animatable2.AnimationCallback() {
             override fun onAnimationEnd(drawable: Drawable?) { completed.complete(Unit) }
         }
-        drawable.registerAnimationCallback(callback)
-        render = MascotRender(command.revision, drawable)
         var finished = false
         try {
+            drawable.registerAnimationCallback(callback)
+            render = MascotRender(command.revision, drawable)
             // The AndroidView must first attach the requested drawable to an actual ImageView.
             withFrameNanos { }
             drawable.start()
             // All four animations are <10 seconds and repeatCount=0. Never wait indefinitely.
             finished = withTimeoutOrNull(12_000L) { completed.await(); true } ?: false
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: RuntimeException) {
+            // A device WebP decoder can fail after construction. Keep the still mascot.
+            finished = false
         } finally {
-            drawable.stop()
-            drawable.unregisterAnimationCallback(callback)
+            runCatching { drawable.stop() }
+            runCatching { drawable.unregisterAnimationCallback(callback) }
             if (render?.revision == command.revision) render = null
         }
         update(playback.complete(command.revision, finished))

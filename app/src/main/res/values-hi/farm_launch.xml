@@ -1,0 +1,4 @@
+<resources>
+  <string name="farmer_start_retry_hint">फोन का डेटा नहीं खुला। आपके रिकॉर्ड हटाए नहीं गए हैं।</string>
+  <string name="farmer_start_retry">फिर कोशिश करें</string>
+</resources>

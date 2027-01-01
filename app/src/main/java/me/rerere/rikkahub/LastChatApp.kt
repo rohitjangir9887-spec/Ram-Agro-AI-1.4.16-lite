@@ -103,7 +103,11 @@ class LastChatApp : Application(), SingletonImageLoader.Factory {
         SearchService.installPlatformHttpClient(searchHttpClient)
         SearchService.installBingSearchClient(AndroidBingSearchClient(searchHttpClient))
         SearchService.installAcceptLanguageProvider { acceptLanguageHeader() }
-        this.createNotificationChannel()
+        try {
+            createNotificationChannel()
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Notification service unavailable: ${error.javaClass.simpleName}")
+        }
 
         // set cursor window size (4MB avoids native virtual memory exhaustion)
         DatabaseUtil.setCursorWindowSize(4 * 1024 * 1024)
@@ -120,48 +124,12 @@ class LastChatApp : Application(), SingletonImageLoader.Factory {
             catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
             catch (_: Exception) { Log.w("UserTasks", "Pending schedule recovery unavailable") }
         }
-        workManager?.enqueueUniquePeriodicWork(
-            SPONTANEOUS_WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
-            PeriodicWorkRequestBuilder<SpontaneousWorker>(
-                SPONTANEOUS_WORK_INTERVAL_MINUTES,
-                TimeUnit.MINUTES
-            )
-                .setConstraints(
-                    Constraints.Builder()
-                        .setRequiredNetworkType(NetworkType.CONNECTED)
-                        .build()
-                )
-                .build()
-        )
-
-        workManager?.enqueueUniquePeriodicWork(
-            CHAT_STORAGE_MAINTENANCE_WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
-            PeriodicWorkRequestBuilder<ChatStorageMaintenanceWorker>(
-                1,
-                TimeUnit.DAYS
-            )
-                .setConstraints(
-                    Constraints.Builder()
-                        .setRequiredNetworkType(NetworkType.CONNECTED)
-                        .build()
-                )
-                .build()
-        )
-
-        // Post-reply jobs do the normal Core + Episodic consolidation. This periodic scan is the
-        // durable safety net for process death, provider failures, and restored data.
-        workManager?.apply {
-            cancelUniqueWork("memory_consolidation")
-            cancelUniqueWork("memory_maintenance_v3")
-            enqueueUniquePeriodicWork(
-                MEMORY_MAINTENANCE_WORK_NAME,
-                ExistingPeriodicWorkPolicy.UPDATE,
-                PeriodicWorkRequestBuilder<MemoryConsolidationWorker>(6, TimeUnit.HOURS).build(),
-            )
+        try {
+            scheduleMaintenance(workManager)
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Periodic scheduling unavailable: ${error.javaClass.simpleName}")
         }
-        
+
         // Update app shortcuts when recently used assistants change
         val appShortcutManager = me.rerere.rikkahub.utils.AppShortcutManager(this)
         get<AppScope>().launch {
@@ -230,6 +198,50 @@ class LastChatApp : Application(), SingletonImageLoader.Factory {
             }
             // Local inference and voice are disabled in Agriculture Lite. Do not
             // reconcile, install, or purge legacy model directories on startup.
+        }
+    }
+
+    private fun scheduleMaintenance(workManager: androidx.work.WorkManager?) {
+        workManager?.enqueueUniquePeriodicWork(
+            SPONTANEOUS_WORK_NAME,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<SpontaneousWorker>(
+                SPONTANEOUS_WORK_INTERVAL_MINUTES,
+                TimeUnit.MINUTES
+            )
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .build()
+                )
+                .build()
+        )
+
+        workManager?.enqueueUniquePeriodicWork(
+            CHAT_STORAGE_MAINTENANCE_WORK_NAME,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<ChatStorageMaintenanceWorker>(
+                1,
+                TimeUnit.DAYS
+            )
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .build()
+                )
+                .build()
+        )
+
+        // Post-reply jobs do the normal Core + Episodic consolidation. This periodic scan is the
+        // durable safety net for process death, provider failures, and restored data.
+        workManager?.apply {
+            cancelUniqueWork("memory_consolidation")
+            cancelUniqueWork("memory_maintenance_v3")
+            enqueueUniquePeriodicWork(
+                MEMORY_MAINTENANCE_WORK_NAME,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                PeriodicWorkRequestBuilder<MemoryConsolidationWorker>(6, TimeUnit.HOURS).build(),
+            )
         }
     }
 

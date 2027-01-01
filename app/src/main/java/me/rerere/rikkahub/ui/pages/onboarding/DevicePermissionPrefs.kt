@@ -70,7 +70,7 @@ internal object DevicePermissionPrefs {
     fun isNotificationsEnabled(context: Context): Boolean {
         val runtimeOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             isPermissionGranted(context, Manifest.permission.POST_NOTIFICATIONS)
-        return runtimeOk && NotificationManagerCompat.from(context).areNotificationsEnabled()
+        return runtimeOk && runCatching { NotificationManagerCompat.from(context).areNotificationsEnabled() }.getOrDefault(false)
     }
 
     enum class ChannelStatus(val label: Int) {

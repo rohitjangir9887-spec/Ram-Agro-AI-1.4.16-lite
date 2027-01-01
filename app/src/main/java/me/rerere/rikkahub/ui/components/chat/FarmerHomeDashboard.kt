@@ -89,7 +89,7 @@ internal fun FarmerHomeDashboard(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var weather by remember { mutableStateOf<WeatherSnapshot?>(null) }
-    var hasPlace by remember(context) { mutableStateOf(WeatherAndroid.repository(context).selectedPlace() != null) }
+    var hasPlace by remember(context) { mutableStateOf(runCatching { WeatherAndroid.repository(context).selectedPlace() != null }.getOrDefault(false)) }
     var showLocationConsent by rememberSaveable { mutableStateOf(false) }
     var resumed by remember { mutableStateOf(false) }
     var initialLocating by remember { mutableStateOf(false) }
@@ -165,6 +165,13 @@ internal fun FarmerHomeDashboard(
                         true
                     } ?: false
                 }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // A location provider or a broken local forecast must not take Home down.
+                weather = null
+                refreshMessage = R.string.fh_refresh_failed
+                refreshing = false
             } finally {
                 resumed = false
                 refreshing = false

@@ -32,10 +32,15 @@ class FarmPendingVisionStoreTest {
             assertNull(restored.claim(draft))
             assertNull(restored.load())
             assertTrue(image.isFile) // claimant owns deletion, not the next launch.
+            assertTrue(restored.restoreUnsent(draft))
+            assertEquals(draft, first.load())
+            assertFalse(restored.restoreUnsent(draft))
+            assertEquals(draft, first.claim(draft))
             val expiring = requireNotNull(restored.save(second, request, FarmVisionSelection()))
             now += FarmPendingVisionStore.MAX_AGE_MS
             assertNull(restored.load())
             assertFalse(expiring.file.exists())
+            assertFalse(restored.restoreUnsent(draft))
         } finally { image.delete(); second.delete() }
     }
 }

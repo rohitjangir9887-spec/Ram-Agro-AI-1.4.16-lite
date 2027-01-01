@@ -146,7 +146,17 @@ def find(root,p,labels):
             vals=[v for e in root.iter("node") if local(e,p) for v in (e.get("text",""),e.get("content-desc",""))]
             if any(title in v for v in vals) and any(detail in v for v in vals):
                 if l=="@background_replies": return True
-                named=[e for e in root.iter("node") if local(e,p) and e.get("content-desc")==title and e.get("checkable")=="true"]
+                # API 35 can expose the label as a child of the Material switch.
+                # Accept only an exact unique label in the same accessible control.
+                parents={child:owner for owner in root.iter() for child in owner}
+                described=[e for e in root.iter("node") if local(e,p) and e.get("content-desc")==title]
+                if len(described)!=1: continue
+                path=[]
+                for e in chain(described[0],parents):
+                    if not local(e,p): break
+                    path.append(e)
+                    if e.get("checkable")=="true" or e.get("clickable")=="true": break
+                named=[path[-1]] if path and enabled(path) and path[-1].get("checkable")=="true" else []
                 if len(named)==1 and named[0].get("checked")=="false" and named[0].get("enabled")=="true" and has("Background reply readiness") and has("Off. The app will not request background reply protection."): return True
         elif l=="@background_replies_near":
             if has("Keep replies running when minimized","With notifications allowed, keep user-started replies active for up to 10 minutes. No background microphone.","Background reply readiness","Off. The app will not request background reply protection."): return True
@@ -325,6 +335,21 @@ if cmd=="self-test":
     bg_switch.set("checked","true")
     assert not find(bg_off,p,["@background_replies_off"])
     assert not find(fixture(bg_title,bg_desc),p,["@background_replies_off"])
+    nested=fixture(bg_title,bg_desc,"Background reply readiness","Off. The app will not request background reply protection.")
+    control=ET.SubElement(nested,"node",{"package":p,"bounds":"[236,132][288,180]","checkable":"true","checked":"false","enabled":"true","clickable":"true"})
+    desc=ET.SubElement(control,"node",{"package":p,"bounds":"[236,140][288,172]","content-desc":bg_title})
+    assert find(nested,p,["@background_replies_off"])
+    for e,k,bad,good in [(control,"checked","true","false"), (control,"enabled","false","true"),
+            (desc,"package","other",p), (desc,"visible-to-user","false","true")]:
+        e.set(k,bad)
+        assert not find(nested,p,["@background_replies_off"])
+        e.set(k,good)
+    duplicate=ET.SubElement(control,"node",dict(desc.attrib))
+    assert not find(nested,p,["@background_replies_off"])
+    control.remove(duplicate)
+    control.remove(desc)
+    nested.append(desc)
+    assert not find(nested,p,["@background_replies_off"])
     card=fixture("Accessibility permission","Ram Agro AI Phone Control · Off")
     assert find(card,p,["@phone_card"])
     assert not find(fixture("Accessibility permission","Not connected"),p,["@phone_card"])
@@ -677,6 +702,11 @@ tap_from @lite_setup_key "Set up later" || die onboarding-later "Could not conti
 show final-permission-summary @final_summary || die final-permission-summary "Final permission summary missing"
 tap_from @final_summary "Continue" || die final-permission-summary "Could not continue without granting optional permissions"
 show home-chat @farmer_home || die home-chat "Combined branded farming greeting and weather were not verified"
+# Retain the farmer's profile, force a new process through the real launcher, and check
+# that startup neither crashes nor falls back to onboarding after a skipped setup.
+ad shell am force-stop "$app" || die reopen "Could not stop the emulator app"
+ad shell am start -W -n "$app/me.rerere.rikkahub.LauncherActivity" > "$out/reopen.txt" 2>&1 || die reopen "Second launch failed"
+show reopen-home @farmer_home || die reopen "Home did not survive a cold restart with existing data"
 capture_named_scroll_section home-scanner-tools @farmer_tools @home || die home-scanner-tools "Real scanner and farm tools must both appear after scrolling on this same Home"
 # Restore Home's actual top without opening or transmitting anything.
 for home_up in 1 2 3 4 5; do

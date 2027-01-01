@@ -4,6 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ChatBackPolicyTest {
+    @Test fun invalidLaunchTargetsNeverReachStrictUuidParsing() {
+        val home = me.rerere.rikkahub.Screen.Chat(id = kotlin.uuid.Uuid.random().toString())
+        fun open(id: String?) = me.rerere.rikkahub.determineInitialChatScreen(home, id, null)
+        listOf(null, "", " ", "old-conversation", "null").forEach { assertEquals(home, open(it)) }
+        val id = kotlin.uuid.Uuid.random().toString()
+        assertEquals(id, open(id).id)
+    }
+
     private fun action(messages: Boolean = false, temp: Boolean = false, draft: Boolean = false,
                        search: Boolean = false, share: Boolean = false, keyboard: Boolean = false,
                        drawer: Boolean = false, ready: Boolean = true) =

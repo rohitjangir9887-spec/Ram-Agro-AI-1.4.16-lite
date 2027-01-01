@@ -1,0 +1,4 @@
+<resources>
+  <string name="farmer_start_retry_hint">Could not open local data. Your records have not been reset.</string>
+  <string name="farmer_start_retry">Try again</string>
+</resources>

@@ -145,12 +145,15 @@ internal fun RamAgroPermissionWizard(
     val areaLabel = stringResource(R.string.wx_current_area)
 
     val steps = PermissionWizardStep.entries
-    var stepIndex by rememberSaveable { mutableIntStateOf(0) }
+    var savedStep by rememberSaveable { mutableIntStateOf(0) }
+    val stepIndex = savedStep.coerceIn(0, steps.lastIndex)
+    LaunchedEffect(stepIndex) { if (savedStep !in steps.indices) savedStep = stepIndex }
     var movingForward by rememberSaveable { mutableStateOf(true) }
     var revision by remember { mutableIntStateOf(0) }
 
     var weatherFinding by remember { mutableStateOf(false) }
     var weatherJob by remember { mutableStateOf<Job?>(null) }
+    var weatherGeneration by remember { mutableIntStateOf(0) }
     var pendingWeatherStart by remember { mutableStateOf(false) }
     var chooserHint by remember { mutableStateOf<String?>(null) }
     var showManualWeatherTown by remember { mutableStateOf(false) }
@@ -220,7 +223,9 @@ internal fun RamAgroPermissionWizard(
     }
     fun cancelWeather() {
         pendingWeatherStart = false
+        weatherGeneration++
         weatherJob?.cancel()
+        weatherFinding = false
         WeatherAndroid.cancelInitialLocation(context)
     }
     fun markSkippedStep(step: PermissionWizardStep) {
@@ -241,8 +246,9 @@ internal fun RamAgroPermissionWizard(
 
     fun goNext() {
         movingForward = true
+        if (savedStep != stepIndex) return
         if (stepIndex < steps.lastIndex) {
-            stepIndex++
+            savedStep = stepIndex + 1
         } else {
             DevicePermissionPrefs.markSetupReviewed(context)
             onComplete()
@@ -252,7 +258,7 @@ internal fun RamAgroPermissionWizard(
     fun goBack() {
         if (steps[stepIndex] == PermissionWizardStep.LOCATION) cancelWeather()
         movingForward = false
-        if (stepIndex > 0) stepIndex-- else onBack()
+        if (stepIndex > 0) savedStep = stepIndex - 1 else onBack()
     }
 
     fun findWeatherImmediately() {
@@ -262,10 +268,11 @@ internal fun RamAgroPermissionWizard(
         weatherFinding = true
         weatherStatusHint = null
         WeatherAndroid.allowInitialLocation(context)
+        val generation = ++weatherGeneration
         weatherJob = scope.launch {
-            val source = AndroidWeatherLocation(context.applicationContext)
             var claim: String? = null
             try {
+                val source = AndroidWeatherLocation(context.applicationContext)
                 // Claim synchronously before starting a bounded foreground fix.
                 claim = WeatherAndroid.claimInitialLocation(context, source.hasPermission())
                 val token = claim
@@ -290,8 +297,10 @@ internal fun RamAgroPermissionWizard(
             catch (_: Exception) { weatherStatusHint = context.getString(R.string.wizard_loc_unavailable) }
             finally {
                 claim?.let { WeatherAndroid.releaseInitialLocation(context, it) }
-                weatherFinding = false
-                revision++
+                if (weatherGeneration == generation) {
+                    weatherFinding = false
+                    revision++
+                }
             }
         }
     }
@@ -309,7 +318,7 @@ internal fun RamAgroPermissionWizard(
     ) {
         DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_NOTIFICATIONS)
         revision++
-        if (DevicePermissionPrefs.isNotificationsEnabled(context)) goNext()
+        if (steps.getOrNull(savedStep) == PermissionWizardStep.NOTIFICATIONS && DevicePermissionPrefs.isNotificationsEnabled(context)) goNext()
     }
 
     val locationLauncher = rememberLauncherForActivityResult(
@@ -318,7 +327,7 @@ internal fun RamAgroPermissionWizard(
         DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_LOCATION)
         val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (granted) pendingWeatherStart = true
+        if (granted && steps.getOrNull(savedStep) == PermissionWizardStep.LOCATION) pendingWeatherStart = true
         revision++
         // Remain on Location until the visible result, or an explicit Next/Skip.
     }
@@ -328,7 +337,7 @@ internal fun RamAgroPermissionWizard(
     ) {
         DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_CAMERA)
         revision++
-        if (DevicePermissionPrefs.isCameraGranted(context)) goNext()
+        if (steps.getOrNull(savedStep) == PermissionWizardStep.CAMERA && DevicePermissionPrefs.isCameraGranted(context)) goNext()
     }
 
     val batteryLauncher = rememberLauncherForActivityResult(
@@ -378,13 +387,14 @@ internal fun RamAgroPermissionWizard(
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
-        // Top header: logo + step counter + Skip all
+        // Keep the skip action visible at larger font sizes.
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -467,7 +477,7 @@ internal fun RamAgroPermissionWizard(
                 transitionSpec = {
                     val dir = if (movingForward) 1 else -1
                     (fadeIn(tween(260)) + slideInHorizontally(tween(300)) { dir * it / 5 }) togetherWith
-                        (fadeOut(tween(180)) + slideOutHorizontally(tween(220)) { -dir * it / 5 })
+                        fadeOut(tween(0))
                 },
                 label = "permission_wizard_step",
             ) { step ->
@@ -553,7 +563,7 @@ internal fun RamAgroPermissionWizard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             if (step == PermissionWizardStep.LOCATION) {
-                        TextButton(enabled = !weatherFinding, onClick = { showManualWeatherTown = true }) {
+                        TextButton(onClick = { cancelWeather(); showManualWeatherTown = true }) {
                             Text(stringResource(R.string.wizard_manual_town))
                         }
                         if (locationReady && !locationServiceEnabled) TextButton(onClick = {
@@ -640,7 +650,7 @@ internal fun RamAgroPermissionWizard(
                         chooserHint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     }
                     if (step == PermissionWizardStep.LOCATION) {
-                        TextButton(enabled = !weatherFinding, onClick = { showManualWeatherTown = true }) {
+                        TextButton(onClick = { cancelWeather(); showManualWeatherTown = true }) {
                             Text(stringResource(R.string.wizard_manual_town))
                         }
                         if (locationReady && !locationServiceEnabled) TextButton(onClick = {
@@ -761,7 +771,7 @@ internal fun RamAgroPermissionWizard(
                     Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.wizard_back))
                 }
-                TextButton(onClick = { haptics.perform(HapticPattern.Tick); markSkippedStep(currentStep); goNext() }) {
+                TextButton(onClick = { if (savedStep == stepIndex) { haptics.perform(HapticPattern.Tick); markSkippedStep(currentStep); goNext() } }) {
                     Text(stringResource(R.string.wizard_skip))
                 }
             }

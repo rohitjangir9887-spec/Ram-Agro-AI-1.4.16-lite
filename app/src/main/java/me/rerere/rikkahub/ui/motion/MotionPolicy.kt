@@ -54,11 +54,11 @@ fun rememberSystemMotionPolicy(): MotionPolicy {
             Settings.Global.getUriFor(Settings.Global.TRANSITION_ANIMATION_SCALE),
             Settings.Global.getUriFor(Settings.Global.WINDOW_ANIMATION_SCALE)
         ).forEach { uri ->
-            resolver.registerContentObserver(uri, false, observer)
+            runCatching { resolver.registerContentObserver(uri, false, observer) }
         }
 
         onDispose {
-            resolver.unregisterContentObserver(observer)
+            runCatching { resolver.unregisterContentObserver(observer) }
         }
     }
 

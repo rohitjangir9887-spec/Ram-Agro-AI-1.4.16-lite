@@ -128,7 +128,8 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
     val posts = repo.prefs.postsFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _activeReport = MutableStateFlow<ScanReport?>(null)
-    val activeReport = combine(_activeReport, reports, saved.getStateFlow<String?>("selectedReport", null)) { recent, items, id ->
+    val selectedReportId = saved.getStateFlow<String?>("selectedReport", null)
+    val activeReport = combine(_activeReport, reports, selectedReportId) { recent, items, id ->
         recent?.takeIf { it.id == id } ?: items.firstOrNull { it.id == id }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -163,7 +164,12 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
 
     init {
         viewModelScope.launch {
-            repo.ensureSeeded()
+            try {
+                repo.ensureSeeded()
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) {
+                showToast(if (prefs.value.lang == "en") "Could not load local references." else "स्थानीय जानकारी नहीं खुली।")
+            }
             val stored = repo.prefs.prefsFlow.first()
             if (_selectedTownIndex.value == null) FarmForecastCatalog.indexOfPublicId(stored.selectedForecastTownId)?.let {
                 selectPublicTown(it, persist = false, language = stored.lang)
@@ -172,7 +178,11 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
         runCatching { cm?.registerDefaultNetworkCallback(networkCallback) }
     }
 
-    private fun checkOnline(ctx: Context): Boolean {
+    private fun checkOnline(ctx: Context): Boolean = try {
+        networkValidated(ctx)
+    } catch (_: RuntimeException) { false }
+
+    private fun networkValidated(ctx: Context): Boolean {
         val mgr = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
         val net = mgr.activeNetwork ?: return false
         val caps = mgr.getNetworkCapabilities(net) ?: return false

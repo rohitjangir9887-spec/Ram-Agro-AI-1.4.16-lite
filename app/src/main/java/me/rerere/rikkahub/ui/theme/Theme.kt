@@ -80,17 +80,19 @@ fun RikkahubTheme(
     DisposableEffect(context) {
         if (Build.VERSION.SDK_INT >= 34) {
             val manager = context.getSystemService(UiModeManager::class.java)
-            systemContrast = manager?.contrast ?: 0f
+            systemContrast = runCatching { manager?.contrast }.getOrNull() ?: 0f
             val listener = UiModeManager.ContrastChangeListener { systemContrast = it }
-            manager?.addContrastChangeListener(context.mainExecutor, listener)
-            onDispose { manager?.removeContrastChangeListener(listener) }
+            runCatching { manager?.addContrastChangeListener(context.mainExecutor, listener) }
+            onDispose { runCatching { manager?.removeContrastChangeListener(listener) } }
         } else onDispose { }
     }
     val configuration = LocalConfiguration.current
     val colorScheme = remember(context, configuration, darkTheme, appearance.dynamicColor, appearance.themeId) {
         when {
             appearance.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                runCatching {
+                    if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                }.getOrElse { findPresetTheme(appearance.themeId).getColorScheme(dark = darkTheme) }
             }
             darkTheme -> findPresetTheme(appearance.themeId).getColorScheme(dark = true)
             else -> findPresetTheme(appearance.themeId).getColorScheme(dark = false)

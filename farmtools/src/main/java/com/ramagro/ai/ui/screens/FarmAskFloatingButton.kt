@@ -12,6 +12,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -45,10 +58,32 @@ internal fun farmAskDockLabel(route: String, english: Boolean): String {
 internal fun FarmAskFloatingButton(lang: String, route: String, onClick: () -> Unit) {
     val c = AgroTheme.colors
     val green = if (c.isDark) Color(0xFF99E77F) else Color(0xFF357638)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val state by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    val active = state == androidx.lifecycle.Lifecycle.State.RESUMED &&
+        android.animation.ValueAnimator.areAnimatorsEnabled() &&
+        androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    // Only invalidate drawing. The text and the capsule keep their measured size.
+    val phase = if (active) rememberInfiniteTransition(label = "farm_rim").animateFloat(
+        initialValue = -0.2f, targetValue = 1.2f,
+        animationSpec = infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Restart),
+        label = "farm_light"
+    ) else null
     Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp)) {
         Surface(
             onClick = onClick,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("farm_page_ask_ai_$route"),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("farm_page_ask_ai_$route")
+                .drawWithContent {
+                    drawContent()
+                    if (phase != null && size.width > 0f) {
+                        val centerX = size.width * phase.value
+                        val light = Brush.horizontalGradient(
+                            listOf(Color.Transparent, green, Color.Transparent),
+                            startX = centerX - size.width * .18f, endX = centerX + size.width * .18f,
+                        )
+                        drawRoundRect(light, cornerRadius = CornerRadius(28.dp.toPx()), style = Stroke(2.dp.toPx()))
+                    }
+                },
             color = c.surface2,
             shape = RoundedCornerShape(28.dp),
             border = BorderStroke(1.dp, green.copy(alpha = 0.75f)),

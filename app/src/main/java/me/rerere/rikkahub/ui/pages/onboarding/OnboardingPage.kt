@@ -194,7 +194,7 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
             targetState = page,
             transitionSpec = {
                 (fadeIn(tween(260)) + androidx.compose.animation.slideInHorizontally(tween(280)) { it / 8 }) togetherWith
-                    (fadeOut(tween(180)) + androidx.compose.animation.slideOutHorizontally(tween(220)) { -it / 8 })
+                    fadeOut(tween(0))
             },
             label = "setup_page"
         ) { currentPage ->

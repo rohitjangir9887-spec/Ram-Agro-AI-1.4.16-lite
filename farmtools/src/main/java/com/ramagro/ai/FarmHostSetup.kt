@@ -19,7 +19,9 @@ object FarmHostSetup {
         if (embedded && !onboarded) validLanguage(selected) ?: saved else saved
 
     fun language(context: Context): String? =
-        validLanguage(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(LANGUAGE, null))
+        try {
+            validLanguage(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(LANGUAGE, null))
+        } catch (_: ClassCastException) { null }
 
     fun saveLanguage(context: Context, code: String): Boolean {
         require(validLanguage(code) != null)
