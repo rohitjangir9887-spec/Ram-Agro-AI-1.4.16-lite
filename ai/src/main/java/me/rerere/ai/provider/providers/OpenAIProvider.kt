@@ -11,6 +11,10 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.catch
 import me.rerere.ai.provider.nvidiaResponseStream
+import me.rerere.ai.provider.NvidiaRequestDeadline
+import me.rerere.ai.provider.NvidiaStreamTimeout
+import me.rerere.ai.provider.NVIDIA_STREAM_TOTAL_MS
+import me.rerere.ai.provider.NVIDIA_GENERATE_TOTAL_MS
 import me.rerere.ai.provider.nvidiaHealthFor
 import me.rerere.ai.provider.nvidiaHostedBaseUrl
 import me.rerere.ai.provider.nvidiaBalanceEndpoint
@@ -459,8 +463,9 @@ class OpenAIProvider(
         }
         val healthRevision = NvidiaModelHealth.captureForRequest(providerSetting)
         flow {
+            val deadline = NvidiaRequestDeadline(NVIDIA_STREAM_TOTAL_MS)
             val requestMessages = nvidiaAutoRequestMessages(messages)
-            val candidates = resolveNvidiaCandidates(providerSetting, requestMessages, params, healthRevision)
+            val candidates = resolveNvidiaCandidates(providerSetting, requestMessages, params, healthRevision, deadline)
             // An answer-producing photo pass must not spend the deadline on hidden reasoning.
             val photoAnswerRequired = nvidiaReadOnlyPhoto(requestMessages, params)
             emitAll(nvidiaResponseStream(
@@ -476,6 +481,7 @@ class OpenAIProvider(
                 },
                 retainPreamble = !photoAnswerRequired,
                 firstResponseMs = if (photoAnswerRequired) 22_000L else 15_000L,
+                deadline = deadline,
                 isTerminal = { nvidiaHealthFor(it) in setOf(NvidiaHealth.RATE_LIMITED, NvidiaHealth.AUTH_ERROR) },
                 onFailure = { model, e ->
                     val status = nvidiaHealthFor(e)
@@ -531,12 +537,14 @@ class OpenAIProvider(
         require(Modality.IMAGE !in params.model.outputModalities) {
             "NVIDIA Auto analyzes photos and supported videos. Select a configured image generation provider to create pictures."
         }
+        val deadline = NvidiaRequestDeadline(NVIDIA_GENERATE_TOTAL_MS)
         val healthRevision = NvidiaModelHealth.captureForRequest(providerSetting)
         val requestMessages = nvidiaAutoRequestMessages(messages)
         val photoAnswerRequired = nvidiaReadOnlyPhoto(requestMessages, params)
         raceNvidiaModels(
-            resolveNvidiaCandidates(providerSetting, requestMessages, params, healthRevision),
+            resolveNvidiaCandidates(providerSetting, requestMessages, params, healthRevision, deadline),
             nvidiaParallelism(requestMessages, params),
+            deadline = deadline,
             onFailure = { model, status ->
                 NvidiaModelHealth.update(healthRevision, model.modelId, status)
                 if (status.invalidatesNvidiaCatalog()) nvidiaCatalogCache.invalidate(healthRevision)
@@ -590,6 +598,7 @@ class OpenAIProvider(
         messages: List<UIMessage>,
         params: TextGenerationParams,
         revision: NvidiaModelHealth.Revision?,
+        deadline: NvidiaRequestDeadline,
     ): List<Model> {
         requireCurrentNvidiaConnection(revision, provider)
         val reusable = provider.canReuseNvidiaCatalog()
@@ -606,7 +615,7 @@ class OpenAIProvider(
         // perform one real GET before any inference. Never cache a failed listing.
         val refresh = if (reusable) nvidiaCatalogCache.beginRefresh(revision) else null
         val fresh = try {
-            withTimeoutOrNull(8_000L) {
+            withTimeoutOrNull(deadline.remainingMs(8_000L)) {
                 fetchModelList(provider) { requireCurrentNvidiaConnection(revision, provider) }
             }
         } catch (e: CancellationException) {
@@ -621,6 +630,9 @@ class OpenAIProvider(
             null
         }
         requireCurrentNvidiaConnection(revision, provider)
+        if (deadline.remainingMs() == 0L) {
+            throw NvidiaStreamTimeout("NVIDIA request reached its time limit. Retry when ready.")
+        }
         if (fresh != null) {
             if (reusable) nvidiaCatalogCache.remember(revision, refresh, fresh)
             return rank(fresh)

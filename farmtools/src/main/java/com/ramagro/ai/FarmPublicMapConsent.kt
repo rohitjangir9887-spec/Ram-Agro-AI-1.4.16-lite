@@ -7,7 +7,13 @@ object FarmPublicMapConsent {
     private const val PREFS = "ramagro_public_map"
     private const val ENABLED = "osm_public_viewport_enabled_v1"
     private fun store(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    fun enabled(context: Context): Boolean = store(context).getBoolean(ENABLED, false)
+    // A restored malformed value or inaccessible preference store must never
+    // crash the farmer's home/setup or silently enable public tile requests.
+    fun enabled(context: Context): Boolean = try {
+        store(context).getBoolean(ENABLED, false)
+    } catch (_: RuntimeException) {
+        false
+    }
     fun setEnabled(context: Context, enabled: Boolean) {
         store(context).edit().putBoolean(ENABLED, enabled).apply()
     }

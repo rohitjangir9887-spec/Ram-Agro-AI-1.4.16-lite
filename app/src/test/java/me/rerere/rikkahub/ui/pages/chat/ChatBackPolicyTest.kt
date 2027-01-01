@@ -4,6 +4,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ChatBackPolicyTest {
+    @Test fun localPhotoResultBelongsOnlyToInitiatingChat() {
+        org.junit.Assert.assertTrue(localPhotoPickerAcceptsResult("a", "a"))
+        org.junit.Assert.assertFalse(localPhotoPickerAcceptsResult("a", "b"))
+        org.junit.Assert.assertFalse(localPhotoPickerAcceptsResult(null, "a"))
+        assertEquals("a", localPhotoPickerOwnerAfterNavigation("a", "a"))
+        val abandoned = localPhotoPickerOwnerAfterNavigation("a", "b")
+        assertEquals("", abandoned)
+        org.junit.Assert.assertFalse(localPhotoPickerAcceptsResult(localPhotoPickerOwnerAfterNavigation(abandoned, "a"), "a"))
+        assertEquals(null, localPhotoPickerOwnerAfterNavigation(null, "a"))
+    }
+
     @Test fun invalidLaunchTargetsNeverReachStrictUuidParsing() {
         val home = me.rerere.rikkahub.Screen.Chat(id = kotlin.uuid.Uuid.random().toString())
         fun open(id: String?) = me.rerere.rikkahub.determineInitialChatScreen(home, id, null)

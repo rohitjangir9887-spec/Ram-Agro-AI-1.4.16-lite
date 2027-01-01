@@ -8,6 +8,8 @@ import java.util.concurrent.TimeUnit
 /** Deliberately not the AI client: it has no provider/auth/interceptor, cookies, or query logging. */
 internal object WeatherAndroid {
     private const val WEATHER_PREFS = "lastchat_weather_v1"
+    internal const val SELECTION_REVISION = "selection_revision_v1"
+    internal fun newRevision(): String = java.util.UUID.randomUUID().toString()
     private const val INITIAL_CONSENT = "initial_weather_consent_at"
     private const val INITIAL_ATTEMPT_LIMIT = "initial_weather_attempt_limit_v2"
     private const val INITIAL_ATTEMPT_COUNT = "initial_weather_attempt_count_v2"
@@ -74,7 +76,8 @@ internal object WeatherAndroid {
         val store = prefs(context)
         if (store.getString(ACTIVE_CLAIM, null) != claim || store.getString("selected", null) != null ||
             !place.isApproximateWeatherArea()) return@synchronized false
-        store.edit().clear().putString("selected", WeatherJson.encodePlace(place)).commit()
+        store.edit().clear().putString("selected", WeatherJson.encodePlace(place))
+            .putString(SELECTION_REVISION, newRevision()).commit()
     }
 
     private val http by lazy {
@@ -88,13 +91,19 @@ internal object WeatherAndroid {
 }
 
 private class DeviceWeatherStore(private val prefs: SharedPreferences) : WeatherStore {
-    override fun selected() = prefs.getString("selected", null)?.let { runCatching { WeatherJson.decodePlace(it) }.getOrNull() }
+    override fun selection(): WeatherSelection = synchronized(WeatherAndroid.lock) {
+        WeatherSelection(
+            runCatching { prefs.getString("selected", null)?.let(WeatherJson::decodePlace) }.getOrNull(),
+            runCatching { prefs.getString(WeatherAndroid.SELECTION_REVISION, null) }.getOrNull() ?: "legacy",
+        )
+    }
     override fun select(place: WeatherPlace) = synchronized(WeatherAndroid.lock) {
         val prior = selected()
         if (prior != place) {
             val writer = prefs.edit()
             if (!sameWeatherArea(prior, place)) writer.clear()
-            writer.putString("selected", WeatherJson.encodePlace(place)).apply()
+            writer.putString("selected", WeatherJson.encodePlace(place))
+                .putString(WeatherAndroid.SELECTION_REVISION, WeatherAndroid.newRevision()).apply()
         }
     }
     override fun read(): StoredWeather? = synchronized(WeatherAndroid.lock) {
@@ -105,5 +114,12 @@ private class DeviceWeatherStore(private val prefs: SharedPreferences) : Weather
     override fun write(value: StoredWeather) = synchronized(WeatherAndroid.lock) {
         if (selected() == value.place) prefs.edit().putString("forecast", value.body).putLong("received", value.receivedAt).apply()
     }
-    override fun clear() = synchronized(WeatherAndroid.lock) { prefs.edit().clear().apply() }
+    override fun writeIfCurrent(value: StoredWeather, selection: WeatherSelection): Boolean = synchronized(WeatherAndroid.lock) {
+        if (selection != this.selection() || selection.place != value.place) return@synchronized false
+        prefs.edit().putString("forecast", value.body).putLong("received", value.receivedAt).apply()
+        true
+    }
+    override fun clear() = synchronized(WeatherAndroid.lock) {
+        prefs.edit().clear().putString(WeatherAndroid.SELECTION_REVISION, WeatherAndroid.newRevision()).apply()
+    }
 }

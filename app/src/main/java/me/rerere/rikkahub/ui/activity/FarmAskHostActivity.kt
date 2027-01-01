@@ -170,7 +170,18 @@ class FarmAskHostActivity : ComponentActivity() {
                     // A restored or explicitly resumed activity can only review a saved draft.
                     // Never execute a previous confirmation again.
                     val draft = pendingStore.load()?.takeIf { it.file == staged && it.request == text }
-                    if (draft != null) showPendingPhoto(draft, pendingStore) else finish()
+                    if (draft != null) {
+                        lifecycleScope.launch {
+                            val recovered = try {
+                                reconcileAcceptedPhoto(draft, pendingStore)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                false
+                            }
+                            if (!recovered) showPendingPhoto(draft, pendingStore)
+                        }
+                    } else finish()
                     return
                 }
                 lifecycleScope.launch {
@@ -190,6 +201,7 @@ class FarmAskHostActivity : ComponentActivity() {
                                 return@launch
                             }
                             retained = true
+                            if (reconcileAcceptedPhoto(draft, pendingStore)) return@launch
                             val target = resolveConfirmedFarmPhotoAssistant(settingsStore.settingsFlow.first { !it.init })
                             if (target == null) {
                                 showPendingPhoto(draft, pendingStore)
@@ -477,37 +489,60 @@ class FarmAskHostActivity : ComponentActivity() {
         }
     }
 
-    // Keep the private draft through decode, disk import and chat setup. Only the winner
-    // of the final atomic claim can dispatch. Rotation or a full disk cannot consume a draft early.
+    // The request ID survives the process; opening a receipt never restarts a provider request.
+    private suspend fun reconcileAcceptedPhoto(
+        draft: FarmPendingVisionDraft,
+        store: FarmPendingVisionStore,
+    ): Boolean {
+        val reservation = store.reserve(draft) ?: return false
+        try {
+            val id = Uuid.parse(draft.requestId)
+            if (!chatService.hasAcceptedFarmPhoto(id, draft.request)) return false
+            store.commitAccepted(reservation)
+            openAcceptedPhotoConversation(id)
+            finish()
+            return true
+        } finally {
+            store.release(reservation)
+        }
+    }
+
+    // A cancelled/failed import or database transaction leaves the original review intact.
+    // Only the newly accepted explicit Send path may launch provider generation.
     private suspend fun sendReviewedPhoto(
         draft: FarmPendingVisionDraft,
         store: FarmPendingVisionStore,
         assistant: Assistant,
     ) {
-        check(store.load() == draft)
-        val text = draft.request
-        val photo = ChatAttachmentManager.importChatFile(Uri.fromFile(draft.file), "crop-photo.jpg", "image/jpeg")
-            ?.uri ?: error("Could not attach the reviewed photo")
-        me.rerere.rikkahub.data.ai.FarmVisionOrigin.remember(this, photo)
-        if (FarmVisionContract.wantsPublicReference(text)) {
-            me.rerere.rikkahub.data.ai.FarmVisionOrigin.rememberPublicReference(this, photo)
-        }
-        // Do not initialize preset messages, memory, or prior conversations.
-        val id = Uuid.random()
-        val conversation = Conversation.ofId(id = id, assistantId = assistant.id, messages = emptyList())
-        chatService.ensureConversationPersistenceMode(id, ChatPersistenceMode.PERSIST_ON_REPLY)
-        chatService.saveConversation(id, conversation, preserveConsolidation = true)
-        val content = listOf(UIMessagePart.Text(text), UIMessagePart.Image(photo.toString()))
-        kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        val claimed = store.claim(draft) ?: error("Review changed or expired")
+        val reservation = store.reserve(draft) ?: error("Review changed, expired, or already sending")
         try {
-            chatService.sendMessage(id, content, persistenceMode = ChatPersistenceMode.PERSIST_ON_REPLY,
-                userInitiated = true, originalComposerContent = content)
-        } catch (failure: Exception) {
-            store.restoreUnsent(claimed)
-            throw failure
+            val id = Uuid.parse(draft.requestId)
+            val text = draft.request
+            if (chatService.hasAcceptedFarmPhoto(id, text)) {
+                store.commitAccepted(reservation)
+                openAcceptedPhotoConversation(id)
+                return
+            }
+            val photo = ChatAttachmentManager.importChatFile(Uri.fromFile(draft.file), "crop-photo.jpg", "image/jpeg")
+                ?.uri ?: error("Could not attach the reviewed photo")
+            me.rerere.rikkahub.data.ai.FarmVisionOrigin.remember(this, photo)
+            if (FarmVisionContract.wantsPublicReference(text)) {
+                me.rerere.rikkahub.data.ai.FarmVisionOrigin.rememberPublicReference(this, photo)
+            }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val newlyAccepted = chatService.acceptReviewedFarmPhoto(id, assistant.id, text, photo.toString())
+            // Room, not an asynchronous job, acknowledged the private local turn and image.
+            // If cleanup fails, the same ID can still reconcile; do not submit it twice.
+            store.commitAccepted(reservation)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (newlyAccepted) chatService.generateAcceptedFarmPhoto(id, text)
+            openAcceptedPhotoConversation(id)
+        } finally {
+            store.release(reservation)
         }
-        claimed.file.delete()
+    }
+
+    private fun openAcceptedPhotoConversation(id: Uuid) {
         startActivity(Intent(this, RouteActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(RouteActivity.EXTRA_CONVERSATION_ID, id.toString())

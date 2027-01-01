@@ -4,6 +4,10 @@ import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.location.LocationManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.core.location.LocationManagerCompat
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
@@ -25,6 +29,7 @@ internal object DevicePermissionPrefs {
     private const val KEY_NVIDIA_REVIEWED = "nvidia_reviewed"
     private const val KEY_ATTEMPTED_PREFIX = "attempted_"
     private const val KEY_SKIPPED_PREFIX = "skipped_"
+    private const val KEY_OBSERVED_PREFIX = "observed_grant_"
 
     const val KEY_NOTIFICATIONS = "notifications"
     const val KEY_CAMERA = "camera"
@@ -65,9 +70,15 @@ internal object DevicePermissionPrefs {
         }.getOrDefault(false)
 
     fun status(context: Context, key: String, granted: Boolean, permission: String,
-        runtimeSupported: Boolean = true): OptionalPermissionStatus =
-        optionalPermissionStatus(granted, hasAttempted(context, key), skipped(context, key),
-            runtimeSupported && !granted && rationale(context, permission), runtimeSupported)
+        runtimeSupported: Boolean = true, serviceEnabled: Boolean = true): OptionalPermissionStatus {
+        val observed = flag(context, KEY_OBSERVED_PREFIX + key)
+        if (granted && runtimeSupported && !observed) {
+            prefs(context).edit().putBoolean(KEY_OBSERVED_PREFIX + key, true).apply()
+        }
+        return optionalPermissionStatus(granted, hasAttempted(context, key), skipped(context, key),
+            runtimeSupported && !granted && rationale(context, permission), runtimeSupported,
+            previouslyGranted = observed, serviceEnabled = serviceEnabled)
+    }
 
     fun isNvidiaReviewed(context: Context): Boolean = flag(context, KEY_NVIDIA_REVIEWED)
     fun markNvidiaReviewed(context: Context) {
@@ -100,7 +111,9 @@ internal object DevicePermissionPrefs {
     fun channelStatus(context: Context, id: String): ChannelStatus = runCatching {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return ChannelStatus.UNAVAILABLE
         val channel = manager.getNotificationChannel(id) ?: return ChannelStatus.NOT_CREATED
-        if (channel.importance == NotificationManager.IMPORTANCE_NONE) ChannelStatus.BLOCKED else ChannelStatus.AVAILABLE
+        val groupBlocked = channel.group?.let { manager.getNotificationChannelGroup(it)?.isBlocked } == true
+        if (channel.importance == NotificationManager.IMPORTANCE_NONE || groupBlocked) ChannelStatus.BLOCKED
+        else ChannelStatus.AVAILABLE
     }.getOrDefault(ChannelStatus.UNAVAILABLE)
 
     fun isCameraGranted(context: Context): Boolean =
@@ -109,6 +122,13 @@ internal object DevicePermissionPrefs {
     fun isLocationGranted(context: Context): Boolean =
         isPermissionGranted(context, Manifest.permission.ACCESS_COARSE_LOCATION) ||
             isPermissionGranted(context, Manifest.permission.ACCESS_FINE_LOCATION)
+
+    /** Master device location is separate from the app's runtime grant. */
+    fun isLocationServiceEnabled(context: Context): Boolean = runCatching {
+        context.getSystemService(LocationManager::class.java)?.let {
+            LocationManagerCompat.isLocationEnabled(it)
+        } == true
+    }.getOrDefault(false)
 
     fun isFineLocationGranted(context: Context): Boolean =
         isPermissionGranted(context, Manifest.permission.ACCESS_FINE_LOCATION)
@@ -141,12 +161,24 @@ internal object DevicePermissionPrefs {
             pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
         }.getOrDefault(false)
 
-    /** Returns an Intent for the native battery optimization exemption popup (declared in manifest). */
-    fun createBatteryPopupIntent(context: Context): android.content.Intent =
-        android.content.Intent(
-            android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            android.net.Uri.parse("package:${context.packageName}"),
-        )
+    // OEMs may silently ignore the direct exemption popup. Open review screens instead;
+    // no return code claims an exemption, and callers re-read the actual state on resume.
+    fun batteryReviewIntents(context: Context): List<Intent> = listOf(
+        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+    )
+
+    fun openBatteryReview(context: Context): Boolean =
+        openFirstSettings(context, batteryReviewIntents(context))
+
+    fun openLocationReview(context: Context): Boolean = openFirstSettings(context, listOf(
+        Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS),
+        Intent(Settings.ACTION_SETTINGS),
+    ))
+
+    private fun openFirstSettings(context: Context, intents: List<Intent>): Boolean = intents.any { intent ->
+        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+    }
 
     /** Returns only core runtime permissions that are not yet granted (and optionally not yet asked). */
     fun pendingCoreRuntimePermissions(
@@ -183,7 +215,7 @@ internal object DevicePermissionPrefs {
     fun coreReadyCount(context: Context): Pair<Int, Int> {
         val states = listOf(
             isNotificationsEnabled(context),
-            isLocationGranted(context),
+            isLocationGranted(context) && isLocationServiceEnabled(context),
             isCameraGranted(context),
         )
         return states.count { it } to states.size

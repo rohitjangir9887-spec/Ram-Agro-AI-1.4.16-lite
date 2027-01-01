@@ -61,21 +61,27 @@ class PremiumHaptics(
     private val vibrator: Vibrator?,
     private val enabled: Boolean
 ) {
+    // Haptics are cosmetic: an OEM feedback implementation must never abort a click.
+    private fun safeFallback(feedbackType: HapticFeedbackType) {
+        if (!enabled) return
+        try {
+            hapticFeedback.performHapticFeedback(feedbackType)
+        } catch (error: RuntimeException) {
+            Log.w("PremiumHaptics", "Haptic fallback unavailable: ${error.javaClass.simpleName}")
+        }
+    }
+
     private fun safeVibrate(effect: () -> Unit, fallback: HapticFeedbackType) {
         if (!enabled) return
         try {
             if (vibrator?.hasVibrator() == true) {
                 effect()
             } else {
-                hapticFeedback.performHapticFeedback(fallback)
+                safeFallback(fallback)
             }
-        } catch (e: Exception) {
-            Log.w("PremiumHaptics", "Vibration failed, using fallback", e)
-            try {
-                hapticFeedback.performHapticFeedback(fallback)
-            } catch (e2: Exception) {
-                // Silently fail
-            }
+        } catch (error: RuntimeException) {
+            Log.w("PremiumHaptics", "Vibration unavailable: ${error.javaClass.simpleName}")
+            safeFallback(fallback)
         }
     }
     
@@ -90,7 +96,7 @@ class PremiumHaptics(
                         HapticFeedbackType.TextHandleMove
                     )
                 } else {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    safeFallback(HapticFeedbackType.TextHandleMove)
                 }
             }
             
@@ -102,7 +108,7 @@ class PremiumHaptics(
                         HapticFeedbackType.LongPress
                     )
                 } else {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                    safeFallback(HapticFeedbackType.LongPress)
                 }
             }
             
@@ -114,7 +120,7 @@ class PremiumHaptics(
                         HapticFeedbackType.LongPress
                     )
                 } else {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                    safeFallback(HapticFeedbackType.LongPress)
                 }
             }
             
@@ -133,7 +139,7 @@ class PremiumHaptics(
                         HapticFeedbackType.LongPress
                     )
                 } else {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                    safeFallback(HapticFeedbackType.LongPress)
                 }
             }
             
@@ -145,7 +151,7 @@ class PremiumHaptics(
                         HapticFeedbackType.LongPress
                     )
                 } else {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                    safeFallback(HapticFeedbackType.LongPress)
                 }
             }
             
@@ -164,7 +170,7 @@ class PremiumHaptics(
                         HapticFeedbackType.LongPress
                     )
                 } else {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                    safeFallback(HapticFeedbackType.LongPress)
                 }
             }
             
@@ -176,7 +182,7 @@ class PremiumHaptics(
                         HapticFeedbackType.TextHandleMove
                     )
                 } else {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    safeFallback(HapticFeedbackType.TextHandleMove)
                 }
             }
             
@@ -188,7 +194,7 @@ class PremiumHaptics(
                         HapticFeedbackType.LongPress
                     )
                 } else {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                    safeFallback(HapticFeedbackType.LongPress)
                 }
             }
             
@@ -203,7 +209,7 @@ class PremiumHaptics(
                         HapticFeedbackType.LongPress
                     )
                 } else {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                    safeFallback(HapticFeedbackType.LongPress)
                 }
             }
             
@@ -230,7 +236,7 @@ class PremiumHaptics(
                         HapticFeedbackType.TextHandleMove
                     )
                 } else {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    safeFallback(HapticFeedbackType.TextHandleMove)
                 }
             }
             
@@ -245,7 +251,7 @@ class PremiumHaptics(
                         HapticFeedbackType.TextHandleMove
                     )
                 } else {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    safeFallback(HapticFeedbackType.TextHandleMove)
                 }
             }
         }
@@ -275,7 +281,7 @@ fun rememberPremiumHaptics(enabled: Boolean? = null): PremiumHaptics {
                 context.getSystemService(Vibrator::class.java)
             }
         } catch (e: Exception) {
-            Log.w("PremiumHaptics", "Failed to get vibrator service", e)
+            Log.w("PremiumHaptics", "Vibrator service unavailable: ${e.javaClass.simpleName}")
             null
         }
     }

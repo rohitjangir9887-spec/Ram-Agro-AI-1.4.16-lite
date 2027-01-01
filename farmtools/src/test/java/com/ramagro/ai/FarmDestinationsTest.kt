@@ -4,6 +4,26 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class FarmDestinationsTest {
+    @Test fun newScannerEntriesDoNotReusePriorGallerySelection() {
+        val selected = FarmScannerEntry("pest", "content://fixture/photo")
+        assertEquals(selected, farmScannerEntryForNavigation("home", "scanner", selected))
+        for (route in listOf("home", "services", "search", "reports", "profile", "report")) {
+            assertEquals(FarmScannerEntry(), farmScannerEntryForNavigation(route, "scanner"))
+        }
+        assertNull(farmScannerEntryForNavigation("scanner", "scanner"))
+        assertNull(farmScannerEntryForNavigation("home", "services", selected))
+    }
+
+    @Test fun abandonedHomePhotoCannotBeAcceptedOnLaterHomeVisit() {
+        val waiting = FarmHomePhotoRequest.AWAITING_RESULT
+        assertTrue(waiting.accepts("home"))
+        assertFalse(waiting.accepts("services"))
+        val abandoned = waiting.afterRouteChange("services")
+        assertEquals(FarmHomePhotoRequest.IGNORE_RESULT, abandoned)
+        assertFalse(abandoned.afterRouteChange("home").accepts("home"))
+        assertFalse(FarmHomePhotoRequest.IDLE.accepts("home"))
+    }
+
     @Test fun homeQuickActionsUseOnlyExistingNativeRoutes() {
         assertEquals("scanner", FarmEntry.parse("CropObservation").route)
         assertEquals("map", FarmEntry.parse("FieldMap").route)

@@ -24,11 +24,20 @@ class WeatherRepositoryTest {
     private class Memory : WeatherStore {
         var pick: WeatherPlace? = null
         var cache: StoredWeather? = null
-        override fun selected() = pick
-        override fun select(place: WeatherPlace) { if (pick != place) cache=null; pick=place }
+        private var revision = 0L
+        override fun selection() = WeatherSelection(pick, revision.toString())
+        override fun select(place: WeatherPlace) {
+            if (pick != place) { cache=null; revision++ }
+            pick=place
+        }
         override fun read() = cache
         override fun write(value: StoredWeather) { if (pick == value.place) cache=value }
-        override fun clear() { pick=null; cache=null }
+        override fun writeIfCurrent(value: StoredWeather, selection: WeatherSelection): Boolean {
+            if (this.selection() != selection || pick != value.place) return false
+            cache = value
+            return true
+        }
+        override fun clear() { pick=null; cache=null; revision++ }
     }
     @Test fun homeCacheNeverCallsNetworkAndOnlyShowsRecentSelectedWeather() {
         val now = modelClock
@@ -114,7 +123,7 @@ class WeatherRepositoryTest {
         val repo=WeatherRepository(WeatherTransport { throw WeatherFailure(WeatherIssue.RateLimited) },store) { then+3_600_000 }
         val got=repo.load(city); assertEquals(WeatherOrigin.OfflineCache,got.origin)
         assertEquals(then,got.fetchedAtMs); assertEquals(WeatherIssue.RateLimited,got.refreshIssue)
-        assertEquals(WeatherIssue.RateLimited, failsSuspending<WeatherFailure> { repo.load(other) }.issue)
+        assertEquals(WeatherIssue.InvalidData, failsSuspending<WeatherFailure> { repo.load(other) }.issue)
     }
     @Test fun expiredOrFutureCacheNotShownAndNoFakeReportOnNetworkFailure() = runBlocking {
         val now=modelClock
@@ -129,7 +138,39 @@ class WeatherRepositoryTest {
         val cancelled=WeatherRepository(WeatherTransport { throw CancellationException("screen closed") },store)
         failsSuspending<CancellationException> { cancelled.load(city) }
         val changed=WeatherRepository(WeatherTransport { store.clear(); sample },store) { modelClock }
-        changed.load(city); assertNull(store.selected()); assertNull(store.read())
+        assertEquals(WeatherIssue.InvalidData, failsSuspending<WeatherFailure> { changed.load(city) }.issue)
+        assertNull(store.selected()); assertNull(store.read())
+    }
+    @Test fun contradictoryRequestedTownIsRejectedBeforeNetwork() = runBlocking<Unit> {
+        var calls = 0
+        val store = Memory().apply { select(city) }
+        val repo = WeatherRepository(WeatherTransport { calls++; sample }, store) { modelClock }
+        assertEquals(WeatherIssue.InvalidData, failsSuspending<WeatherFailure> { repo.load(other) }.issue)
+        assertEquals(0, calls)
+        assertNull(store.read())
+    }
+    @Test fun sameTownReselectionNeverAcceptsObsoleteForecastOrAqi() = runBlocking<Unit> {
+        for (reselect in listOf<(Memory) -> Unit>(
+            { it.select(other); it.select(city) }, { it.clear(); it.select(city) },
+        )) {
+            val store = Memory().apply { select(city) }
+            val before = store.selection()
+            val repo = WeatherRepository(WeatherTransport { reselect(store); sample }, store) { modelClock }
+            assertEquals(WeatherIssue.InvalidData, failsSuspending<WeatherFailure> { repo.load(city) }.issue)
+            assertEquals(city, store.selected())
+            assertNotEquals(before, store.selection())
+            assertNull(store.read())
+            val aqi = """{"timezone":"Asia/Kolkata","current":{"time":"2026-12-29T14:30","us_aqi":96}}"""
+            val air = WeatherRepository(WeatherTransport { reselect(store); aqi }, store) { modelClock }
+            assertEquals(WeatherIssue.InvalidData, failsSuspending<WeatherFailure> { air.loadAirQuality(city) }.issue)
+            assertNull(store.read())
+        }
+    }
+    @Test fun supersededRequestNeverReturnsObsoleteOfflineFallback() = runBlocking<Unit> {
+        val store = Memory().apply { select(city); write(StoredWeather(city, modelClock - 30 * 60_000L, sample)) }
+        val repo = WeatherRepository(WeatherTransport { store.clear(); store.select(city); throw IOException() }, store) { modelClock }
+        assertEquals(WeatherIssue.InvalidData, failsSuspending<WeatherFailure> { repo.load(city) }.issue)
+        assertNull(store.read())
     }
     @Test fun requestUsesOnlyPlaceCoordinatesExplicitUnitsAndSevenDays() {
         val uri=URI(WeatherEndpoints.forecast(city)); assertEquals("api.open-meteo.com",uri.host)

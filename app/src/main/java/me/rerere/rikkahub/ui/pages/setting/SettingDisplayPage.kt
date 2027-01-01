@@ -298,17 +298,22 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                             }
                         } else null,
                     )
+                    val updateLabel = stringResource(R.string.setting_display_check_updates_title)
                     SettingGroupItem(
-                        title = stringResource(R.string.setting_display_check_updates_title),
-                        subtitle = stringResource(R.string.setting_display_check_updates_desc),
+                        title = updateLabel,
+                        subtitle = stringResource(R.string.fh_update_opt_in_description),
                         trailing = {
                             HapticSwitch(
-                                checked = displaySetting.checkForUpdates,
-                                onCheckedChange = {
-                                    updateDisplaySetting(displaySetting.copy(checkForUpdates = it))
-                                }
+                                checked = displaySetting.farmerUpdateCheckOptIn,
+                                modifier = Modifier.semantics { contentDescription = updateLabel },
+                                onCheckedChange = { enabled ->
+                                    updateDisplaySetting(displaySetting.copy(
+                                        farmerUpdateCheckOptIn = enabled,
+                                        checkForUpdates = enabled,
+                                    ))
+                                },
                             )
-                        }
+                        },
                     )
                     SettingGroupInputItem(
                         title = stringResource(R.string.setting_display_model_catalog_title),

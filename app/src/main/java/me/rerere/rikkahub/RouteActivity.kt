@@ -38,6 +38,7 @@ import androidx.navigation.toRoute
 
 import me.rerere.rikkahub.ui.components.ui.AppToasterHost
 import me.rerere.rikkahub.ui.components.ui.ToastAction
+import me.rerere.rikkahub.ui.components.ui.AppReleaseForegroundEffect
 import me.rerere.rikkahub.ui.components.ui.ToastType
 import me.rerere.rikkahub.ui.components.ui.rememberAppToasterState
 import me.rerere.ai.util.KeyRoulette
@@ -760,6 +761,10 @@ class RouteActivity : ComponentActivity() {
                 LocalTTSState provides tts,
                 LocalSTTState provides stt,
             ) {
+                AppReleaseForegroundEffect(
+                    settingsReady = !settings.init && settings.setupCompleted,
+                    optedIn = settings.displaySetting.farmerUpdateCheckOptIn,
+                )
                 // Listen for API key authentication / quota errors and notify user
                 LaunchedEffect(Unit) {
                     KeyRoulette.default().authErrorEvents.collect { event ->

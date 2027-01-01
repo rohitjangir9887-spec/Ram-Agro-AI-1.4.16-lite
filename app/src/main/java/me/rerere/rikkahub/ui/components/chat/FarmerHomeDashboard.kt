@@ -72,6 +72,7 @@ import me.rerere.rikkahub.weather.locateForWeather
 import me.rerere.rikkahub.weather.WeatherKind
 import me.rerere.rikkahub.weather.WeatherSnapshot
 import me.rerere.rikkahub.weather.WeatherPlace
+import me.rerere.rikkahub.weather.WeatherSelection
 import android.os.SystemClock
 import me.rerere.rikkahub.weather.homeDaylight
 import me.rerere.rikkahub.weather.homeRainChance
@@ -97,7 +98,7 @@ internal fun FarmerHomeDashboard(
     val areaLabel = stringResource(R.string.wx_current_area)
     // The place picker disclosed foreground forecasts for the chosen area. No new GPS reads,
     // location tracking or background transport. Retry failed refreshes at most once per 5 minutes.
-    var previousPlace by remember { mutableStateOf<WeatherPlace?>(null) }
+    var previousSelection by remember { mutableStateOf<WeatherSelection?>(null) }
     var lastAttemptAt by remember { mutableLongStateOf(-1L) }
     var refreshing by remember { mutableStateOf(false) }
     var refreshMessage by remember { mutableStateOf<Int?>(null) }
@@ -106,72 +107,79 @@ internal fun FarmerHomeDashboard(
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             resumed = true
             try {
-                val source = AndroidWeatherLocation(context.applicationContext)
                 var manual = false
                 while (true) {
-                    val claimed = if (!showLocationConsent) withContext(Dispatchers.IO) {
-                        WeatherAndroid.claimInitialLocation(context, source.hasPermission())
-                    } else null
-                    if (claimed != null) {
-                        initialLocating = true
-                        try {
-                            val result = locateForWeather(source, areaLabel)
-                            when (result) {
-                                is DeviceLocationResult.Area -> if (
-                                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && source.hasPermission()
-                                ) withContext(Dispatchers.IO) { WeatherAndroid.chooseInitialLocation(context, result.place, claimed) }
-                                is DeviceLocationResult.Failed -> initialLocationIssue = result.issue
-                            }
-                        } finally {
-                            WeatherAndroid.releaseInitialLocation(context, claimed)
-                            initialLocating = false
-                        }
-                    }
-                    now = System.currentTimeMillis()
-                    val repository = WeatherAndroid.repository(context)
-                    val place = withContext(Dispatchers.IO) { repository.selectedPlace() }
-                    if (place != previousPlace) { previousPlace = place; lastAttemptAt = -1L; weather = null; refreshMessage = null }
-                    hasPlace = place != null
-                    if (hasPlace) initialLocationIssue = null
-                    val cached = withContext(Dispatchers.IO) { repository.cachedHomeSnapshot() }
-                    val tick = SystemClock.elapsedRealtime()
-                    weather = cached
-                    val automatic = (cached == null || cached.origin == WeatherOrigin.OfflineCache) &&
-                        (lastAttemptAt < 0L || tick - lastAttemptAt >= 300_000L)
-                    if (place != null && (manual || automatic)) {
-                        if (manual && lastAttemptAt >= 0L && tick - lastAttemptAt < 30_000L) {
-                            refreshMessage = R.string.fh_refresh_wait
-                        } else {
-                            lastAttemptAt = tick
-                            refreshing = true
-                            refreshMessage = null
+                    try {
+                        val source = AndroidWeatherLocation(context.applicationContext)
+                        val claimed = if (!showLocationConsent) withContext(Dispatchers.IO) {
+                            WeatherAndroid.claimInitialLocation(context, source.hasPermission())
+                        } else null
+                        if (claimed != null) {
+                            initialLocating = true
                             try {
-                                val result = withContext(Dispatchers.IO) { repository.refreshSelectedHome(forceRefresh = manual) }
-                                val stillSelected = withContext(Dispatchers.IO) { repository.selectedPlace() == place }
-                                if (stillSelected) {
-                                    weather = result ?: cached
-                                    if (manual) refreshMessage = when {
-                                        result == null -> R.string.fh_refresh_failed
-                                        result.origin == WeatherOrigin.OfflineCache -> result.refreshIssue?.label() ?: R.string.fh_refresh_failed
-                                        result.origin == WeatherOrigin.Network -> R.string.fh_refresh_done
-                                        else -> R.string.fh_refresh_recent
-                                    }
-                                } else { weather = null; refreshMessage = null }
-                            } finally { refreshing = false }
+                                val result = locateForWeather(source, areaLabel)
+                                when (result) {
+                                    is DeviceLocationResult.Area -> if (
+                                        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && source.hasPermission()
+                                    ) withContext(Dispatchers.IO) { WeatherAndroid.chooseInitialLocation(context, result.place, claimed) }
+                                    is DeviceLocationResult.Failed -> initialLocationIssue = result.issue
+                                }
+                            } finally {
+                                WeatherAndroid.releaseInitialLocation(context, claimed)
+                                initialLocating = false
+                            }
                         }
+                        now = System.currentTimeMillis()
+                        val repository = WeatherAndroid.repository(context)
+                        val selected = withContext(Dispatchers.IO) { repository.selection() }
+                        val place = selected.place
+                        if (selected != previousSelection) {
+                            previousSelection = selected; lastAttemptAt = -1L; weather = null; refreshMessage = null
+                        }
+                        hasPlace = place != null
+                        if (hasPlace) initialLocationIssue = null
+                        val cached = withContext(Dispatchers.IO) {
+                            repository.cachedHomeSnapshot()?.takeIf { repository.selection() == selected }
+                        }
+                        val tick = SystemClock.elapsedRealtime()
+                        weather = cached
+                        val automatic = (cached == null || cached.origin == WeatherOrigin.OfflineCache) &&
+                            (lastAttemptAt < 0L || tick - lastAttemptAt >= 300_000L)
+                        if (place != null && (manual || automatic)) {
+                            if (manual && lastAttemptAt >= 0L && tick - lastAttemptAt < 30_000L) {
+                                refreshMessage = R.string.fh_refresh_wait
+                            } else {
+                                lastAttemptAt = tick
+                                refreshing = true
+                                refreshMessage = null
+                                try {
+                                    val result = withContext(Dispatchers.IO) { repository.refreshSelectedHome(forceRefresh = manual, selected = selected) }
+                                    val stillSelected = withContext(Dispatchers.IO) { repository.selection() == selected }
+                                    if (stillSelected) {
+                                        weather = result ?: cached
+                                        if (manual) refreshMessage = when {
+                                            result == null -> R.string.fh_refresh_failed
+                                            result.origin == WeatherOrigin.OfflineCache -> result.refreshIssue?.label() ?: R.string.fh_refresh_failed
+                                            result.origin == WeatherOrigin.Network -> R.string.fh_refresh_done
+                                            else -> R.string.fh_refresh_recent
+                                        }
+                                    } else { weather = null; refreshMessage = null }
+                                } finally { refreshing = false }
+                            }
+                        }
+                    } catch (cancel: kotlinx.coroutines.CancellationException) {
+                        throw cancel
+                    } catch (_: Exception) {
+                        // A broken provider or local forecast does not stop subsequent refresh/retry.
+                        weather = null
+                        refreshMessage = R.string.fh_refresh_failed
+                        refreshing = false
                     }
                     manual = withTimeoutOrNull((60_000L - System.currentTimeMillis() % 60_000L).coerceAtLeast(100L)) {
                         refreshRequests.receive()
                         true
                     } ?: false
                 }
-            } catch (cancel: kotlinx.coroutines.CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                // A location provider or a broken local forecast must not take Home down.
-                weather = null
-                refreshMessage = R.string.fh_refresh_failed
-                refreshing = false
             } finally {
                 resumed = false
                 refreshing = false

@@ -283,6 +283,8 @@ data class DisplaySetting(
     val longTextPasteMode: LongTextPasteMode = LongTextPasteMode.ASK,
     // Separate affirmative consent; never infer it from the old default-true flag.
     val farmerBackgroundReplyOptIn: Boolean = false,
+    // A legacy default-true checkForUpdates flag is not affirmative consent.
+    val farmerUpdateCheckOptIn: Boolean = false,
 )
 
 internal fun DisplaySetting.normalizeFontSettings(): DisplaySetting {

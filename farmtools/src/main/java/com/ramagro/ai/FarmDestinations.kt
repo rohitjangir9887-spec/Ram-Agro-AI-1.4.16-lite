@@ -34,6 +34,23 @@ internal object FarmDestinations {
 
 internal enum class FarmBackAction { Home, ExitHost, Pop }
 
+/** A new Scan entry always starts clean unless the initiating action supplied a photo explicitly. */
+internal data class FarmScannerEntry(val mode: String = "disease", val image: String = "")
+
+internal fun farmScannerEntryForNavigation(current: String?, target: String,
+    requested: FarmScannerEntry = FarmScannerEntry()): FarmScannerEntry? =
+    requested.takeIf { target == "scanner" && current != target }
+
+/** Keep abandoned picker launches in flight until their own callback, never accept them on a later visit. */
+internal enum class FarmHomePhotoRequest {
+    IDLE, AWAITING_RESULT, IGNORE_RESULT;
+
+    fun afterRouteChange(route: String) =
+        if (this == AWAITING_RESULT && route != "home") IGNORE_RESULT else this
+
+    fun accepts(route: String) = this == AWAITING_RESULT && route == "home"
+}
+
 /** Explicit internal launch targets shared by host Home and the non-exported Farm activity. */
 enum class FarmEntry(val route: String) {
     Home("home"), CropObservation("scanner"), FieldMap("map"), MyFarms("farms"),

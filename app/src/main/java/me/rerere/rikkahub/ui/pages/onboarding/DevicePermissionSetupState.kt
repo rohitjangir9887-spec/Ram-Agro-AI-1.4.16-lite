@@ -47,7 +47,10 @@ internal fun shouldRequestDevicePermission(
 ): Boolean = runtimeSupported && !granted && (!attemptedThisReview || rationale)
 
 internal enum class OptionalPermissionStatus(val label: Int) {
-    GRANTED(R.string.device_permission_enabled),
+    GRANTED(R.string.device_permission_granted),
+    AVAILABLE(R.string.device_permission_no_runtime_required),
+    REVOKED(R.string.device_permission_revoked),
+    SERVICE_DISABLED(R.string.device_permission_service_disabled),
     UNASKED(R.string.device_permission_unasked),
     SKIPPED(R.string.device_permission_skipped),
     DENIED(R.string.device_permission_denied),
@@ -55,8 +58,12 @@ internal enum class OptionalPermissionStatus(val label: Int) {
 }
 
 internal fun optionalPermissionStatus(granted: Boolean, attempted: Boolean, skipped: Boolean,
-    rationale: Boolean, runtimeSupported: Boolean = true): OptionalPermissionStatus = when {
+    rationale: Boolean, runtimeSupported: Boolean = true, previouslyGranted: Boolean = false,
+    serviceEnabled: Boolean = true): OptionalPermissionStatus = when {
+    granted && !serviceEnabled -> OptionalPermissionStatus.SERVICE_DISABLED
+    granted && !runtimeSupported -> OptionalPermissionStatus.AVAILABLE
     granted -> OptionalPermissionStatus.GRANTED
+    previouslyGranted -> OptionalPermissionStatus.REVOKED
     !runtimeSupported -> OptionalPermissionStatus.SETTINGS
     skipped && !attempted -> OptionalPermissionStatus.SKIPPED
     !attempted -> OptionalPermissionStatus.UNASKED

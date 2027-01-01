@@ -137,11 +137,13 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
         restore = { mutableStateListOf<String>().apply { addAll(FarmDestinations.restore(it)) } }
     )) { mutableStateListOf<String>().apply { addAll(FarmDestinations.restore(listOf(initialRoute))) } }
     val currentRoute = backStack.lastOrNull() ?: "home"
+    var homePhotoRequest by rememberSaveable { mutableStateOf(FarmHomePhotoRequest.IDLE) }
     var directHostEntry by rememberSaveable { mutableStateOf(FarmDestinations.directHostEntry(embeddedLaunch, initialRoute)) }
 
     fun navigateFarmRoute(route: String) {
         val target = FarmDestinations.canonical(route)
         if (target !in FarmDestinations.pages) return
+        homePhotoRequest = homePhotoRequest.afterRouteChange(target)
         if (route == "map") mapFocusRequested = true
         if (target == "farms" && currentRoute != "farms") farmStartOnDiary = route == "diary"
         if (target == "home") {
@@ -154,12 +156,23 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
         }
     }
 
-    fun navigate(route: String) {
+    fun setScannerEntry(route: String, requested: FarmScannerEntry = FarmScannerEntry()) {
+        farmScannerEntryForNavigation(backStack.lastOrNull(), route, requested)?.let {
+            vm.scanMode = it.mode
+            vm.scanInitialImage = it.image
+        }
+    }
+
+    fun navigate(route: String, scannerEntry: FarmScannerEntry = FarmScannerEntry()) {
         if (route == "weather" && embeddedLaunch) {
             val entry = android.content.Intent().setClassName(context.packageName,
                 "me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity")
-            if (entry.resolveActivity(context.packageManager) != null && runCatching { context.startActivity(entry) }.isSuccess) return
+            if (entry.resolveActivity(context.packageManager) != null && runCatching { context.startActivity(entry) }.isSuccess) {
+                homePhotoRequest = homePhotoRequest.afterRouteChange("weather")
+                return
+            }
         }
+        setScannerEntry(route, scannerEntry)
         navigateFarmRoute(route)
     }
 
@@ -170,6 +183,8 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
         }
         if (route == currentRoute) return
         val stack = FarmDestinations.embeddedTabStack(route) ?: return
+        homePhotoRequest = homePhotoRequest.afterRouteChange(route)
+        setScannerEntry(route)
         // Bottom tabs are peers, not a nested history. Standalone Back pops to native Home.
         directHostEntry = embeddedLaunch
         backStack.clear()
@@ -322,18 +337,15 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
         }
     }
 
-    var awaitingHomePhoto by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(currentRoute) {
-        if (currentRoute != "home") awaitingHomePhoto = false
+        homePhotoRequest = homePhotoRequest.afterRouteChange(currentRoute)
     }
     val homePhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        val acceptPhoto = awaitingHomePhoto && backStack.lastOrNull() == "home"
-        awaitingHomePhoto = false
+        val acceptPhoto = homePhotoRequest.accepts(backStack.lastOrNull().orEmpty())
+        homePhotoRequest = FarmHomePhotoRequest.IDLE
         if (acceptPhoto && uri != null) {
             FarmPhotoGrants.retain(context, uri.toString())
-            vm.scanMode = "disease"
-            vm.scanInitialImage = uri.toString()
-            navigate("scanner")
+            navigate("scanner", FarmScannerEntry(image = uri.toString()))
         }
     }
 
@@ -468,11 +480,7 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
                         currentRoute = currentRoute,
                         lang = lang,
                         onNavigate = { navigateBottomTab(it) },
-                        onScan = {
-                            vm.scanMode = "disease"
-                            vm.scanInitialImage = ""
-                            navigateBottomTab("scanner")
-                        }
+                        onScan = { navigateBottomTab("scanner") }
                     )
                 }
             }
@@ -510,18 +518,14 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
                             onRefreshWeather = { vm.refreshWeather(true, force = true) },
                             onToggleSpeak = { id, text -> vm.toggleSpeak(id, text) },
                             onNavigate = { navigate(it) },
-                            onOpenScanner = { mode ->
-                                vm.scanMode = mode
-                                vm.scanInitialImage = ""
-                                navigate("scanner")
-                            },
+                            onOpenScanner = { mode -> navigate("scanner", FarmScannerEntry(mode = mode)) },
                             onUploadPhoto = {
-                                if (!awaitingHomePhoto && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                                    awaitingHomePhoto = true
+                                if (homePhotoRequest == FarmHomePhotoRequest.IDLE && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                    homePhotoRequest = FarmHomePhotoRequest.AWAITING_RESULT
                                     runCatching {
                                         homePhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                     }.onFailure {
-                                        awaitingHomePhoto = false
+                                        homePhotoRequest = FarmHomePhotoRequest.IDLE
                                         vm.showToast(if (en) "Photos unavailable. Try the scanner." else "फ़ोटो नहीं खुली। स्कैनर आज़माएँ।")
                                     }
                                 }
@@ -619,11 +623,7 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
                                 if (askWithQuestion != null) askWithQuestion(requireNotNull(FarmPageAsk.question("report", en)))
                                 else navigate("agrigpt")
                             },
-                            onScanAgain = { mode ->
-                                vm.scanMode = mode
-                                vm.scanInitialImage = ""
-                                navigate("scanner")
-                            },
+                            onScanAgain = { mode -> navigate("scanner", FarmScannerEntry(mode = mode)) },
                             onToggleSpeak = { id, text -> vm.toggleSpeak(id, text) }
                         )
 

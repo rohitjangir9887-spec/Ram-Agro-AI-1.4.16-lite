@@ -14,6 +14,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 
 class NvidiaResponseStreamTest {
     private fun stream(models: List<Int>, failures: MutableList<Int>, ok: MutableList<Int>, request: suspend (Int) -> Flow<String>) =
@@ -118,6 +120,38 @@ class NvidiaResponseStreamTest {
         assertTrue(error is NvidiaStreamTimeout)
         assertTrue(received.isNotEmpty())
         assertEquals(listOf(1), tried)
+    }
+
+    @Test fun sharedDiscoveryDeadlinePreventsInferenceAndFurtherFallback() = runBlocking {
+        val clock = TestTimeSource()
+        val deadline = NvidiaRequestDeadline(1_000L, clock)
+        clock += 700.milliseconds
+        assertEquals(300L, deadline.remainingMs())
+        val attempted = mutableListOf<Int>()
+        val error = runCatching {
+            nvidiaResponseStream(
+                listOf(1, 2), { value: String -> value.isNotBlank() }, { false },
+                { _, _ -> }, {}, deadline = deadline,
+            ) { model ->
+                attempted.add(model)
+                flow {
+                    clock += 300.milliseconds
+                    error("model failed before content")
+                }
+            }.toList()
+        }.exceptionOrNull()
+        assertTrue(error is NvidiaStreamTimeout)
+        assertEquals(listOf(1), attempted)
+
+        attempted.clear()
+        val exhausted = runCatching {
+            nvidiaResponseStream(
+                listOf(1, 2), { value: String -> value.isNotBlank() }, { false },
+                { _, _ -> }, {}, deadline = deadline,
+            ) { model -> attempted.add(model); flowOf("should not send") }.toList()
+        }.exceptionOrNull()
+        assertTrue(exhausted is NvidiaStreamTimeout)
+        assertTrue(attempted.isEmpty())
     }
 
     @Test fun photoReasoningOnlyDoesNotCommitOrBecomeFalseSuccess() = runBlocking {

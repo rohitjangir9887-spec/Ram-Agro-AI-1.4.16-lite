@@ -16,7 +16,7 @@
     <string name="device_permission_storage_use">Uses Android Photo Picker and system file chooser for crop photos, PDFs and backups. No broad storage popup is required.</string>
     <string name="device_permission_storage_ready">System chooser available · not a grant</string>
     <string name="device_permission_battery">Background reliability</string>
-    <string name="device_permission_battery_use">Optional: allow unrestricted battery so scheduled tasks and weather updates are not delayed by Android power saving.</string>
+    <string name="device_permission_battery_use">Optional: review Android battery settings. Some devices do not offer a direct exemption popup. Android can still delay background work; notifications and their channels are separate.</string>
     <string name="device_permission_battery_optimized">Optimized by Android</string>
     <string name="device_permission_section_core">Core connections</string>
     <string name="device_permission_section_advanced">Optional advanced access</string>
@@ -43,7 +43,7 @@
     <string name="device_permission_initial_weather_use">Optional: allow approximate location once to fetch local weather when Home opens (up to 3 foreground attempts within 30 minutes). Only a rounded area is sent to Open-Meteo. No background tracking.</string>
     <string name="device_permission_initial_weather_action">Allow location for weather</string>
     <string name="device_permission_public_map">Online public map</string>
-    <string name="device_permission_public_map_use">Allow OpenStreetMap tiles in Farm Map. Only the public town/viewport is sent to OpenStreetMap. Private field GPS and measurements stay on this phone.</string>
+    <string name="device_permission_public_map_use">Optional app switch, not an Android runtime permission. Enable below to load OpenStreetMap tiles. Only the public town/viewport is sent; private field GPS and measurements stay on this phone. Offline field sketch remains available.</string>
     <string name="settings_group_agriculture">Agriculture &amp; Weather</string>
     <string name="settings_item_weather">Weather &amp; Location</string>
     <string name="settings_item_weather_desc">Forecast, saved village &amp; spray guidance</string>
@@ -73,7 +73,7 @@
     <string name="wizard_storage_desc">Attach gallery photos, PDFs and farm records safely using Android Photo Picker &amp; File Chooser. No broad storage popup required.</string>
     <string name="wizard_bg_title">Background Support &amp; Map</string>
     <string name="wizard_bg_desc">Independently choose optional battery reliability and online public farm map (OpenStreetMap). Android may still delay background work.</string>
-    <string name="wizard_bg_allow_btn">Allow background popup</string>
+    <string name="wizard_bg_allow_btn">Open Android battery settings</string>
     <string name="wizard_bg_ready">Unrestricted</string>
     <string name="wizard_advanced_note">These two settings are optional and can be changed independently in Settings → Permissions &amp; Connections.</string>
     <string name="wizard_find_now">Find weather now</string>
@@ -108,4 +108,12 @@
     <string name="farmer_ai_key_saved_compact">Key saved · not verified</string>
     <string name="farmer_ai_key_missing_compact">Key not saved</string>
     <string name="farmer_skip_remaining_permissions">Skip remaining optional setup</string>
+    <string name="device_permission_granted">Granted</string>
+    <string name="device_permission_revoked">Permission revoked · review settings</string>
+    <string name="device_permission_service_disabled">Permission available · system service off</string>
+    <string name="device_permission_location_settings">Open device location settings</string>
+    <string name="wizard_saved_area_available">Saved town is still available for weather.</string>
+    <string name="device_permission_map_enabled">Online map enabled by you</string>
+    <string name="device_permission_map_disabled">Online map off · offline sketch available</string>
+    <string name="device_permission_no_runtime_required">Available · no runtime grant required</string>
 </resources>

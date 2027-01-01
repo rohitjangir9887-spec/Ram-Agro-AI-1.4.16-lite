@@ -1339,10 +1339,17 @@ private fun ChatPageContent(
     val modelRequiredMessage = context.getString(R.string.chat_model_required)
     // The picker fallback previews exactly the user's selection locally; never attach it to chat.
     var pickedPhotoPreview by remember(conversation.id) { mutableStateOf<String?>(null) }
+    var pendingLocalPhotoOwner by rememberSaveable { mutableStateOf<String?>(null) }
+    val activePhotoOwner = conversation.id.toString()
+    LaunchedEffect(activePhotoOwner) {
+        pendingLocalPhotoOwner = localPhotoPickerOwnerAfterNavigation(pendingLocalPhotoOwner, activePhotoOwner)
+    }
     val localPhotoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri?.scheme == android.content.ContentResolver.SCHEME_CONTENT) pickedPhotoPreview = uri.toString()
+        val accept = localPhotoPickerAcceptsResult(pendingLocalPhotoOwner, activePhotoOwner)
+        pendingLocalPhotoOwner = null
+        if (accept && uri?.scheme == android.content.ContentResolver.SCHEME_CONTENT) pickedPhotoPreview = uri.toString()
     }
     pickedPhotoPreview?.let { photo ->
         me.rerere.rikkahub.ui.components.ui.ImagePreviewDialog(listOf(photo), { pickedPhotoPreview = null })
@@ -2239,12 +2246,25 @@ private fun ChatPageContent(
                                 // Only here, on a fresh user Send. Suggestions, edits, regenerations,
                                 // generated widgets, attachments and background jobs cannot launch apps.
                                 if (!conversationInitialized || loadingJob != null) return@MinimalChatInput
+                                if (localTarget.isGallery && pendingLocalPhotoOwner != null) {
+                                    toaster.show(context.getString(R.string.direct_app_photo_picker_pending), type = ToastType.Error)
+                                    return@MinimalChatInput
+                                }
                                 // The IME should not cover the local receipt when returning from the launched app.
                                 softwareKeyboardController?.hide()
                                 val result = ForegroundAppLauncher.open(context.getActivity(), localTarget) {
-                                    localPhotoPicker.launch(androidx.activity.result.PickVisualMediaRequest(
-                                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
-                                    ))
+                                    pendingLocalPhotoOwner = activePhotoOwner
+                                    try {
+                                        localPhotoPicker.launch(androidx.activity.result.PickVisualMediaRequest(
+                                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                                        ))
+                                    } catch (failure: RuntimeException) {
+                                        pendingLocalPhotoOwner = null
+                                        when (failure) {
+                                            is android.content.ActivityNotFoundException, is SecurityException, is IllegalStateException -> throw failure
+                                            else -> throw android.content.ActivityNotFoundException("Photo picker unavailable")
+                                        }
+                                    }
                                 }
                                 vm.recordLocalAppOpenTurn(originalText, result.message(context, localTarget), activePersistenceMode)
                             } else {

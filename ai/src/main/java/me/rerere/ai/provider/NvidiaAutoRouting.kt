@@ -5,7 +5,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.time.TimeSource
 import me.rerere.ai.ui.MessageChunk
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessagePart
@@ -266,14 +265,15 @@ internal suspend fun <T : Any> raceNvidiaModels(
     onSuccess: (Model) -> Unit = {},
     trace: (Model) -> NvidiaAttemptHandle? = { null },
     attemptMs: Long = 18_000L,
-    totalMs: Long = 55_000L,
+    totalMs: Long = NVIDIA_GENERATE_TOTAL_MS,
+    deadline: NvidiaRequestDeadline? = null,
     request: suspend (Model) -> T,
 ): T {
     require(candidates.isNotEmpty()) { "NVIDIA Automatic: no compatible model. Refresh models or check attachment capabilities." }
     val lastFailure = java.util.concurrent.atomic.AtomicReference<Exception?>()
-    val started = TimeSource.Monotonic.markNow()
+    val requestDeadline = deadline ?: NvidiaRequestDeadline(totalMs)
     for (batch in candidates.distinctBy { it.modelId.lowercase() }.take(6).chunked(parallelism.coerceIn(1, 2))) {
-        val budget = minOf(attemptMs, totalMs - started.elapsedNow().inWholeMilliseconds)
+        val budget = requestDeadline.remainingMs(attemptMs)
         if (budget <= 0) throw NvidiaStreamTimeout("NVIDIA request reached its time limit. Retry when ready.")
         val result = coroutineScope {
             val channel = Channel<Result<Pair<T, NvidiaAttemptHandle?>?>>(batch.size)

@@ -4,6 +4,11 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabaseLockedException
 import android.database.sqlite.SQLiteException
 import android.util.Log
+import android.net.Uri
+import androidx.room.withTransaction
+import java.io.File
+import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.db.AppDatabase
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
@@ -48,6 +53,7 @@ class ConversationRepository(
     private val dailyActivityDAO: DailyActivityDAO,
     private val usageStatsDAO: UsageStatsDAO,
     private val chatAttachmentRepository: ChatAttachmentRepository,
+    private val database: AppDatabase,
 ) {
     companion object {
         private const val TAG = "ConversationRepository"
@@ -204,6 +210,26 @@ class ConversationRepository(
         )
         // Increment persistent conversation counter
         try { usageStatsDAO.incrementConversations() } catch (_: Exception) {}
+    }
+
+    /** Commit the reviewed user turn and its attachment refs together before provider dispatch. */
+    internal suspend fun insertReviewedFarmPhoto(
+        conversation: Conversation,
+        request: String,
+    ): Conversation = database.withTransaction {
+        check(conversationDAO.getConversationMetaById(conversation.id.toString()) == null)
+        val synced = chatAttachmentRepository.syncConversationAttachments(conversation)
+        check(reviewedFarmPhotoReceipt(synced, conversation.id, request) == FarmPhotoReceipt.ACCEPTED)
+        val image = synced.currentMessages.single().parts.filterIsInstance<UIMessagePart.Image>().single()
+        val uri = Uri.parse(image.url)
+        check(uri.scheme == "file" && uri.authority.isNullOrEmpty())
+        val owned = File(requireNotNull(uri.path)).canonicalFile
+        check(owned.parentFile == File(context.filesDir, "upload").canonicalFile && owned.isFile && owned.length() > 0)
+        conversationDAO.insert(conversationToConversationEntity(synced))
+        usageStatsDAO.incrementConversations()
+        val saved = requireNotNull(getConversationById(synced.id))
+        check(reviewedFarmPhotoReceipt(saved, synced.id, request) == FarmPhotoReceipt.ACCEPTED)
+        saved
     }
 
     suspend fun updateConversation(

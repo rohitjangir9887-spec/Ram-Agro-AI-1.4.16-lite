@@ -20,7 +20,7 @@ fun rememberSharedPreferenceString(
     defaultValue: String? = null,
 ): MutableState<String?> = rememberPreferenceState(
     keyForString, defaultValue,
-    read = { prefs, key, default -> prefs.getString(key, default) },
+    read = { prefs, key, default -> prefs.readUiStringOrDefault(key, default) },
     write = { key, value -> putString(key, value) },
 )
 
@@ -30,7 +30,7 @@ fun rememberSharedPreferenceBoolean(
     defaultValue: Boolean = false,
 ): MutableState<Boolean> = rememberPreferenceState(
     keyForBoolean, defaultValue,
-    read = { prefs, key, default -> prefs.getBoolean(key, default) },
+    read = { prefs, key, default -> prefs.readUiBooleanOrDefault(key, default) },
     write = { key, value -> putBoolean(key, value) },
 )
 
@@ -67,6 +67,14 @@ private fun <T> rememberPreferenceState(
     }
 }
 
+// Restored or old UI preference types can be malformed. Use the caller's normal
+// default without deleting or converting saved values on a passive read.
+private fun SharedPreferences.readUiStringOrDefault(key: String, default: String?): String? =
+    try { getString(key, default) } catch (_: ClassCastException) { default }
+
+private fun SharedPreferences.readUiBooleanOrDefault(key: String, default: Boolean): Boolean =
+    try { getBoolean(key, default) } catch (_: ClassCastException) { default }
+
 fun Context.writeStringPreference(key: String, value: String?) {
     getSharedPreferences("rikkahub.preferences", Context.MODE_PRIVATE).edit {
         putString(key, value)
@@ -74,7 +82,7 @@ fun Context.writeStringPreference(key: String, value: String?) {
 }
 
 fun Context.readStringPreference(key: String, defaultValue: String? = null): String? {
-    return getSharedPreferences("rikkahub.preferences", Context.MODE_PRIVATE).getString(key, defaultValue)
+    return getSharedPreferences("rikkahub.preferences", Context.MODE_PRIVATE).readUiStringOrDefault(key, defaultValue)
 }
 
 fun Context.writeBooleanPreference(key: String, value: Boolean) {
@@ -84,20 +92,20 @@ fun Context.writeBooleanPreference(key: String, value: Boolean) {
 }
 
 fun Context.readBooleanPreference(key: String, defaultValue: Boolean = false): Boolean {
-    return getSharedPreferences("rikkahub.preferences", Context.MODE_PRIVATE).getBoolean(key, defaultValue)
+    return getSharedPreferences("rikkahub.preferences", Context.MODE_PRIVATE).readUiBooleanOrDefault(key, defaultValue)
 }
 
 fun SharedPreferences.getStringFlowForKey(keyForString: String, defaultValue: String? = null) =
     callbackFlow {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == null || keyForString == key) {
-                trySend(getString(keyForString, defaultValue))
+                trySend(readUiStringOrDefault(keyForString, defaultValue))
             }
         }
         registerOnSharedPreferenceChangeListener(listener)
         if (contains(keyForString)) {
             send(
-                getString(
+                readUiStringOrDefault(
                     keyForString,
                     defaultValue
                 )
@@ -110,13 +118,13 @@ fun SharedPreferences.getBooleanFlowForKey(keyForBoolean: String, defaultValue: 
     callbackFlow {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == null || keyForBoolean == key) {
-                trySend(getBoolean(keyForBoolean, defaultValue))
+                trySend(readUiBooleanOrDefault(keyForBoolean, defaultValue))
             }
         }
         registerOnSharedPreferenceChangeListener(listener)
         if (contains(keyForBoolean)) {
             send(
-                getBoolean(
+                readUiBooleanOrDefault(
                     keyForBoolean,
                     defaultValue
                 )

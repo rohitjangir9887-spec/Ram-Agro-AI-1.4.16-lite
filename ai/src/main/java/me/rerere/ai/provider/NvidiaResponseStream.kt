@@ -14,6 +14,20 @@ import kotlin.time.TimeSource
 
 internal class NvidiaStreamTimeout(message: String) : IllegalStateException(message)
 
+internal const val NVIDIA_STREAM_TOTAL_MS = 65_000L
+internal const val NVIDIA_GENERATE_TOTAL_MS = 55_000L
+
+/** One monotonic budget shared by model discovery, preparation and every candidate. */
+internal class NvidiaRequestDeadline(
+    private val totalMs: Long,
+    timeSource: TimeSource = TimeSource.Monotonic,
+) {
+    private val started = timeSource.markNow()
+
+    fun remainingMs(maxMs: Long = totalMs): Long =
+        minOf(maxMs, totalMs - started.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L)
+}
+
 /** A provider reply becomes visible immediately. Never replay through another model after output is visible. */
 internal fun <M, T : Any> nvidiaResponseStream(
     candidates: List<M>,
@@ -23,14 +37,15 @@ internal fun <M, T : Any> nvidiaResponseStream(
     onSuccess: (M) -> Unit,
     firstResponseMs: Long = 15_000L,
     idleMs: Long = 25_000L,
-    totalMs: Long = 65_000L,
+    totalMs: Long = NVIDIA_STREAM_TOTAL_MS,
     trace: (M) -> NvidiaAttemptHandle? = { null },
     retainPreamble: Boolean = true,
+    deadline: NvidiaRequestDeadline? = null,
     request: suspend (M) -> Flow<T>,
 ): Flow<T> = flow {
     require(candidates.isNotEmpty()) { "No compatible NVIDIA model for this request" }
-    val started = TimeSource.Monotonic.markNow()
-    fun remaining(maxMs: Long) = minOf(maxMs, totalMs - started.elapsedNow().inWholeMilliseconds)
+    val budget = deadline ?: NvidiaRequestDeadline(totalMs)
+    fun remaining(maxMs: Long) = budget.remainingMs(maxMs)
     var last: Exception? = null
     for (candidate in candidates.distinct().take(4)) {
         if (remaining(totalMs) <= 0) throw NvidiaStreamTimeout("NVIDIA request reached its time limit. Retry when ready.")

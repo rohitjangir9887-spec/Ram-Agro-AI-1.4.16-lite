@@ -72,6 +72,23 @@ class InitialWeatherConsentStoreTest {
         assertEquals(manual, repo.selectedPlace())
     }
 
+    @Test fun selectionRevisionSurvivesRepositoryRecreationAndChangesAfterReselection() {
+        val first = WeatherAndroid.repository(context)
+        val city = WeatherPlace(1L, "Jaipur", "Rajasthan", "India", 26.9, 75.8)
+        val other = city.copy(id = 2L, name = "Sikar", latitude = 27.6)
+        first.choose(city)
+        val initial = first.selection()
+        assertEquals(initial, WeatherAndroid.repository(context).selection())
+        first.choose(other)
+        first.choose(city)
+        val reselected = WeatherAndroid.repository(context).selection()
+        assertEquals(city, reselected.place)
+        assertNotEquals(initial, reselected)
+        first.forget()
+        assertNull(first.selection().place)
+        first.choose(city)
+        assertNotEquals(reselected, WeatherAndroid.repository(context).selection())
+    }
     @Test fun forgettingClearsPendingConsent() {
         WeatherAndroid.allowInitialLocation(context)
         WeatherAndroid.repository(context).forget()

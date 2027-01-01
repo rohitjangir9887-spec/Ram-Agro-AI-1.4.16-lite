@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fh_update_opt_in_description">ऐप खुला होने पर दिन में अधिकतम एक बार GitHub की सार्वजनिक रिलीज़ जानकारी जाँचें। अपने आप डाउनलोड या इंस्टॉल नहीं होगा।</string>
+    <string name="fh_update_idle">नई सार्वजनिक रिलीज़ की जाँच करें। APK डाउनलोड नहीं होगा।</string>
+    <string name="fh_update_checking">सार्वजनिक रिलीज़ जाँच रहे हैं…</string>
+    <string name="fh_update_current">कोई नई प्रकाशित रिलीज़ नहीं मिली।</string>
+    <string name="fh_update_not_published">उपलब्ध सार्वजनिक रिलीज़ नहीं मिली। निजी बिल्ड अलग से उपलब्ध हो सकता है।</string>
+    <string name="fh_update_unavailable">अपडेट जाँच नहीं हुई। इंटरनेट जाँचकर फिर कोशिश करें।</string>
+    <string name="fh_update_unverified">रिलीज़ जानकारी या उपयुक्त APK की पुष्टि नहीं हुई। आधिकारिक रिलीज़ इतिहास देखें।</string>
+    <string name="fh_update_listed">नई रिलीज़ (बिल्ड %1$d) सूची में है। इंस्टॉल से पहले आधिकारिक जानकारी और हस्ताक्षर जाँचें; इस जाँच में APK डाउनलोड या सत्यापित नहीं हुआ है।</string>
+    <string name="fh_update_new_notice">नई रिलीज़ सूची में है। अपडेट से पहले ऐप के बारे में पेज देखें।</string>
+    <string name="fh_update_release_history">आधिकारिक रिलीज़ इतिहास खोलें</string>
+    <string name="fh_update_throttled">अभी जाँच हुई है या दूसरी जाँच चल रही है। कृपया थोड़ी देर रुकें।</string>
+</resources>

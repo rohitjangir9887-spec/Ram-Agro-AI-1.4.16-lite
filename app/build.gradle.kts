@@ -89,7 +89,7 @@ android {
         applicationId = "lastchat.rikkafork.cocolal"
         minSdk = 28
         targetSdk = 36
-        versionCode = 52
+        versionCode = 53
         versionName = "1.4.16-lite"
 
         // Optional *public* client ID metadata URL approved by Canva for this app and callback.

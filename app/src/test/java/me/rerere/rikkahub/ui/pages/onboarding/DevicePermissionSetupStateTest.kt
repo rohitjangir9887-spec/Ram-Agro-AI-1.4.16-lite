@@ -107,6 +107,18 @@ class DevicePermissionSetupStateTest {
         assertTrue(shouldRequestDevicePermission(true, false, false))
     }
 
+    @Test fun observedGrantRevocationAndSystemServiceOffAreDistinct() {
+        assertEquals(OptionalPermissionStatus.SERVICE_DISABLED,
+            optionalPermissionStatus(true, true, false, false, serviceEnabled = false))
+        assertEquals(OptionalPermissionStatus.REVOKED,
+            optionalPermissionStatus(false, false, false, false, previouslyGranted = true))
+        assertEquals(OptionalPermissionStatus.GRANTED,
+            optionalPermissionStatus(true, true, false, false, previouslyGranted = true))
+        assertEquals(OptionalPermissionStatus.SKIPPED,
+            optionalPermissionStatus(false, false, true, false, serviceEnabled = false))
+        assertEquals(OptionalPermissionStatus.AVAILABLE,
+            optionalPermissionStatus(true, false, false, false, runtimeSupported = false))
+    }
     @Test fun optionalStatusAndRationaleAreNotGrants() {
         assertEquals(OptionalPermissionStatus.UNASKED, optionalPermissionStatus(false, false, false, false))
         assertEquals(OptionalPermissionStatus.SKIPPED, optionalPermissionStatus(false, false, true, false))

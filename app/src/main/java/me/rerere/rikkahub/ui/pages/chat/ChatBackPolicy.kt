@@ -36,3 +36,11 @@ internal fun chatHasReturnableContent(messages: List<UIMessage>, assistant: Assi
             !(message.role == MessageRole.ASSISTANT && message.toContentText() in assistant.alternateGreetings)
     }
 }
+
+/** A pending local picker is bound to its initiating chat. An empty owner means
+ * it is still in flight but its result must be discarded after navigation. */
+internal fun localPhotoPickerOwnerAfterNavigation(requestOwner: String?, activeOwner: String): String? =
+    if (requestOwner == null || requestOwner == activeOwner) requestOwner else ""
+
+internal fun localPhotoPickerAcceptsResult(requestOwner: String?, activeOwner: String): Boolean =
+    !requestOwner.isNullOrBlank() && requestOwner == activeOwner

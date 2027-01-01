@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fh_update_opt_in_description">Check public GitHub release metadata at most once a day while the app is open. Nothing is downloaded or installed automatically.</string>
+    <string name="fh_update_idle">Check whether a newer public release is listed. No APK will be downloaded.</string>
+    <string name="fh_update_checking">Checking public releases…</string>
+    <string name="fh_update_current">No newer published release was listed.</string>
+    <string name="fh_update_not_published">No accessible public release was found. A private build may still be available separately.</string>
+    <string name="fh_update_unavailable">Could not check updates. Check your internet and try again.</string>
+    <string name="fh_update_unverified">Release metadata or compatible APK is unverified. Review official release history.</string>
+    <string name="fh_update_listed">Newer release (build %1$d) listed. Review official notes and signature before installing; the APK was not downloaded or verified by this check.</string>
+    <string name="fh_update_new_notice">A newer release is listed. See About before updating.</string>
+    <string name="fh_update_release_history">Open official release history</string>
+    <string name="fh_update_throttled">Already checked recently or another check is running. Please wait a moment.</string>
+</resources>

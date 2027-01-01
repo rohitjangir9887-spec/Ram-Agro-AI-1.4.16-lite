@@ -30,11 +30,15 @@ internal object WeatherEndpoints {
 
 internal fun interface WeatherTransport { suspend fun read(url: String): String }
 internal data class StoredWeather(val place: WeatherPlace, val receivedAt: Long, val body: String)
+/** Identity includes a persisted revision. A→B→A is a different selection even if its coordinates match. */
+internal data class WeatherSelection(val place: WeatherPlace?, val revision: String)
 internal interface WeatherStore {
-    fun selected(): WeatherPlace?
+    fun selection(): WeatherSelection
+    fun selected(): WeatherPlace? = selection().place
     fun select(place: WeatherPlace)
     fun read(): StoredWeather?
     fun write(value: StoredWeather)
+    fun writeIfCurrent(value: StoredWeather, selection: WeatherSelection): Boolean
     fun clear()
 }
 enum class WeatherOrigin { Network, RecentCache, OfflineCache }
@@ -60,33 +64,39 @@ internal class WeatherRepository(private val wire: WeatherTransport, private val
         private const val MAX_OFFLINE_MS = 48 * 60 * 60 * 1000L
         private const val MIN_REFRESH_MS = 30 * 1000L
     }
-    fun selectedPlace() = store.selected()
+    fun selection() = store.selection()
+    fun selectedPlace() = selection().place
     /** Home reads a recent, explicitly selected city's cache only. No transport call. */
     fun recentHomeSnapshot(): WeatherSnapshot? {
         val now = clock()
-        val place = store.selected() ?: return null
+        val selected = selection()
+        val place = selected.place ?: return null
         val entry = store.read()?.takeIf { it.place == place && it.receivedAt in (now - FRESH_MS)..now } ?: return null
-        return try { WeatherSnapshot(place, WeatherJson.forecast(entry.body), entry.receivedAt, WeatherOrigin.RecentCache).ageAt(now)?.takeIf { it.origin == WeatherOrigin.RecentCache } }
+        return try { WeatherSnapshot(place, WeatherJson.forecast(entry.body), entry.receivedAt, WeatherOrigin.RecentCache).ageAt(now)?.takeIf {
+            it.origin == WeatherOrigin.RecentCache && selection() == selected
+        } }
         catch (_: WeatherFailure) { null }
     }
 
     /** Display an honestly labelled stored report immediately while the network refreshes. */
     fun cachedHomeSnapshot(): WeatherSnapshot? {
         val now = clock()
-        val place = store.selected() ?: return null
+        val selected = selection()
+        val place = selected.place ?: return null
         val entry = store.read()?.takeIf { it.place == place && it.receivedAt in (now - MAX_OFFLINE_MS)..now } ?: return null
         val origin = if (now - entry.receivedAt <= FRESH_MS) WeatherOrigin.RecentCache else WeatherOrigin.OfflineCache
-        return try { WeatherSnapshot(place, WeatherJson.forecast(entry.body), entry.receivedAt, origin).ageAt(now) }
+        return try { WeatherSnapshot(place, WeatherJson.forecast(entry.body), entry.receivedAt, origin).ageAt(now)?.takeIf { selection() == selected } }
         catch (_: WeatherFailure) { null }
     }
 
     /** Refresh only a previously selected public/coarse place, while the caller is in the foreground. */
-    suspend fun refreshSelectedHome(forceRefresh: Boolean = false): WeatherSnapshot? {
-        val place = store.selected() ?: return null
-        if (!forceRefresh) recentHomeSnapshot()?.let { return it }
+    suspend fun refreshSelectedHome(forceRefresh: Boolean = false, selected: WeatherSelection = selection()): WeatherSnapshot? {
+        if (selection() != selected) return null
+        val place = selected.place ?: return null
+        if (!forceRefresh) recentHomeSnapshot()?.takeIf { selection() == selected }?.let { return it }
         return try {
-            val snapshot = load(place, forceRefresh)
-            snapshot.takeIf { store.selected() == place && (forceRefresh || it.origin != WeatherOrigin.OfflineCache) }
+            val snapshot = load(place, forceRefresh, selected)
+            snapshot.takeIf { selection() == selected && (forceRefresh || it.origin != WeatherOrigin.OfflineCache) }
         } catch (_: WeatherFailure) { null }
     }
 
@@ -101,36 +111,43 @@ internal class WeatherRepository(private val wire: WeatherTransport, private val
 
     /** Separate explicit user gesture only, using the already selected public/coarse area.
      * No stored air-quality history, exact GPS, tracking or automatic request. */
-    suspend fun loadAirQuality(place: WeatherPlace): AirQualityReport {
-        if (store.selected() != place) throw WeatherFailure(WeatherIssue.InvalidData)
+    suspend fun loadAirQuality(place: WeatherPlace, selected: WeatherSelection = selection()): AirQualityReport {
+        if (selection() != selected || selected.place != place) throw WeatherFailure(WeatherIssue.InvalidData)
         val result = try { WeatherJson.airQuality(wire.read(WeatherEndpoints.airQuality(place))) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: WeatherFailure) { throw failure }
             catch (_: IOException) { throw WeatherFailure(WeatherIssue.Network) }
-        if (store.selected() != place || !result.hasCurrentModelTime(clock()))
+        if (selection() != selected || !result.hasCurrentModelTime(clock()))
             throw WeatherFailure(WeatherIssue.InvalidData)
         return result
     }
 
-    suspend fun load(place: WeatherPlace, forceRefresh: Boolean = false): WeatherSnapshot {
+    suspend fun load(place: WeatherPlace, forceRefresh: Boolean = false, selected: WeatherSelection = selection()): WeatherSnapshot {
         val now = clock()
+        if (selected.place != place || selection() != selected) throw WeatherFailure(WeatherIssue.InvalidData)
         val old = store.read()?.takeIf {
             it.place == place && it.receivedAt in (now - MAX_OFFLINE_MS)..now
         }?.let { entry ->
             try { WeatherSnapshot(place, WeatherJson.forecast(entry.body), entry.receivedAt, WeatherOrigin.RecentCache).ageAt(now) }
             catch (_: WeatherFailure) { null }
         }
-        if (old != null && old.origin == WeatherOrigin.RecentCache && now - old.fetchedAtMs < (if (forceRefresh) MIN_REFRESH_MS else FRESH_MS)) return old
+        if (old != null && old.origin == WeatherOrigin.RecentCache && now - old.fetchedAtMs < (if (forceRefresh) MIN_REFRESH_MS else FRESH_MS)) {
+            if (selection() != selected) throw WeatherFailure(WeatherIssue.InvalidData)
+            return old
+        }
         try {
             val raw = wire.read(WeatherEndpoints.forecast(place))
             val report = WeatherJson.forecast(raw)
             val received = clock()
             if (!report.hasCurrentModelTime(received)) throw WeatherFailure(WeatherIssue.InvalidData)
-            // A superseded or cleared city must not silently reappear on disk.
-            if (store.selected() == place) store.write(StoredWeather(place, received, raw))
+            // Cache only when the original selected revision is still current, atomically with the write.
+            if (selection() != selected) throw WeatherFailure(WeatherIssue.InvalidData)
+            if (!store.writeIfCurrent(StoredWeather(place, received, raw), selected))
+                throw WeatherFailure(WeatherIssue.InvalidData)
             return WeatherSnapshot(place, report, received, WeatherOrigin.Network)
         } catch (e: CancellationException) { throw e }
         catch (e: IOException) {
+            if (selection() != selected) throw WeatherFailure(WeatherIssue.InvalidData)
             val issue = (e as? WeatherFailure)?.issue ?: WeatherIssue.Network
             return old?.ageAt(clock())?.copy(origin = WeatherOrigin.OfflineCache, refreshIssue = issue) ?: throw WeatherFailure(issue)
         }

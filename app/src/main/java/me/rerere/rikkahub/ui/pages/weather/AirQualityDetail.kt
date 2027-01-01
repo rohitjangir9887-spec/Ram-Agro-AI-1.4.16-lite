@@ -30,21 +30,28 @@ import java.util.Locale
     val scope = rememberCoroutineScope()
     val repo = remember(context) { WeatherAndroid.repository(context) }
     val uri = LocalUriHandler.current
-    var result by remember(place) { mutableStateOf<AirQualityReport?>(null) }
-    var issue by remember(place) { mutableStateOf<WeatherIssue?>(null) }
-    var busy by remember(place) { mutableStateOf(false) }
-    var job by remember(place) { mutableStateOf<Job?>(null) }
+    var selectedRevision by remember(place) { mutableStateOf(repo.selection()) }
+    var generation by remember(place) { mutableLongStateOf(0L) }
+    var result by remember(place, selectedRevision) { mutableStateOf<AirQualityReport?>(null) }
+    var issue by remember(place, selectedRevision) { mutableStateOf<WeatherIssue?>(null) }
+    var busy by remember(place, selectedRevision) { mutableStateOf(false) }
+    var job by remember(place, selectedRevision) { mutableStateOf<Job?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    DisposableEffect(lifecycle,place) {
+    DisposableEffect(lifecycle,place,selectedRevision) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) { job?.cancel(); job=null; busy=false }
+            if (event == Lifecycle.Event.ON_PAUSE) { generation++; job?.cancel(); job=null; busy=false }
+            if (event == Lifecycle.Event.ON_RESUME) selectedRevision=repo.selection()
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); job?.cancel() }
+        onDispose { lifecycle.removeObserver(observer); generation++; job?.cancel() }
     }
-    LaunchedEffect(lifecycle) {
+    LaunchedEffect(lifecycle, place) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) { now = System.currentTimeMillis(); delay(60_000L) }
+            while (true) {
+                now = System.currentTimeMillis()
+                selectedRevision = repo.selection()
+                delay(60_000L)
+            }
         }
     }
     Heading(stringResource(R.string.wx_air_quality))
@@ -56,16 +63,25 @@ import java.util.Locale
     Text(displayWeatherPlace(place,locale.language),color=ink)
     Button(enabled=!busy,onClick={
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@Button
+        val selected = repo.selection()
+        if (selected != selectedRevision || selected.place != place) {
+            selectedRevision = selected
+            return@Button
+        }
+        val request = ++generation
         job?.cancel(); busy=true; issue=null
         job=scope.launch {
             try {
-                val actual=withContext(Dispatchers.IO) { repo.loadAirQuality(place) }
-                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && repo.selectedPlace()==place) {
+                val actual=withContext(Dispatchers.IO) { repo.loadAirQuality(place, selected) }
+                if (request == generation && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && repo.selection() == selected) {
                     result=actual; now=System.currentTimeMillis()
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: WeatherFailure) { issue=failure.issue }
-            finally { busy=false }
+            catch (failure: Exception) {
+                if (request == generation && repo.selection() == selected)
+                    issue=(failure as? WeatherFailure)?.issue ?: WeatherIssue.InvalidData
+            }
+            finally { if (request == generation) busy=false }
         }
     },modifier=Modifier.fillMaxWidth()) { Text(stringResource(R.string.wx_aqi_load)) }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())

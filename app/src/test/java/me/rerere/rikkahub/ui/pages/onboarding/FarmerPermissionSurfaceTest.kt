@@ -48,6 +48,22 @@ class FarmerPermissionSurfaceTest {
         prefs.edit().clear().apply()
     }
 
+    @Test fun batteryReviewUsesSettingsNotAnExemptionRequest() {
+        val ctx = ui.activity
+        val intents = DevicePermissionPrefs.batteryReviewIntents(ctx)
+        assertEquals(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, intents.first().action)
+        assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, intents.last().action)
+        assertEquals(ctx.packageName, intents.last().data?.schemeSpecificPart)
+        assertFalse(intents.any { it.action == android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS })
+    }
+    @Test fun observedGrantThenRevokedDoesNotReadAsNeverAsked() {
+        val ctx = ui.activity
+        val key = "test_observed_camera"
+        val permission = android.Manifest.permission.CAMERA
+        assertEquals(OptionalPermissionStatus.GRANTED, DevicePermissionPrefs.status(ctx, key, true, permission))
+        assertEquals(OptionalPermissionStatus.REVOKED, DevicePermissionPrefs.status(ctx, key, false, permission))
+    }
+
     @Test fun permissionCheckpointNeverRepresentsAnAndroidGrant() {
         val ctx = ui.activity
         DevicePermissionPrefs.rememberStep(ctx, "CAMERA")
@@ -64,6 +80,11 @@ class FarmerPermissionSurfaceTest {
         assertEquals(legacy, PhoneUseManager.isSupported)
         val pm = ui.activity.packageManager
         val pkg = ui.activity.packageName
+        if (!legacy) {
+            val permissions = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
+            assertFalse("android.permission.REQUEST_INSTALL_PACKAGES" in permissions)
+            assertFalse("android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" in permissions)
+        }
         val prefix = "me.rerere.rikkahub."
         for (suffix in listOf("phoneuse.PhoneUseAccessibilityService", "service.AssistantNotificationListener",
             "service.assist.LastChatVoiceInteractionService", "service.assist.LastChatVoiceInteractionSessionService",

@@ -136,6 +136,8 @@ import me.rerere.ai.ui.toMessageNode
 import me.rerere.rikkahub.data.deletion.ConversationDeletionLedger
 import me.rerere.rikkahub.data.deletion.DESTRUCTIVE_UNDO_WINDOW_MS
 import me.rerere.rikkahub.data.repository.ChatAttachmentRepository
+import me.rerere.rikkahub.data.repository.FarmPhotoReceipt
+import me.rerere.rikkahub.data.repository.reviewedFarmPhotoReceipt
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.data.repository.MemoryRepository
 import me.rerere.rikkahub.data.repository.WorkspaceRepository
@@ -1482,6 +1484,68 @@ class ChatService(
                 e.printStackTrace()
                 noteBackgroundReplyFailure(conversationId)
                 _errorFlow.emit(e)
+            }
+        }
+    }
+
+    /** Reconcile only an actual durable local receipt. Never restart a previous provider request. */
+    internal suspend fun hasAcceptedFarmPhoto(id: Uuid, request: String): Boolean {
+        check(!conversationDeletionLedger.isTombstoned(id))
+        val saved = withContext(Dispatchers.IO) { conversationRepo.getConversationById(id) }
+        return when (reviewedFarmPhotoReceipt(saved, id, request)) {
+            FarmPhotoReceipt.MISSING -> false
+            FarmPhotoReceipt.CONFLICT -> error("Photo receipt could not be reconciled")
+            FarmPhotoReceipt.ACCEPTED -> {
+                check(!conversationDeletionLedger.isTombstoned(id) && ensureConversationLoaded(id) != null)
+                setConversationPersistenceMode(id, ChatPersistenceMode.NORMAL)
+                true
+            }
+        }
+    }
+
+    /** True only for a NEW local acceptance. Existing receipt means do not send again. */
+    internal suspend fun acceptReviewedFarmPhoto(
+        requestId: Uuid,
+        assistantId: Uuid,
+        request: String,
+        imageUrl: String,
+    ): Boolean = generationTasks.mutate(requestId, cancelGeneration = false) {
+        check(com.ramagro.ai.FarmVisionContract.isShortRequest(request))
+        if (hasAcceptedFarmPhoto(requestId, request)) return@mutate false
+        check(!conversationDeletionLedger.isTombstoned(requestId))
+        currentCoroutineContext().ensureActive()
+        val user = UIMessage(
+            id = requestId,
+            role = MessageRole.USER,
+            parts = listOf(UIMessagePart.Text(request), UIMessagePart.Image(imageUrl)),
+        )
+        val conversation = Conversation.ofId(requestId, assistantId, listOf(user.toMessageNode()))
+        // The repository verifies the actual attachment metadata and commits references plus
+        // conversation in one Room transaction. Before this point nothing may reach NVIDIA.
+        val committed = withContext(Dispatchers.IO) {
+            conversationRepo.insertReviewedFarmPhoto(conversation, request)
+        }
+        setConversationPersistenceMode(requestId, ChatPersistenceMode.NORMAL)
+        updateConversation(requestId, committed)
+        true
+    }
+
+    /** Called only by the currently visible, newly accepted explicit review action. */
+    internal fun generateAcceptedFarmPhoto(id: Uuid, request: String) {
+        launchGeneration(id, onlyIfIdle = true, userInitiated = true) {
+            try {
+                val current = ensureConversationLoaded(id) ?: return@launchGeneration
+                if (conversationDeletionLedger.isTombstoned(id) ||
+                    current.currentMessages.lastOrNull()?.id != id ||
+                    reviewedFarmPhotoReceipt(current, id, request) != FarmPhotoReceipt.ACCEPTED) return@launchGeneration
+                withContext(Dispatchers.IO) { conversationRepo.recordDailyActivity() }
+                handleMessageComplete(conversationId = id)
+                emitGenerationDone(id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                noteBackgroundReplyFailure(id)
+                _errorFlow.emit(failure)
             }
         }
     }

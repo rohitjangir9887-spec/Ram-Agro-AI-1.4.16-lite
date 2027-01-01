@@ -18,6 +18,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import me.rerere.rikkahub.utils.AppReleaseChecker
+import me.rerere.rikkahub.utils.AppReleasePolicy
+import me.rerere.rikkahub.utils.AppReleaseReadiness
+import org.koin.compose.koinInject
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -41,10 +49,13 @@ fun SettingAboutPage() {
     val navController = LocalNavController.current
     val haptics = rememberPremiumHaptics()
     val toaster = LocalToaster.current
+    val releaseChecker: AppReleaseChecker = koinInject()
+    val releaseState by releaseChecker.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     val openReleases: () -> Unit = {
         // This fork is the app's release source. Never present upstream APKs as app updates.
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,
-            Uri.parse("https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite/releases"))) }
+            Uri.parse(AppReleasePolicy.RELEASE_HISTORY))) }
             .onFailure { toaster.show(message = context.getString(R.string.fh_update_open_failed), type = ToastType.Info) }
     }
 
@@ -74,7 +85,7 @@ fun SettingAboutPage() {
         ) {
             LastChatAboutContent(
                 appName = stringResource(R.string.app_name),
-                versionName = BuildConfig.VERSION_NAME,
+                versionName = "${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
                 darkTheme = LocalDarkMode.current,
                 platformTitle = "Android Version",
                 platformSubtitle = "${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})",
@@ -84,18 +95,44 @@ fun SettingAboutPage() {
                 architectureSubtitle = android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "Unknown",
                 architectureIcon = Icons.Rounded.Memory,
                 onSourceCode = {
-                    context.startActivity(
-                        Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite"),
-                        ),
-                    )
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite"))
+                        )
+                    }.onFailure { toaster.show(context.getString(R.string.fh_update_open_failed), type = ToastType.Info) }
                 },
                 onVersionLongPress = openReleases,
                 onHaptic = { haptics.perform(HapticPattern.Pop) },
             )
-            OutlinedButton(onClick = openReleases, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        if (releaseChecker.checkManually() == null) {
+                            toaster.show(context.getString(R.string.fh_update_throttled), type = ToastType.Info)
+                        }
+                    }
+                },
+                enabled = releaseState != AppReleaseReadiness.Checking,
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            ) {
                 Text(stringResource(R.string.fh_check_app_updates))
+            }
+            val status = when (releaseState) {
+                AppReleaseReadiness.Idle -> R.string.fh_update_idle
+                AppReleaseReadiness.Checking -> R.string.fh_update_checking
+                AppReleaseReadiness.Current -> R.string.fh_update_current
+                AppReleaseReadiness.NoPublicRelease -> R.string.fh_update_not_published
+                AppReleaseReadiness.Unavailable -> R.string.fh_update_unavailable
+                AppReleaseReadiness.Unverified -> R.string.fh_update_unverified
+                is AppReleaseReadiness.Listed -> R.string.fh_update_listed
+            }
+            val listed = releaseState as? AppReleaseReadiness.Listed
+            Text(
+                text = if (listed == null) stringResource(status) else stringResource(status, listed.versionCode),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            )
+            OutlinedButton(onClick = openReleases, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                Text(stringResource(R.string.fh_update_release_history))
             }
         }
     }

@@ -25,7 +25,7 @@ on:
       - 'gradle/**'
       - '**/*.gradle.kts'
   push:
-    branches: [LastChat, codex/lastchat-1.4.15-reliability, codex/lastchat-agriculture-lite-1.4.16]
+    branches: [main, LastChat, codex/lastchat-1.4.15-reliability, codex/lastchat-agriculture-lite-1.4.16]
     paths:
       - '.github/workflows/stable-arm64-validation.yml'
       - '.github/workflows/farmtools-validation.yml'
@@ -201,7 +201,7 @@ jobs:
             --tests '*AddonComposerUiTest' --tests '*QuestionnaireMotionTest' \
             --tests '*PromptPlaceholdersTest' --tests '*PromptHistoryBoundaryTest' \
             --tests '*AssistantInitialMessagesTest' --tests '*ChatGenerationTransformersTest' \
-            --tests '*WeatherDashboardInteractionTest' --tests '*HomeDaylightTest' --tests '*FarmerHomeActionAuditTest' --tests '*HostFarmBottomNavigation*Test' --tests '*HomeContentPaddingTest' --tests '*InlineFarmReplyBindingTest' --tests '*ChatPageTest' --tests '*ChatBackPolicyTest' --tests '*FarmerPermissionSurfaceTest' --tests '*AgroLogoOrbitTest' --tests '*AddonPagerLayoutTest' --tests '*OneUITopAppBarTest' \
+            --tests '*WeatherDashboardInteractionTest' --tests '*HomeDaylightTest' --tests '*FarmerHomeActionAuditTest' --tests '*HostFarmBottomNavigation*Test' --tests '*HomeContentPaddingTest' --tests '*InlineFarmReplyBindingTest' --tests '*ChatPageTest' --tests '*ChatBackPolicyTest' --tests '*FarmerPermissionSurfaceTest' --tests '*PremiumHapticsSafetyTest' --tests '*UiPreferenceRecoveryTest' --tests '*AppReleaseCheckTest' --tests '*FarmPhotoHandoffReceiptTest' --tests '*AgroLogoOrbitTest' --tests '*AddonPagerLayoutTest' --tests '*OneUITopAppBarTest' \
             --tests '*SkillEditPersistenceTest' --tests '*PromptEditorBehaviorTest' --tests '*ImageAspectFollowUpTest' --tests '*ChatPhotoLibraryTest' --tests '*OnboardingDisplayNameTest' --tests '*StockAgroAssistantMigrationTest' \
             --tests '*LocalSpeechModelSettingsSyncTest' \
             --tests '*WidgetReliabilityTest' --tests '*WidgetAvatarRendererTest' \
@@ -238,7 +238,7 @@ jobs:
               raise SystemExit("ARM64 APK exceeds the requested 110 MB maximum")
           tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0"
           badging = subprocess.check_output([str(tools / "aapt"), "dump", "badging", str(apk)], text=True)
-          if not re.search(r"package: name='lastchat\.rikkafork\.cocolal' versionCode='52' versionName='1\.4\.16-lite'", badging):
+          if not re.search(r"package: name='lastchat\.rikkafork\.cocolal' versionCode='53' versionName='1\.4\.16-lite'", badging):
               raise SystemExit("Unexpected package, APK version or variant")
           if "application-label:'Ram Agro AI'" not in badging:
               raise SystemExit("Unexpected stable launcher application label")

@@ -14,6 +14,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 
 class NvidiaAutoRoutingTest {
     private val automatic = nvidiaAutoModel()
@@ -185,6 +187,32 @@ class NvidiaAutoRoutingTest {
         }.exceptionOrNull()
         assertTrue(error is NvidiaStreamTimeout)
         assertEquals(listOf(omni.modelId, kimi.modelId), attempted)
+    }
+
+    @Test fun nonStreamingUsesTheDiscoveryDeadlineWithoutStartingExpiredCandidates() = runBlocking {
+        val clock = TestTimeSource()
+        val deadline = NvidiaRequestDeadline(1000L, clock)
+        clock += 700.milliseconds
+        val attempted = mutableListOf<String>()
+        val failure = runCatching {
+            raceNvidiaModels<String>(listOf(omni, kimi), parallelism = 1, deadline = deadline) {
+                attempted.add(it.modelId)
+                clock += 300.milliseconds
+                error("temporary model error")
+            }
+        }.exceptionOrNull()
+        assertTrue(failure is NvidiaStreamTimeout)
+        assertEquals(listOf(omni.modelId), attempted)
+
+        attempted.clear()
+        val exhausted = runCatching {
+            raceNvidiaModels(listOf(omni, kimi), parallelism = 1, deadline = deadline) {
+                attempted.add(it.modelId)
+                "should not send"
+            }
+        }.exceptionOrNull()
+        assertTrue(exhausted is NvidiaStreamTimeout)
+        assertTrue(attempted.isEmpty())
     }
 
     @Test fun inconclusiveAndUnavailablePublicCatalogModelsMoveBelowUntriedAlternative() {

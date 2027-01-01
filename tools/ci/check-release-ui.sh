@@ -414,7 +414,7 @@ printf 'stage\tresult\tdetail\n' > "$out/status.tsv"
 record() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" | tee -a "$out/status.tsv"; }
 skip() { record "$1" "NOT FOUND" "$2"; }
 die() { record "$1" FAIL "$2"; exit 1; }
-deadline=$((SECONDS+570))
+deadline=$((SECONDS+690))
 budget() { (( SECONDS < deadline )); }
 remote="/data/local/tmp/lastchat-ui-smoke-$flavor.xml"
 started=0
@@ -426,11 +426,15 @@ cleanup() {
   if (( started )); then
     ad logcat -d -b crash > "$out/final-crash.txt" 2>&1
     local report_rc=$?
+    ad logcat -d -b main -s LastChatApp:W > "$out/ui-layout-warnings.txt" 2>&1
+    local layout_rc=$?
     ad shell dumpsys activity activities > "$out/final-activities.txt" 2>&1
     ad shell pidof "$app" > "$out/final-pid.txt" 2>&1
     ad exec-out screencap -p > "$out/final-screen.png" 2>/dev/null
     if (( report_rc != 0 )); then record process FAIL "Crash log inaccessible"; rc=1
     elif grep -Fq "Process: $app," "$out/final-crash.txt" || grep -Fq "Process: $app:" "$out/final-crash.txt"; then record process FAIL "Crash log names tested app"; rc=1
+    elif (( layout_rc != 0 )); then record process FAIL "App layout warning log inaccessible"; rc=1
+    elif grep -Fq "Suppressed Haze LayoutCoordinate crash after detach" "$out/ui-layout-warnings.txt"; then record process FAIL "App suppressed an uncaught layout crash"; rc=1
     elif ! grep -Eq '^[[:space:]]*[0-9]+([[:space:]][0-9]+)*[[:space:]]*$' "$out/final-pid.txt"; then record process FAIL "Process not alive at final observation"; rc=1
     else record process PASS "Process alive and no tested-app crash in captured crash buffer"; fi
     ad shell rm -f "$remote" >/dev/null 2>&1
@@ -443,6 +447,9 @@ ad shell pm path "$app" | grep -q '^package:' || die install "APK not installed 
 ad shell am force-stop "$app" >/dev/null
 # Isolated emulator only; no account or provider is configured by this script.
 ad logcat -b crash -c >/dev/null
+# Disposable emulator only. Clear the main buffer too so a swallowed fatal
+# layout exception during this suite cannot be mistaken for a clean result.
+ad logcat -b main -c >/dev/null
 started=1
 ad shell am start -W -n "$app/me.rerere.rikkahub.LauncherActivity" > "$out/launch.txt" 2>&1 || die startup "ADB launch failed"
 grep -Eq 'Status:[[:space:]]*ok' "$out/launch.txt" || die startup "Android did not return Status: ok"
@@ -503,7 +510,7 @@ tap_here() {
     "@farmer_notification_row"|"@farmer_connection_row") ui find "$LAST" "$app" @permissions_hub || return 1 ;;
     "English"|"Skip intro"|"@permissions_hub"|"@farmer_ai_entry"|"@farmer_display_entry"|"@farmer_storage_entry"|"Manage connection"|"Manage key and diagnostics"|"Set up later"|"Manage key and connection diagnostics"|"Messages"|"Settings"|"Providers"|"NVIDIA NIM"|"@history_count"|"More Options"|"AI Power"|"Cancel"|"App notifications"|\
     "Advanced Settings"|"Characters"|"Add-ons"|"Default Models"|"Plugins"|"Web Access"|\
-    "Workspace"|"Chat Storage"|"About"|"Statistics"|"Imagine"|"Weather"|"Farm Tools"|"All AGRO AI Features"|"Choose a location"|"Weather options"|"Change location"|"Use my location"|"Enter a town instead"|"Next 12 hours"|"Next 24 hours"|"@permission_row"|"AGRO AI"|"@prompt_row"|"@style_anchor") ;;
+    "Workspace"|"Chat Storage"|"About"|"Statistics"|"Imagine"|"Weather"|"Farm Tools"|"All AGRO AI Features"|"Reports"|"Scan"|"Tools"|"Profile"|"Choose a location"|"Weather options"|"Change location"|"Use my location"|"Enter a town instead"|"Next 12 hours"|"Next 24 hours"|"@permission_row"|"AGRO AI"|"@prompt_row"|"@style_anchor") ;;
     *) return 1;;
   esac
   p=$(ui tap "$LAST" "$app" "$l") || return 1
@@ -699,7 +706,7 @@ if [[ "$flavor" == stable ]]; then
   # Only discard the test data created above. No real device can pass this script's guard.
   ad shell pm clear "$app" | grep -q Success || die test-reset "Failed to reset disposable fixture"
   ad shell am start -W -n "$app/me.rerere.rikkahub.LauncherActivity" > "$out/english-start.txt" 2>&1 || die english-start "Fresh launch failed"
-  deadline=$((SECONDS+570))
+  deadline=$((SECONDS+690))
 fi
 
 # Fresh disposable setup: capture all six permission screens, decline each
@@ -724,6 +731,32 @@ show home-chat @farmer_home || die home-chat "Combined branded farming greeting 
 ad shell am force-stop "$app" || die reopen "Could not stop the emulator app"
 ad shell am start -W -n "$app/me.rerere.rikkahub.LauncherActivity" > "$out/reopen.txt" 2>&1 || die reopen "Second launch failed"
 show reopen-home @farmer_home || die reopen "Home did not survive a cold restart with existing data"
+
+# Verify the four actual Home navigation controls in the release host, not
+# merely their UI labels or the library-only native test activity. On this
+# disposable skipped-permissions fixture, opening Scanner must not request
+# or grant a runtime permission, import media, or call NVIDIA.
+host_bottom_sweep() {
+  local entry label marker expected_activity="me.rerere.rikkahub.RouteActivity"
+  for entry in "Reports:Reports & History" "Scan:Crop Scanner" "Tools:Farm tools" "Profile:Farm profile"; do
+    label="${entry%%:*}"; marker="${entry#*:}"
+    expected_activity="me.rerere.rikkahub.RouteActivity"
+    tap_from @farmer_home "$label" ||
+      die "host-bottom-${label,,}" "Original Home tab was not uniquely actionable: $label"
+    expected_activity="com.ramagro.ai.FarmToolsActivity"
+    show "host-bottom-${label,,}" "$marker" ||
+      die "host-bottom-${label,,}" "Wrong screen, permission modal or crash after tapping $label"
+    ad shell input keyevent KEYCODE_BACK >/dev/null ||
+      die "host-bottom-${label,,}-return" "Hardware Back failed"
+    expected_activity="me.rerere.rikkahub.RouteActivity"
+    expect @farmer_home ||
+      die "host-bottom-${label,,}-return" "Back did not restore the original Home"
+    if ! ad shell pidof "$app" | grep -Eq '^[[:space:]]*[0-9]+([[:space:]]+[0-9]+)*[[:space:]]*$'; then
+      die "host-bottom-${label,,}-return" "App process missing after navigation"
+    fi
+  done
+}
+if [[ "$flavor" == stable ]]; then host_bottom_sweep; fi
 capture_named_scroll_section home-scanner-tools @farmer_tools @home || die home-scanner-tools "Real scanner and farm tools must both appear after scrolling on this same Home"
 # Restore Home's actual top without opening or transmitting anything.
 for home_up in 1 2 3 4 5; do
@@ -789,7 +822,17 @@ else
   back_expect @settings_root || die android-integration-return "Could not return to Settings"
   settings_page chat-storage "Chat Storage" "App storage" "Memory embeddings"
 fi
-settings_page about "About" "Source Code" "Architecture" "Device"
+if [[ "$flavor" == stable ]]; then
+  seek_tap @farmer_settings_root "About" && show about "Source Code" ||
+    die about "Stable About entry did not open"
+  capture_named_scroll_section about-update "Check app updates" "About" ||
+    die about-update "Manual update check was not visible on About"
+  capture_named_scroll_section about-release-history "Open official release history" "About" ||
+    die about-release-history "Official release history action unavailable"
+  back_expect @farmer_settings_root || die about-return "Could not return to farmer Settings"
+else
+  settings_page about "About" "Source Code" "Architecture" "Device"
+fi
 back_expect @home @drawer || die settings-return "Cannot safely return to the original chat or drawer"
 
 # The module-only navigation test cannot prove that LastChat actually exposes
