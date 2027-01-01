@@ -127,6 +127,28 @@ jobs:
           key: stable-dependencies-v3-${{ runner.os }}-${{ hashFiles('**/*.gradle*', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             stable-dependencies-v3-${{ runner.os }}-
+      - name: Cache verified Robolectric API 28 runtime before running tests
+        run: |
+          # The single-attempt Robolectric downloader can hit Maven Central HTTP 429.
+          version=9-robolectric-4913185-2-i7
+          path=org/robolectric/android-all-instrumented/$version
+          dir="$HOME/.m2/repository/$path"
+          mkdir -p "$dir"
+          fetch_runtime() {
+            local name="android-all-instrumented-$version.$1" digest="$2"
+            local target="$dir/$name"
+            if echo "$digest  $target" | sha512sum --check --status 2>/dev/null; then return; fi
+            for repo in https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2; do
+              if curl -fsSL --retry 2 --max-time 120 "$repo/$path/$name" -o "$target.part" &&
+                 echo "$digest  $target.part" | sha512sum --check; then
+                mv "$target.part" "$target"
+                return
+              fi
+            done
+            return 1
+          }
+          fetch_runtime pom 0c0048dd6cb9dc1fc81038ae9ef77383c842941e17ca5e961d0f9d3f0dda91c2ce31ca8ca11634e613927dbcc75259e39ed5e39ad5406a0ed4316576e0dc7a77
+          fetch_runtime jar 24687b9ea919eb20f5e27e47274f2aa711e98eb332d4769d34044a3b4952a71393831d0a3f61ba726dc8fe220673a76138c11a0716f304999e5b029146fe88eb
       - name: Configure stable build
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
