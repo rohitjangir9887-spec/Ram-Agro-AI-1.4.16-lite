@@ -74,6 +74,7 @@
     <string name="wizard_bg_title">बैकग्राउंड सपोर्ट और नक्शा</string>
     <string name="wizard_bg_desc">बिना रुके अलर्ट के लिए बैटरी सीमा हटाएँ, और खेत के ऑनलाइन नक्शे (OpenStreetMap) को चालू करें।</string>
     <string name="wizard_bg_allow_btn">Android बैटरी सेटिंग खोलें</string>
+    <string name="device_permission_battery_app_info">इसके बजाय Ram Agro AI ऐप की जानकारी खोलें</string>
     <string name="wizard_bg_ready">बिना सीमा के चालू</string>
     <string name="wizard_advanced_note">वैकल्पिक एडवांस अनुमतियाँ (फ़ोन कंट्रोल, नोटिफ़िकेशन रीडर) आप कभी भी सेटिंग → अनुमतियाँ और कनेक्शन में बदल सकते हैं।</string>
     <string name="wizard_find_now">अभी मौसम खोजें</string>

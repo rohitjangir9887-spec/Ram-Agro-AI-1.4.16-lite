@@ -2,6 +2,7 @@ package com.ramagro.ai
 
 import com.ramagro.ai.ui.components.FarmMascotPhase
 import com.ramagro.ai.ui.components.FarmMascotPlayback
+import com.ramagro.ai.ui.components.farmMascotMotionAllowed
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -26,6 +27,30 @@ class FarmMascotPlaybackTest {
         assertEquals(stopped, stopped.visibility(true))
         assertEquals(stopped, stopped.complete(welcome.revision, true))
         assertEquals(stopped, stopped.tap(false))
+    }
+
+    @Test fun batterySaverStopsCurrentPlaybackAndDoesNotReplayOnExit() {
+        fun allowed(powerSaver: Boolean) = farmMascotMotionAllowed(
+            enabled = true, resumed = true, visible = true,
+            systemMotion = true, powerSaver = powerSaver, focused = true,
+        )
+        assertTrue(allowed(false))
+        assertFalse(farmMascotMotionAllowed(false, true, true, true, false, true))
+        assertFalse(farmMascotMotionAllowed(true, false, true, true, false, true))
+        assertFalse(farmMascotMotionAllowed(true, true, false, true, false, true))
+        assertFalse(farmMascotMotionAllowed(true, true, true, false, false, true))
+        assertFalse(farmMascotMotionAllowed(true, true, true, true, false, false))
+        val initial = FarmMascotPlayback()
+        assertFalse(allowed(true))
+        assertSame(initial, initial.visibility(allowed(true)))
+        val welcome = initial.visibility(allowed(false))
+        assertEquals(FarmMascotPhase.Welcome, welcome.phase)
+        val stopped = welcome.visibility(allowed(true))
+        assertEquals(FarmMascotPhase.Still, stopped.phase)
+        assertEquals(stopped, stopped.tap(allowed(true)))
+        assertEquals(stopped, stopped.complete(welcome.revision, true))
+        assertEquals(stopped, stopped.visibility(allowed(false)))
+        assertEquals(FarmMascotPhase.Tap, stopped.tap(allowed(false)).phase)
     }
 
     @Test fun tapInterruptsAndRepeatedTapCannotRestartAnActiveReaction() {

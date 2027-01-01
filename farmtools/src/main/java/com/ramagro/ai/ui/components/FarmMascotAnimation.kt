@@ -1,7 +1,11 @@
 package com.ramagro.ai.ui.components
 
 import android.animation.ValueAnimator
+import android.content.BroadcastReceiver
 import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.database.ContentObserver
 import android.graphics.ImageDecoder
 import android.graphics.drawable.Animatable2
@@ -9,6 +13,7 @@ import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.widget.ImageView
 import androidx.compose.foundation.Image
@@ -30,6 +35,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -80,6 +86,41 @@ private fun motionAllowed(resolver: ContentResolver): Boolean =
     return allowed
 }
 
+/** Observe the current local power-saver mode without requesting permissions.
+ * Failure to read or observe the setting keeps cosmetic motion off. */
+@Composable
+fun rememberFarmMascotPowerSaverActive(): Boolean {
+    val localContext = LocalContext.current
+    val context = localContext.applicationContext ?: localContext
+    fun readPowerSaver(): Boolean =
+        runCatching { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode ?: true }
+            .getOrDefault(true)
+    var powerSaver by remember(context) { mutableStateOf(readPowerSaver()) }
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == PowerManager.ACTION_POWER_SAVE_MODE_CHANGED) {
+                    powerSaver = readPowerSaver()
+                }
+            }
+        }
+        val listening = runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                receiver,
+                IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }.isSuccess
+        // Close the race between reading the initial value and registering.
+        powerSaver = if (listening) readPowerSaver() else true
+        onDispose {
+            if (listening) runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
+    return powerSaver
+}
+
 private data class MascotRender(val revision: Long, val drawable: AnimatedImageDrawable)
 
 /**
@@ -115,7 +156,10 @@ fun FarmMascotAnimation(
     }
     var visible by remember { mutableStateOf(false) }
     val systemMotion = rememberMascotSystemMotion()
-    val allowed = enabled && resumed && visible && systemMotion && LocalWindowInfo.current.isWindowFocused
+    val powerSaver = rememberFarmMascotPowerSaverActive()
+    val allowed = farmMascotMotionAllowed(
+        enabled, resumed, visible, systemMotion, powerSaver, LocalWindowInfo.current.isWindowFocused,
+    )
     var welcomed by rememberSaveable(weather) { mutableStateOf(false) }
     var playback by remember(weather) { mutableStateOf(FarmMascotPlayback(welcomed = welcomed)) }
     var render by remember { mutableStateOf<MascotRender?>(null) }

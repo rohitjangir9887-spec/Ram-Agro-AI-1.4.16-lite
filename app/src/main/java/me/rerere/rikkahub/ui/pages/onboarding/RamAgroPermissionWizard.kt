@@ -360,6 +360,14 @@ internal fun RamAgroPermissionWizard(
         } else Toast.makeText(context, R.string.device_permission_open_failed, Toast.LENGTH_LONG).show()
     }
 
+    fun openBatteryAppInfo() {
+        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        haptics.perform(HapticPattern.Tick)
+        if (DevicePermissionPrefs.openBatteryAppInfo(context)) {
+            DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_BATTERY)
+        } else Toast.makeText(context, R.string.device_permission_open_failed, Toast.LENGTH_LONG).show()
+    }
+
     val currentStep = steps[stepIndex]
     if (showManualWeatherTown && currentStep == PermissionWizardStep.LOCATION) {
         ManualWeatherTownChooser(onDismiss = { showManualWeatherTown = false }, onChoose = { place ->
@@ -657,6 +665,9 @@ internal fun RamAgroPermissionWizard(
                             Icon(Icons.Rounded.BatteryChargingFull, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.wizard_bg_allow_btn))
+                        }
+                        TextButton(onClick = ::openBatteryAppInfo, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.device_permission_battery_app_info))
                         }
                     }
                     if (step == PermissionWizardStep.ONLINE_MAP) {

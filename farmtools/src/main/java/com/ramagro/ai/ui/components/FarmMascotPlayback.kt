@@ -1,5 +1,15 @@
 package com.ramagro.ai.ui.components
 
+/** Gate all WebP playback and tap reactions; power saving always wins. */
+internal fun farmMascotMotionAllowed(
+    enabled: Boolean,
+    resumed: Boolean,
+    visible: Boolean,
+    systemMotion: Boolean,
+    powerSaver: Boolean,
+    focused: Boolean,
+): Boolean = enabled && resumed && visible && systemMotion && !powerSaver && focused
+
 internal enum class FarmMascotPhase { Still, Welcome, Idle, Tap, Weather }
 
 /** A bounded local playback sequence; returning to visibility never restarts a consumed welcome. */

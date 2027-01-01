@@ -74,6 +74,7 @@
     <string name="wizard_bg_title">Background Support &amp; Map</string>
     <string name="wizard_bg_desc">Independently choose optional battery reliability and online public farm map (OpenStreetMap). Android may still delay background work.</string>
     <string name="wizard_bg_allow_btn">Open Android battery settings</string>
+    <string name="device_permission_battery_app_info">Open Ram Agro AI app info instead</string>
     <string name="wizard_bg_ready">Unrestricted</string>
     <string name="wizard_advanced_note">These two settings are optional and can be changed independently in Settings → Permissions &amp; Connections.</string>
     <string name="wizard_find_now">Find weather now</string>

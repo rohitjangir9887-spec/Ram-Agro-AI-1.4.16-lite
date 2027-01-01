@@ -55,6 +55,11 @@ class FarmerPermissionSurfaceTest {
         assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, intents.last().action)
         assertEquals(ctx.packageName, intents.last().data?.schemeSpecificPart)
         assertFalse(intents.any { it.action == android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS })
+        val direct = DevicePermissionPrefs.batteryAppInfoIntent(ctx)
+        assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, direct.action)
+        assertEquals(ctx.packageName, direct.data?.schemeSpecificPart)
+        assertEquals(intents.last().action, direct.action)
+        assertEquals(intents.last().data, direct.data)
     }
     @Test fun observedGrantThenRevokedDoesNotReadAsNeverAsked() {
         val ctx = ui.activity
@@ -117,6 +122,23 @@ class FarmerPermissionSurfaceTest {
             R.string.text_selection_try_it, R.string.assistant_overlay_auto_stt)) {
             ui.onNodeWithText(ui.activity.getString(id)).assertDoesNotExist()
         }
+    }
+
+    @Test fun batteryAppInfoAlternativeIsAvailableWithoutASettingsFailure() {
+        ui.setContent {
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    DevicePermissionSetupPanel(showAdvanced = false, hapticsEnabled = false)
+                }
+            }
+        }
+        if (!FarmerEditionPolicy.legacyIntegrationEnabled) {
+            ui.onNodeWithText(ui.activity.getString(R.string.device_permission_battery))
+                .performScrollTo().performClick()
+        }
+        ui.onNodeWithText(ui.activity.getString(R.string.wizard_bg_allow_btn)).assertExists()
+        ui.onNodeWithText(ui.activity.getString(R.string.device_permission_battery_app_info))
+            .performScrollTo().assertIsDisplayed()
     }
 
     @Test fun compactAiRowRevealsActionButDoesNotOpenConnectionUntilExplicitTap() {

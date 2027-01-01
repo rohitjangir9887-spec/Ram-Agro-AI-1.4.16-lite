@@ -163,10 +163,18 @@ internal object DevicePermissionPrefs {
 
     // OEMs may silently ignore the direct exemption popup. Open review screens instead;
     // no return code claims an exemption, and callers re-read the actual state on resume.
+    fun batteryAppInfoIntent(context: Context): Intent =
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+
     fun batteryReviewIntents(context: Context): List<Intent> = listOf(
         Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+        batteryAppInfoIntent(context),
     )
+
+    // An OEM can report startActivity success without showing the battery list.
+    // Offer this package-specific alternate route independently, not an exemption request.
+    fun openBatteryAppInfo(context: Context): Boolean =
+        openFirstSettings(context, listOf(batteryAppInfoIntent(context)))
 
     fun openBatteryReview(context: Context): Boolean =
         openFirstSettings(context, batteryReviewIntents(context))

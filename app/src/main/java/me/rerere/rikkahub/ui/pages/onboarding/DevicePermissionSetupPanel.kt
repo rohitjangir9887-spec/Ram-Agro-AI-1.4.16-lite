@@ -135,6 +135,12 @@ private fun openBatterySettings(context: Context) {
     }
 }
 
+private fun openBatteryAppInfo(context: Context) {
+    if (!DevicePermissionPrefs.openBatteryAppInfo(context)) {
+        Toast.makeText(context, R.string.device_permission_open_failed, Toast.LENGTH_LONG).show()
+    }
+}
+
 /**
  * Unified, animated Permissions & Connections hub.
  * - Persists attempted runtime prompts via [DevicePermissionPrefs] so users are not prompted repeatedly.
@@ -399,6 +405,12 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
                 FarmerPermissionAction(false, onClick = {
                     haptics.perform(HapticPattern.Tick); openBatterySettings(context)
                 }, label = stringResource(R.string.wizard_bg_allow_btn))
+                TextButton(onClick = {
+                    if (canRequest()) {
+                        haptics.perform(HapticPattern.Tick)
+                        openBatteryAppInfo(context)
+                    }
+                }) { Text(stringResource(R.string.device_permission_battery_app_info)) }
             }
             FarmerPermissionRow(Icons.Rounded.Map, Color(0xFF62C8D9),
                 stringResource(R.string.device_permission_public_map),
@@ -706,6 +718,14 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
             actionLabel = stringResource(R.string.wizard_bg_allow_btn),
             onSetup = { haptics.perform(HapticPattern.Tick); openBatterySettings(context) },
         )
+        TextButton(onClick = {
+            if (canRequest()) {
+                haptics.perform(HapticPattern.Tick)
+                openBatteryAppInfo(context)
+            }
+        }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.device_permission_battery_app_info))
+        }
 
         aiConnection?.invoke()
 
@@ -798,7 +818,8 @@ private fun PermissionGreetingMascot(modifier: Modifier) {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val animate = resumed && visible && !motion.reduceMotion && animationsEnabled
+    val powerSaver = com.ramagro.ai.ui.components.rememberFarmMascotPowerSaverActive()
+    val animate = resumed && visible && !motion.reduceMotion && animationsEnabled && !powerSaver
     LaunchedEffect(animate) {
         scale.snapTo(1f)
         if (animate && !greeted) {
@@ -808,7 +829,7 @@ private fun PermissionGreetingMascot(modifier: Modifier) {
         }
     }
     Image(painterResource(com.ramagro.ai.R.drawable.farmer_mascot), null,
-        modifier.onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }
+        modifier.onGloballyPositioned { visible = it.isAttached && !it.boundsInWindow().isEmpty }
             .graphicsLayer {
                 scaleX = if (animate) scale.value else 1f
                 scaleY = if (animate) scale.value else 1f
