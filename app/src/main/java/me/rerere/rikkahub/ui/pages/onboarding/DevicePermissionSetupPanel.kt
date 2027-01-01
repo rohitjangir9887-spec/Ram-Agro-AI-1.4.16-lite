@@ -422,7 +422,9 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
                         style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = publicMapEnabled, onCheckedChange = { enabled ->
                         haptics.perform(HapticPattern.Tick)
-                        FarmPublicMapConsent.setEnabled(context, enabled)
+                        if (!FarmPublicMapConsent.setEnabled(context, enabled)) {
+                            android.widget.Toast.makeText(context, R.string.wizard_map_save_failed, android.widget.Toast.LENGTH_LONG).show()
+                        }
                         revision++
                     }, modifier = Modifier.semantics {
                         contentDescription = context.getString(R.string.device_permission_public_map)
@@ -695,7 +697,9 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
                     checked = publicMapEnabled,
                     onCheckedChange = { enabled ->
                         haptics.perform(HapticPattern.Tick)
-                        FarmPublicMapConsent.setEnabled(context, enabled)
+                        if (!FarmPublicMapConsent.setEnabled(context, enabled)) {
+                            android.widget.Toast.makeText(context, R.string.wizard_map_save_failed, android.widget.Toast.LENGTH_LONG).show()
+                        }
                         revision++
                     },
                     modifier = Modifier.semantics {

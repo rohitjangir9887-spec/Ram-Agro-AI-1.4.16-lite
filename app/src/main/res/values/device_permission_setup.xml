@@ -117,4 +117,10 @@
     <string name="device_permission_map_enabled">Online map enabled by you</string>
     <string name="device_permission_map_disabled">Online map off · offline sketch available</string>
     <string name="device_permission_no_runtime_required">Available · no runtime grant required</string>
+    <string name="wizard_battery_review_dialog_title">Review battery settings</string>
+    <string name="wizard_battery_review_dialog_body">Android controls this optional battery setting. Open system settings, choose Ram Agro AI if shown, and review its battery use; you can return and continue without changing anything.</string>
+    <string name="wizard_map_consent_dialog_title">Enable online public map?</string>
+    <string name="wizard_map_consent_enable">Enable map</string>
+    <string name="wizard_optional_not_now">Not now</string>
+    <string name="wizard_map_save_failed">Could not save map choice. Check app storage and try again.</string>
 </resources>

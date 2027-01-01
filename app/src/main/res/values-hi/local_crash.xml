@@ -1,0 +1,8 @@
+<resources>
+    <string name="local_crash_title">ऐप अचानक बंद हो गया</string>
+    <string name="local_crash_explanation">स्थानीय समस्या रिपोर्ट कॉपी करके स्वयं भेज सकते हैं, या आगे बढ़ें। आपकी निजी जानकारी, अनुमतियाँ या सेटिंग नहीं हटेंगी। रिपोर्ट अपने आप नहीं भेजी जाती।</string>
+    <string name="local_crash_continue">आगे बढ़ें</string>
+    <string name="local_crash_copy">रिपोर्ट कॉपी करें</string>
+    <string name="local_crash_copied">स्थानीय रिपोर्ट कॉपी हो गई</string>
+    <string name="local_crash_copy_failed">रिपोर्ट कॉपी नहीं हो पाई</string>
+</resources>

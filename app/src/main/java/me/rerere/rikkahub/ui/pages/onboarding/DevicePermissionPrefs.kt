@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.location.LocationManager
 import android.net.Uri
 import android.provider.Settings
@@ -39,29 +40,35 @@ internal object DevicePermissionPrefs {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    private fun editLedger(context: Context, update: SharedPreferences.Editor.() -> Unit) {
+        try { prefs(context).edit().apply(update).apply() } catch (_: RuntimeException) {
+            // The optional ledger must never turn a storage failure into a grant or crash.
+        }
+    }
+
     // Checkpoint the displayed step only. Never replay a request or restore a granted state.
     fun openStep(context: Context): String? = try {
         prefs(context).getString(KEY_OPEN_STEP, null)
-    } catch (_: ClassCastException) { null }
+    } catch (_: RuntimeException) { null }
 
     fun rememberStep(context: Context, step: String?) {
-        prefs(context).edit().putString(KEY_OPEN_STEP, step).apply()
+        editLedger(context) { putString(KEY_OPEN_STEP, step) }
     }
 
     // A stale value of the wrong type must not abort the entire permission review.
     private fun flag(context: Context, key: String): Boolean = try {
         prefs(context).getBoolean(key, false)
-    } catch (_: ClassCastException) { false }
+    } catch (_: RuntimeException) { false }
 
     fun hasAttempted(context: Context, key: String): Boolean =
         flag(context, KEY_ATTEMPTED_PREFIX + key)
 
     fun markAttempted(context: Context, key: String) {
-        prefs(context).edit().putBoolean(KEY_ATTEMPTED_PREFIX + key, true).remove(KEY_SKIPPED_PREFIX + key).apply()
+        editLedger(context) { putBoolean(KEY_ATTEMPTED_PREFIX + key, true).remove(KEY_SKIPPED_PREFIX + key) }
     }
 
     fun markSkipped(context: Context, key: String) {
-        prefs(context).edit().putBoolean(KEY_SKIPPED_PREFIX + key, true).apply()
+        editLedger(context) { putBoolean(KEY_SKIPPED_PREFIX + key, true) }
     }
     fun skipped(context: Context, key: String): Boolean = flag(context, KEY_SKIPPED_PREFIX + key)
     fun rationale(context: Context, permission: String): Boolean =
@@ -73,7 +80,7 @@ internal object DevicePermissionPrefs {
         runtimeSupported: Boolean = true, serviceEnabled: Boolean = true): OptionalPermissionStatus {
         val observed = flag(context, KEY_OBSERVED_PREFIX + key)
         if (granted && runtimeSupported && !observed) {
-            prefs(context).edit().putBoolean(KEY_OBSERVED_PREFIX + key, true).apply()
+            editLedger(context) { putBoolean(KEY_OBSERVED_PREFIX + key, true) }
         }
         return optionalPermissionStatus(granted, hasAttempted(context, key), skipped(context, key),
             runtimeSupported && !granted && rationale(context, permission), runtimeSupported,
@@ -82,14 +89,14 @@ internal object DevicePermissionPrefs {
 
     fun isNvidiaReviewed(context: Context): Boolean = flag(context, KEY_NVIDIA_REVIEWED)
     fun markNvidiaReviewed(context: Context) {
-        prefs(context).edit().putBoolean(KEY_NVIDIA_REVIEWED, true).commit()
+        try { prefs(context).edit().putBoolean(KEY_NVIDIA_REVIEWED, true).commit() } catch (_: RuntimeException) { /* optional review ledger */ }
     }
 
     fun isSetupReviewed(context: Context): Boolean =
         flag(context, KEY_SETUP_REVIEWED)
 
     fun markSetupReviewed(context: Context) {
-        prefs(context).edit().remove(KEY_OPEN_STEP).putBoolean(KEY_SETUP_REVIEWED, true).apply()
+        editLedger(context) { remove(KEY_OPEN_STEP).putBoolean(KEY_SETUP_REVIEWED, true) }
     }
 
     fun isPermissionGranted(context: Context, permission: String): Boolean =
@@ -185,7 +192,12 @@ internal object DevicePermissionPrefs {
     ))
 
     private fun openFirstSettings(context: Context, intents: List<Intent>): Boolean = intents.any { intent ->
-        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        try {
+            val activity = context.getActivity()
+            if (activity != null) activity.startActivity(intent)
+            else context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (_: RuntimeException) { false }
     }
 
     /** Returns only core runtime permissions that are not yet granted (and optionally not yet asked). */

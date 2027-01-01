@@ -37,7 +37,7 @@ internal fun rememberChatSettingsUriHandler(): UriHandler {
                     // User tap only; no preview/overlay dispatch and no automatic operation.
                     if (open != null) {
                         val target = if (farm == FarmChatDestination.WEATHER) {
-                            Intent(context, me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity::class.java)
+                            me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity.launchIntent(context)
                         } else Intent(context, FarmToolsActivity::class.java)
                             .putExtra(FarmChatDestination.EXTRA_ROUTE, farm.route)
                             .putExtra(FarmHostSetup.EMBEDDED_EXTRA, true)

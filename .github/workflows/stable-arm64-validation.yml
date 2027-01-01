@@ -96,6 +96,13 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Verify original Home visual assets for builds 55 and 56
+        if: ${{ github.event_name != 'pull_request' }}
+        run: |
+          if grep -Eq 'versionCode[[:space:]]*=[[:space:]]*5[56]([[:space:]]|$)' app/build.gradle.kts; then
+            git fetch --no-tags --depth=1 origin 3ef70455f2e73486ccc189cfd4fda2e28e6ce4c6
+            bash tools/ci/check-build55-home-invariance.sh
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -197,11 +204,11 @@ jobs:
             --tests '*GenerationHandlerSkillToolTest' --tests '*LocalToolsHelperTest' --tests '*MemoryConsolidationPolicyTest' --tests '*AdditionalContextTest' --tests '*AiPowerBudgetPresetsTest' --tests '*LivePhoneInboxTest' --tests '*LiveVoicePolicyTest' --tests '*ChatFeatureAccessTest' --tests '*ProviderConnectionCheckTest' --tests '*BackgroundReplyPolicyTest' --tests '*WeatherPresentationTest' --tests 'me.rerere.rikkahub.weather.*' --tests '*UserTaskRulesTest' --tests '*UserTaskToolTest' --tests '*ScheduledMessageWorkSpecTest' --tests '*ScheduledTasksScreenMotionTest' --tests '*NvidiaAutomaticSetupTest' --tests '*CanvaMcpRegressionTest' --tests '*McpConnectionPresetsTest' --tests '*SettingMcpConfigTest' --tests '*McpOAuthDiscoveryTest' --tests '*DevicePermissionSetupStateTest' --tests '*NvidiaDirectOnboardingTest' --tests '*AccountProviderSetupTest' --tests '*ProviderSettingsNormalizationTest' --tests '*TechnicalToolHistoryTest' --tests '*DocumentAsPromptTransformerTest' --tests '*ShareIntentResolverTest' --tests '*NvidiaProbeRunnerTest' --tests '*NvidiaProbeFailureTest' --tests '*NvidiaReplyErrorsTest' --tests '*FarmPublicReferenceTest' --tests '*ResponsiveTableWidthsTest' --tests '*MarkdownTableResponsiveUiTest' --tests '*PhoneAutoNextTest' --tests '*RecurringTaskRulesTest' --tests '*ImageRoutePolicyTest' --tests '*ConfiguredImageGenerationTest' --tests '*NoVisionImageRoutingTest' --tests '*AutomaticChatMediaTest' --tests '*MediaCreationIntentTest' --tests '*GeneratedImagePayloadTest' --tests '*WebSecurityPolicyTest' --tests '*WebApiHelpersTest' --tests '*CredentialRedirectGuardTest' \
             --tests '*SettingsStoreDurabilityTest' --tests '*SettingsImmediateStateTest' --tests '*HeldTextDraftsTest' --tests '*DurableSecretStoreTest' --tests '*SettingsMergeTest' --tests '*HostThemeDefaultsTest' --tests '*FarmerBackgroundReplyConsentTest' --tests '*AddonAssignmentTest' \
             --tests '*SkillExportImportTest' --tests '*PhoneUseContinuationTest' --tests '*PhoneUseToolTest' \
-            --tests '*AvatarSerializationTest' --tests '*StartupDependenciesTest' \
+            --tests '*AvatarSerializationTest' --tests '*StartupDependenciesTest' --tests '*LocalStartupCrash*Test' \
             --tests '*AddonComposerUiTest' --tests '*QuestionnaireMotionTest' \
             --tests '*PromptPlaceholdersTest' --tests '*PromptHistoryBoundaryTest' \
             --tests '*AssistantInitialMessagesTest' --tests '*ChatGenerationTransformersTest' \
-            --tests '*WeatherDashboardInteractionTest' --tests '*HomeDaylightTest' --tests '*FarmerHomeActionAuditTest' --tests '*HostFarmBottomNavigation*Test' --tests '*HomeContentPaddingTest' --tests '*InlineFarmReplyBindingTest' --tests '*ChatPageTest' --tests '*ChatBackPolicyTest' --tests '*FarmerPermissionSurfaceTest' --tests '*PremiumHapticsSafetyTest' --tests '*UiPreferenceRecoveryTest' --tests '*AppReleaseCheckTest' --tests '*FarmPhotoHandoffReceiptTest' --tests '*AgroLogoOrbitTest' --tests '*AddonPagerLayoutTest' --tests '*OneUITopAppBarTest' \
+            --tests '*WeatherDashboardInteractionTest' --tests '*WeatherVisualMotionTest' --tests '*HomeDaylightTest' --tests '*FarmerHomeActionAuditTest' --tests '*HostFarmBottomNavigation*Test' --tests '*HomeContentPaddingTest' --tests '*InlineFarmReplyBindingTest' --tests '*ChatPageTest' --tests '*ChatBackPolicyTest' --tests '*FarmerPermissionSurfaceTest' --tests '*PremiumHapticsSafetyTest' --tests '*UiPreferenceRecoveryTest' --tests '*AppReleaseCheckTest' --tests '*FarmPhotoHandoffReceiptTest' --tests '*AgroLogoOrbitTest' --tests '*AddonPagerLayoutTest' --tests '*OneUITopAppBarTest' \
             --tests '*SkillEditPersistenceTest' --tests '*PromptEditorBehaviorTest' --tests '*ImageAspectFollowUpTest' --tests '*ChatPhotoLibraryTest' --tests '*OnboardingDisplayNameTest' --tests '*StockAgroAssistantMigrationTest' \
             --tests '*LocalSpeechModelSettingsSyncTest' \
             --tests '*WidgetReliabilityTest' --tests '*WidgetAvatarRendererTest' \
@@ -239,7 +246,13 @@ jobs:
           tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0"
           badging = subprocess.check_output([str(tools / "aapt"), "dump", "badging", str(apk)], text=True)
           package = re.search(r"package: name='lastchat\.rikkafork\.cocolal' versionCode='(\d+)' versionName='([^']+)'", badging)
-          if package is None or int(package.group(1)) != 55 or package.group(2) != "1.4.16-lite":
+          # Compare the built APK with the single authoritative checked-out
+          # version code; keep exact variant and all other release checks strict.
+          version_source = Path("app/build.gradle.kts").read_text()
+          expected_codes = re.findall(r"(?m)^\s*versionCode\s*=\s*([1-9][0-9]*)\s*$", version_source)
+          if len(expected_codes) != 1:
+              raise SystemExit("Expected exactly one positive source versionCode")
+          if package is None or int(package.group(1)) != int(expected_codes[0]) or package.group(2) != "1.4.16-lite":
               raise SystemExit("Unexpected package, APK version or variant")
           if "application-label:'Ram Agro AI'" not in badging:
               raise SystemExit("Unexpected stable launcher application label")
@@ -265,6 +278,11 @@ jobs:
           Path("apk-provenance/permissions.txt").write_text(permissions)
           Path("apk-provenance/signer.txt").write_text(signer)
           PYAPK
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stable-crash-deobfuscation
+          path: app/build/outputs/mapping/stableRelease/mapping.txt
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: stable-arm64-provenance
@@ -310,7 +328,7 @@ jobs:
     needs: [mode, build]
     if: always() && needs.mode.result == 'success' && (needs.build.result == 'success' || needs.mode.outputs.existing_run_id != '')
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

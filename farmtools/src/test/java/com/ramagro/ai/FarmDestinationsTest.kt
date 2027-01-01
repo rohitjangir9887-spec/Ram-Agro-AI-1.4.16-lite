@@ -58,6 +58,26 @@ class FarmDestinationsTest {
         assertNull(FarmDestinations.embeddedTabStack("arbitrary"))
         assertNull(FarmDestinations.embeddedTabStack("map"))
     }
+    @Test fun onlyEmbeddedWeatherUsesTheCanonicalHost() {
+        assertTrue(FarmDestinations.usesCanonicalWeatherHost(true, "weather"))
+        assertTrue(FarmDestinations.usesCanonicalWeatherHost(true, FarmEntry.RainIrrigation.route))
+        assertTrue(FarmDestinations.usesCanonicalWeatherHost(true, FarmChatDestination.WEATHER.route))
+        assertFalse(FarmDestinations.usesCanonicalWeatherHost(false, "weather"))
+        assertFalse(FarmDestinations.usesCanonicalWeatherHost(true, "radar")) // legacy pest reports
+        assertFalse(FarmDestinations.usesCanonicalWeatherHost(true, "calendar"))
+        assertFalse(FarmDestinations.usesCanonicalWeatherHost(true, "home"))
+    }
+
+    @Test fun forwardedDirectWeatherExitsNativeHostButNestedWeatherReturnsToCaller() {
+        assertTrue(FarmDestinations.exitAfterWeatherForward(listOf("home", "weather"), true))
+        assertFalse(FarmDestinations.exitAfterWeatherForward(listOf("home", "weather"), false))
+        assertFalse(FarmDestinations.exitAfterWeatherForward(listOf("home", "services", "weather"), true))
+        assertFalse(FarmDestinations.exitAfterWeatherForward(listOf("home", "calendar"), true))
+        assertTrue(FarmDestinations.exitAfterWeatherForward(listOf("home", "weather", "weather"), true))
+        assertEquals(listOf("home"), FarmDestinations.stackAfterWeatherForward(listOf("home", "weather", "weather")))
+        assertEquals(listOf("home", "services", "farms"),
+            FarmDestinations.stackAfterWeatherForward(listOf("home", "weather", "services", "map", "weather")))
+    }
     @Test fun nativeDirectoryIncludesAllRoutesNotJustMenuMocks() {
         assertEquals(19, FarmDestinations.pages.size)
         assertFalse(FarmDestinations.pages.any { it in setOf("bazaar", "dealers") })

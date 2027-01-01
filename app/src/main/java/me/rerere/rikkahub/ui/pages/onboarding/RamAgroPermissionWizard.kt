@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -102,6 +103,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.utils.LocalCrashDiagnostics
 import me.rerere.rikkahub.ui.hooks.HapticPattern
 import me.rerere.rikkahub.ui.hooks.rememberPremiumHaptics
 import me.rerere.rikkahub.ui.theme.AppShapes
@@ -147,6 +149,7 @@ internal fun RamAgroPermissionWizard(
     }
     val stepIndex = savedStep.coerceIn(0, steps.lastIndex)
     LaunchedEffect(stepIndex) {
+        LocalCrashDiagnostics.stage = LocalCrashDiagnostics.Stage.valueOf(steps[stepIndex].name)
         if (savedStep !in steps.indices) savedStep = stepIndex
         DevicePermissionPrefs.rememberStep(context, steps[stepIndex].name)
     }
@@ -160,6 +163,10 @@ internal fun RamAgroPermissionWizard(
     var pendingWeatherStart by remember { mutableStateOf(false) }
     var chooserHint by remember { mutableStateOf<String?>(null) }
     var showManualWeatherTown by remember { mutableStateOf(false) }
+    var showBatteryReview by remember { mutableStateOf(false) }
+    var showMapConsent by remember { mutableStateOf(false) }
+    var mapSaving by remember { mutableStateOf(false) }
+    var completing by remember { mutableStateOf(false) }
     fun areaSaved() = runCatching { WeatherAndroid.repository(context).selectedPlace() != null }
         .getOrDefault(false)
     var weatherFound by remember { mutableStateOf(areaSaved()) }
@@ -246,25 +253,32 @@ internal fun RamAgroPermissionWizard(
         FarmPublicMapConsent.enabled(context)
     }
 
+    fun completeReview() {
+        if (completing) return
+        completing = true
+        DevicePermissionPrefs.markSetupReviewed(context)
+        onComplete()
+    }
     fun goNext() {
         movingForward = true
-        if (savedStep != stepIndex) return
+        if (completing || mapSaving || savedStep != stepIndex) return
         if (stepIndex < steps.lastIndex) {
             savedStep = stepIndex + 1
         } else {
-            DevicePermissionPrefs.markSetupReviewed(context)
-            onComplete()
+            completeReview()
         }
     }
 
     fun goBack() {
-        if (savedStep != stepIndex) return
+        if (completing || mapSaving || savedStep != stepIndex) return
         if (steps[stepIndex] == PermissionWizardStep.LOCATION) cancelWeather()
         movingForward = false
         if (stepIndex > 0) savedStep = stepIndex - 1 else onBack()
     }
 
-    androidx.activity.compose.BackHandler(enabled = !showManualWeatherTown) { if (!requesting) goBack() }
+    androidx.activity.compose.BackHandler(enabled = !showManualWeatherTown && !showBatteryReview && !showMapConsent) {
+        if (!requesting && !completing) goBack()
+    }
 
     fun findWeatherImmediately() {
         if (weatherFinding || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
@@ -368,7 +382,55 @@ internal fun RamAgroPermissionWizard(
         } else Toast.makeText(context, R.string.device_permission_open_failed, Toast.LENGTH_LONG).show()
     }
 
+    fun persistMapChoice(enabled: Boolean) {
+        if (mapSaving || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        mapSaving = true
+        scope.launch {
+            try {
+                val saved = withContext(Dispatchers.IO) {
+                    FarmPublicMapConsent.setEnabled(context.applicationContext, enabled)
+                }
+                if (!saved) Toast.makeText(context, R.string.wizard_map_save_failed, Toast.LENGTH_LONG).show()
+                revision++
+            } finally { mapSaving = false }
+        }
+    }
+
     val currentStep = steps[stepIndex]
+    if (showBatteryReview && currentStep == PermissionWizardStep.BATTERY) {
+        AlertDialog(
+            onDismissRequest = { showBatteryReview = false },
+            title = { Text(stringResource(R.string.wizard_battery_review_dialog_title)) },
+            text = { Text(stringResource(R.string.wizard_battery_review_dialog_body)) },
+            confirmButton = {
+                TextButton(onClick = { showBatteryReview = false; openBatteryReview() }) {
+                    Text(stringResource(R.string.device_permission_settings))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatteryReview = false }) {
+                    Text(stringResource(R.string.wizard_optional_not_now))
+                }
+            },
+        )
+    }
+    if (showMapConsent && currentStep == PermissionWizardStep.ONLINE_MAP) {
+        AlertDialog(
+            onDismissRequest = { showMapConsent = false },
+            title = { Text(stringResource(R.string.wizard_map_consent_dialog_title)) },
+            text = { Text(stringResource(R.string.device_permission_public_map_use)) },
+            confirmButton = {
+                TextButton(onClick = { showMapConsent = false; persistMapChoice(true) }) {
+                    Text(stringResource(R.string.wizard_map_consent_enable))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMapConsent = false }) {
+                    Text(stringResource(R.string.wizard_optional_not_now))
+                }
+            },
+        )
+    }
     if (showManualWeatherTown && currentStep == PermissionWizardStep.LOCATION) {
         ManualWeatherTownChooser(onDismiss = { showManualWeatherTown = false }, onChoose = { place ->
             if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -421,14 +483,13 @@ internal fun RamAgroPermissionWizard(
                 }
             }
             TextButton(
-                enabled = !requesting,
+                enabled = !requesting && !mapSaving && !completing,
                 onClick = {
-                    if (requesting || savedStep != stepIndex) return@TextButton
+                    if (requesting || mapSaving || completing || savedStep != stepIndex) return@TextButton
                     haptics.perform(HapticPattern.Tick)
                     steps.drop(stepIndex).forEach(::markSkippedStep)
                     cancelWeather()
-                    DevicePermissionPrefs.markSetupReviewed(context)
-                    onComplete()
+                    completeReview()
                 },
             ) {
                 Text(stringResource(R.string.wizard_skip_all))
@@ -660,7 +721,7 @@ internal fun RamAgroPermissionWizard(
                     }
 
                     if (step == PermissionWizardStep.BATTERY) {
-                        OutlinedButton(onClick = ::openBatteryReview, shape = AppShapes.ButtonRounded,
+                        OutlinedButton(onClick = { showBatteryReview = true }, shape = AppShapes.ButtonRounded,
                             modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Rounded.BatteryChargingFull, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
@@ -678,11 +739,11 @@ internal fun RamAgroPermissionWizard(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(stringResource(R.string.device_permission_public_map), modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.titleSmall)
-                                Switch(checked = publicMapEnabled,
+                                Switch(checked = publicMapEnabled, enabled = !mapSaving,
                                     onCheckedChange = { enabled ->
                                         haptics.perform(HapticPattern.Tick)
-                                        FarmPublicMapConsent.setEnabled(context, enabled)
-                                        revision++
+                                        if (enabled && !publicMapEnabled) showMapConsent = true
+                                        else if (!enabled) persistMapChoice(false)
                                     },
                                     modifier = Modifier.semantics { contentDescription = context.getString(R.string.device_permission_public_map) })
                             }
@@ -725,9 +786,9 @@ internal fun RamAgroPermissionWizard(
                 else -> stringResource(R.string.wizard_next)
             }
             Button(
-                enabled = !weatherFinding && !requesting,
+                enabled = !weatherFinding && !requesting && !mapSaving && !completing,
                 onClick = {
-                    if (requesting || savedStep != stepIndex || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@Button
+                    if (requesting || mapSaving || completing || savedStep != stepIndex || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@Button
                     haptics.perform(HapticPattern.Pop)
                     when (currentStep) {
                         PermissionWizardStep.NOTIFICATIONS -> {
@@ -770,12 +831,12 @@ internal fun RamAgroPermissionWizard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(enabled = !requesting, onClick = { haptics.perform(HapticPattern.Tick); goBack() }) {
+                TextButton(enabled = !requesting && !mapSaving && !completing, onClick = { haptics.perform(HapticPattern.Tick); goBack() }) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.wizard_back))
                 }
-                TextButton(enabled = !requesting, onClick = { if (!requesting && savedStep == stepIndex) { haptics.perform(HapticPattern.Tick); markSkippedStep(currentStep); goNext() } }) {
+                TextButton(enabled = !requesting && !mapSaving && !completing, onClick = { if (!requesting && !mapSaving && !completing && savedStep == stepIndex) { haptics.perform(HapticPattern.Tick); markSkippedStep(currentStep); goNext() } }) {
                     Text(stringResource(R.string.wizard_skip))
                 }
             }

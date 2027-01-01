@@ -119,6 +119,7 @@ import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelType
 import me.rerere.ai.provider.ProviderSetting
 import me.rerere.rikkahub.R
+import me.rerere.rikkahub.utils.LocalCrashDiagnostics
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.ui.components.ai.ModelSelector
 import me.rerere.rikkahub.ui.components.ui.AutoAIIconWithUrl
@@ -150,6 +151,15 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
             else -> SetupPage.DisplayName
         })
     }
+    LaunchedEffect(page) {
+        when (page) {
+            SetupPage.Language -> LocalCrashDiagnostics.stage = LocalCrashDiagnostics.Stage.LANGUAGE
+            SetupPage.DisplayName -> LocalCrashDiagnostics.stage = LocalCrashDiagnostics.Stage.DISPLAY_NAME
+            SetupPage.NvidiaKey -> LocalCrashDiagnostics.stage = LocalCrashDiagnostics.Stage.NVIDIA_KEY
+            SetupPage.Summary -> LocalCrashDiagnostics.stage = LocalCrashDiagnostics.Stage.SUMMARY
+            SetupPage.Permissions -> Unit
+        }
+    }
     var languageError by remember { mutableStateOf(false) }
     var displayName by rememberSaveable { mutableStateOf(settings.displaySetting.userNickname) }
     var nameSaveError by remember { mutableStateOf(false) }
@@ -166,6 +176,7 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
     }
 
     fun finishToChat() {
+        LocalCrashDiagnostics.stage = LocalCrashDiagnostics.Stage.HOME
         apiKey = ""
         navController.navigate(Screen.Chat(Uuid.random().toString())) {
             popUpTo(0) { inclusive = true }
@@ -285,7 +296,6 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
                 }
                 SetupPage.Permissions -> RamAgroPermissionWizard(
                     onComplete = {
-                        DevicePermissionPrefs.markSetupReviewed(context)
                         page = SetupPage.NvidiaKey
                     },
                     onBack = { DevicePermissionPrefs.rememberStep(context, null); page = SetupPage.DisplayName },

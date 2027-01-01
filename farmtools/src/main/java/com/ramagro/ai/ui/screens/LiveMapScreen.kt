@@ -372,18 +372,23 @@ internal fun FieldMapSection(
                         onClick = {
                             when {
                                 onlineActive -> {
-                                    FarmPublicMapConsent.setEnabled(context, false)
+                                    val saved = FarmPublicMapConsent.setEnabled(context, false)
                                     onlineOptIn = false
+                                    if (!saved) vm.showToast(if (en) "Map stopped for this session; choice could not be saved. Try again." else "इस सत्र में नक्शा बंद है; विकल्प सुरक्षित नहीं हुआ। फिर कोशिश करें।")
                                 }
                                 measureMode || localAnchor || polygonPoints.isNotEmpty() -> vm.showToast(if (en) "Private field measurement stays offline." else "निजी खेत माप ऑफ़लाइन रहती है।")
                                 publicTown == null || onlineAvailable -> {
                                     // The disclosure immediately above this button describes the public viewport.
-                                    FarmPublicMapConsent.setEnabled(context, true)
-                                    onlineOptIn = true
-                                    publicPanOffset = Offset.Zero
-                                    zoom = zoom.coerceAtMost(PublicMapViewport.MAX_ZOOM)
-                                    if (publicTown == null) showRegionSheet = true
-                                    else center = GeoPoint(publicTown.lat, publicTown.lng)
+                                    if (FarmPublicMapConsent.setEnabled(context, true)) {
+                                        onlineOptIn = FarmPublicMapConsent.enabled(context)
+                                        publicPanOffset = Offset.Zero
+                                        zoom = zoom.coerceAtMost(PublicMapViewport.MAX_ZOOM)
+                                        if (publicTown == null) showRegionSheet = true
+                                        else center = GeoPoint(publicTown.lat, publicTown.lng)
+                                    } else {
+                                        onlineOptIn = false
+                                        vm.showToast(if (en) "Could not save map choice. Try again." else "नक्शे का विकल्प सुरक्षित नहीं हुआ। फिर कोशिश करें।")
+                                    }
                                 }
                                 else -> vm.showToast(if (en) "Finish the private measurement first; reopen the map for online viewing." else "निजी माप पहले पूरी करें; ऑनलाइन नक्शे के लिए पेज फिर खोलें।")
                             }

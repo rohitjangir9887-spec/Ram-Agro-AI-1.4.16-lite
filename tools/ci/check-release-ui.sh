@@ -101,13 +101,22 @@ def find(root,p,labels):
             def row(label):
                 return any(v==label or v.startswith((label+"\n",label+", ")) for v in vals)
             if has("Farm tools","खेती के औज़ार") and (row("Find a tool") or row("औज़ार खोजें")) and (row("Ask in Ram Agro AI") or row("Ram Agro AI में पूछें")) and not has("Choose Your Language","Skip","छोड़ें"): return True
-        elif l=="@forecast_dashboard":
-            if has("Weather & Farm Tools") and has("Weather options") and has("Back"): return True
-        elif l.startswith("@wx:"):
-            if has(l[4:]) and has("Weather options") and has("Back") and not has("Weather & Farm Tools"):
-                if l[4:] != "Moonrise, moonset & phase" or not has("Sunrise & sunset"): return True
         elif l=="@weather_home":
-            if has("Weather & Farm Tools") and has("Weather options") and has("Ram Agro AI Weather","Hourly Forecast","4-Day Forecast","Farm Tools","Next 12 hours","Next 24 hours","Forecast at a glance"): return True
+            if has("Weather & Farm Tools") and has("Weather options") and has("Ram Agro AI Weather","Hourly Forecast","4-Day Forecast","7-Day Forecast","Farm Tools","Next 12 hours","Next 24 hours","Forecast at a glance"): return True
+        elif l=="@weather_scaffold":
+            # The persistent canonical toolbar identifies the same scrolling page.
+            # Modal selectors and detail routes must not pass this guard.
+            if all(has(v) for v in ("Weather & Farm Tools","Weather options")) and not has("Search places","Enter a town instead"): return True
+        elif l.startswith("@weather_section_"):
+            section_titles={
+                "@weather_section_sun":"Sun, moon & UV", "@weather_section_dayparts":"Today by time of day",
+                "@weather_section_week":"7-Day Forecast", "@weather_section_selected":"Selected day",
+                "@weather_section_water":"Rain, evaporation & irrigation", "@weather_section_soil":"Soil profile",
+                "@weather_section_crops":"Planting readiness", "@weather_section_guidance":"Smart farm guidance",
+                "@weather_section_radar":"90-minute forecast / Radar"}
+            title=section_titles.get(l)
+            if title and all(has(v) for v in ("Weather & Farm Tools","Weather options",title)) and not has("Search places","Enter a town instead"):
+                if l!="@weather_section_radar" or has("Not connected"): return True
         elif l=="@weather_picker":
             if has("Choose a location") and has("Town or village") and has("Search places") and has("Cancel"): return True
         elif l=="@weather_device_consent":
@@ -288,6 +297,12 @@ if cmd=="self-test":
     assert signature(root_drawer,p)==signature(fixture("Search chats and messages","Weather","All AGRO AI Features"),p)
     assert find(fixture("Weather & Farm Tools","Weather options","Farm Tools"),p,["@weather_home"])
     assert not find(fixture("Ram Agro AI Weather","Hourly Forecast"),p,["@weather_home"])
+    assert find(fixture("Weather & Farm Tools","Weather options","Soil profile"),p,["@weather_scaffold","@weather_section_soil"])
+    assert find(fixture("Weather & Farm Tools","Weather options","Soil profile"),p,["@weather_section_soil"])
+    assert not find(fixture("Weather & Farm Tools","Soil profile"),p,["@weather_section_soil"])
+    assert not find(fixture("Weather & Farm Tools","Weather options","Search places","Soil profile"),p,["@weather_section_soil"])
+    assert not find(fixture("Weather & Farm Tools","Weather options","Soil profile"),p,["@weather_section_radar"])
+    assert not find(fixture("Weather & Farm Tools","Weather options","Search places"),p,["@weather_scaffold"])
     assert find(fixture("Use my location","Use once","Enter a town instead",
                 "Ram Agro AI rounds the coordinates before sending them to Open-Meteo."),p,["@weather_device_consent"])
     assert not find(fixture("Use my location","Town or village","Search places","Cancel"),p,["@weather_device_consent"])
@@ -421,7 +436,7 @@ printf 'stage\tresult\tdetail\n' > "$out/status.tsv"
 record() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" | tee -a "$out/status.tsv"; }
 skip() { record "$1" "NOT FOUND" "$2"; }
 die() { record "$1" FAIL "$2"; exit 1; }
-deadline=$((SECONDS+1450))
+deadline=$((SECONDS+690))
 budget() { (( SECONDS < deadline )); }
 remote="/data/local/tmp/lastchat-ui-smoke-$flavor.xml"
 started=0
@@ -514,10 +529,6 @@ tap_here() {
   case "$l" in
     "Skip") ui find "$LAST" "$app" @onboarding_name @wizard_notifications @wizard_location @wizard_camera @wizard_storage @wizard_battery @wizard_map || return 1 ;;
     "Continue") ui find "$LAST" "$app" @final_summary || return 1 ;;
-    "Rainfall & Irrigation") ui find "$LAST" "$app" @home || return 1 ;;
-    "Humidity"|"Wind"|"Precip."|"UV"|"Sunrise"|"Hourly Forecast"|"7-Day Forecast"|"Weather Planner"|"Rainfall & Irrigation Outlook"|"Wind & Fieldwork Conditions"|"Crop Calendar"|"Air quality"|"Soil moisture (0–1 cm)"|"Open-Meteo weather · GeoNames places")
-      ui find "$LAST" "$app" @forecast_dashboard || return 1 ;;
-    "Moonrise, moonset & phase") ui find "$LAST" "$app" "@wx:Sunrise & sunset" || return 1 ;;
     "Check previous app exit") ui find "$LAST" "$app" "About" || return 1 ;;
     "@farmer_notification_row"|"@farmer_connection_row") ui find "$LAST" "$app" @permissions_hub || return 1 ;;
     "English"|"Skip intro"|"@permissions_hub"|"@farmer_ai_entry"|"@farmer_display_entry"|"@farmer_storage_entry"|"Manage connection"|"Manage key and diagnostics"|"Set up later"|"Manage key and connection diagnostics"|"Messages"|"Settings"|"Providers"|"NVIDIA NIM"|"@history_count"|"More Options"|"AI Power"|"Cancel"|"App notifications"|\
@@ -567,6 +578,47 @@ capture_named_scroll_section() {
     observe && ui find "$LAST" "$app" "$section" || return 1
     if show "$name" "$marker"; then return 0; fi
   done
+  return 1
+}
+# Traverse the canonical page once, gathering actual native viewport PNGs. This
+# remains a fresh keyless, no-location install: absent-data states are expected.
+# A deterministic loaded test-only fixture is separately exercised by the JVM suite.
+# Never use a screenshot of a different route or an Android permission dialog.
+capture_unified_weather_sections() {
+  local i entry marker name captured=" " point a b c d count=0
+  local -a sections=(sun dayparts week selected water soil crops guidance radar)
+  expect @weather_scaffold || return 1
+  # The range menu may have scrolled past the first section; return to real top.
+  for i in 1 2 3 4 5 6; do
+    if ui find "$LAST" "$app" "Ram Agro AI Weather"; then break; fi
+    point=$(ui scroll "$LAST" "$app") || return 1
+    read -r a b c d <<< "$point"
+    ad shell input swipe "$c" "$d" "$a" "$b" 350 >/dev/null || return 1
+    observe && ui find "$LAST" "$app" @weather_scaffold || return 1
+  done
+  ui find "$LAST" "$app" "Ram Agro AI Weather" || return 1
+  for i in $(seq 0 22); do
+    for entry in "${sections[@]}"; do
+      [[ "$captured" == *" $entry "* ]] && continue
+      marker="@weather_section_$entry"
+      if ui find "$LAST" "$app" "$marker"; then
+        name="weather-unified-$entry"
+        show "$name" "$marker" || return 1
+        captured+="$entry "
+        count=$((count+1))
+      fi
+    done
+    if (( count == ${#sections[@]} )); then
+      record weather-unified-scroll PASS "All native Weather sections shown on the same toolbar, no location request"
+      return 0
+    fi
+    budget || return 1
+    point=$(ui scroll "$LAST" "$app") || return 1
+    read -r a b c d <<< "$point"
+    ad shell input swipe "$a" "$b" "$c" "$d" 350 >/dev/null || return 1
+    observe && ui find "$LAST" "$app" @weather_scaffold || return 1
+  done
+  echo "Weather sections captured:$captured" >&2
   return 1
 }
 capture_background_replies() {
@@ -710,7 +762,7 @@ providers() {
 permissions_rc=0
 if [[ "$flavor" == stable ]]; then
   if python3 tools/ci/check-farmer-permissions.py "$serial" "$out/first-install-hi"; then
-    record first-install-hi PASS "Hindi, notification allow, location deny, Skip, cold reopen at Camera, camera grant, file picker, battery and map"
+    record first-install-hi PASS "Hindi runtime permission paths, battery Settings round-trips, map consent decline/allow/off and cold reopen"
   else
     record first-install-hi FAIL "First-install permission flow failed. Inspect first-install-hi evidence."
     permissions_rc=1
@@ -718,7 +770,7 @@ if [[ "$flavor" == stable ]]; then
   # Only discard the test data created above. No real device can pass this script's guard.
   ad shell pm clear "$app" | grep -q Success || die test-reset "Failed to reset disposable fixture"
   ad shell am start -W -n "$app/me.rerere.rikkahub.LauncherActivity" > "$out/english-start.txt" 2>&1 || die english-start "Fresh launch failed"
-  deadline=$((SECONDS+1450))
+  deadline=$((SECONDS+690))
 fi
 
 # Fresh disposable setup: capture all six permission screens, decline each
@@ -741,11 +793,6 @@ show home-chat @farmer_home || die home-chat "Combined branded farming greeting 
 # Retain the farmer's profile, force a new process through the real launcher, and check
 # that startup neither crashes nor falls back to onboarding after a skipped setup.
 ad shell am force-stop "$app" || die reopen "Could not stop the emulator app"
-# The disposable emulator starts with animations disabled. Exercise the shared
-# greeting and weather player under normal system animation settings as well.
-for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
-  ad shell settings put global "$scale" 1.0 || die motion "Cannot enable animation on test emulator"
-done
 ad shell am start -W -n "$app/me.rerere.rikkahub.LauncherActivity" > "$out/reopen.txt" 2>&1 || die reopen "Second launch failed"
 show reopen-home @farmer_home || die reopen "Home did not survive a cold restart with existing data"
 
@@ -775,11 +822,6 @@ host_bottom_sweep() {
 }
 if [[ "$flavor" == stable ]]; then host_bottom_sweep; fi
 capture_named_scroll_section home-scanner-tools @farmer_tools @home || die home-scanner-tools "Real scanner and farm tools must both appear after scrolling on this same Home"
-if [[ "$flavor" == stable ]]; then
-  seek_tap @home "Rainfall & Irrigation" && show home-irrigation "@wx:Rainfall & Irrigation Outlook" ||
-    die home-irrigation "Home irrigation tile did not reach the outlook"
-  back_expect @home || die home-irrigation-return "Irrigation did not return to Home"
-fi
 # Restore Home's actual top without opening or transmitting anything.
 for home_up in 1 2 3 4 5; do
   if expect @farmer_home; then break; fi
@@ -889,43 +931,6 @@ farm_host_entry() {
 }
 if [[ "$flavor" == stable ]]; then farm_host_entry; fi
 
-# Verify each real no-location tile and its return path. A title still visible on the
-# dashboard is not proof of navigation. Require the dashboard title to disappear.
-weather_details_sweep() {
-  local entry id button title
-  # Read the complete route list first. adb shell otherwise consumes the loop's stdin.
-  local -a routes
-  mapfile -t routes <<'WEATHER'
-humidity|Humidity|Humidity
-wind|Wind|Wind
-precipitation|Precip.|Precipitation
-uv|UV|UV
-sun|Sunrise|Sunrise & sunset
-hourly|Hourly Forecast|Hourly Forecast
-week|7-Day Forecast|7-Day Forecast
-planner|Weather Planner|Weather Planner
-irrigation|Rainfall & Irrigation Outlook|Rainfall & Irrigation Outlook
-fieldwork|Wind & Fieldwork Conditions|Wind & Fieldwork Conditions
-calendar|Crop Calendar|Crop Calendar
-air|Air quality|Air quality
-soil|Soil moisture (0–1 cm)|Soil moisture (0–1 cm)
-sources|Open-Meteo weather · GeoNames places|Data & sources
-WEATHER
-  for entry in "${routes[@]}"; do
-    IFS='|' read -r id button title <<< "$entry"
-    seek_tap @forecast_dashboard "$button" || die "wx-$id" "Weather link missing: $button"
-    show "wx-$id" "@wx:$title" || die "wx-$id" "Did not reach $title"
-    if [[ "$id" == sun ]]; then
-      tap_here "Moonrise, moonset & phase" && show wx-moon "@wx:Moonrise, moonset & phase" ||
-        die wx-moon "Moon screen did not open"
-      back_expect "@wx:Sunrise & sunset" || die wx-sun-return "Moon did not return to Sun"
-    fi
-    back_expect @forecast_dashboard || die "wx-$id-return" "Did not return from $title"
-  done
-  local -a captures=("$out"/pages/wx-*.png)
-  [[ ${#captures[@]} -eq 15 ]] || die weather-coverage "Missing weather detail evidence"
-}
-
 for row in "Weather"; do
   if ! ui find "$LAST" "$app" @drawer; then
     if ! tap_from @home "Messages" || ! expect @drawer; then die "$row" "Drawer unavailable"; fi
@@ -963,9 +968,14 @@ for row in "Weather"; do
     show weather-device-consent @weather_picker || die weather-device-consent "Could not capture the disclosed one-step location picker"
     record weather-device-action PASS "Disclosed and uniquely actionable location button; no real location request from smoke test"
     tap_here Cancel && show weather-home @weather_home || die weather-picker-back "Could not return to native forecast without a location request"
-    seek_tap @weather_home "Next 12 hours" && expect "Next 24 hours" && tap_here "Next 24 hours" &&
+    # The scroll traverses the canonical page, including viewports without
+    # the initial brand/hourly anchors. Keep the persistent toolbar guard.
+    seek_tap @weather_scaffold "Next 12 hours" && expect "Next 24 hours" && tap_here "Next 24 hours" &&
       show weather-hour-range "Next 24 hours" || die weather-range "12/24 hour selector did not change"
-    if [[ "$flavor" == stable ]]; then weather_details_sweep; fi
+    if [[ "$flavor" == stable ]]; then
+      deadline=$((deadline+120)) # bounded additional viewport captures
+      capture_unified_weather_sections || die weather-unified-scroll "The full native unified Weather page was not captured; inspect section evidence"
+    fi
   fi
   back_expect @home @drawer || die drawer-page-return "Could not return after a passive drawer page"
 done

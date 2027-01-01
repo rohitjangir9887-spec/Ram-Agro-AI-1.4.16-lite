@@ -215,7 +215,7 @@ fun SettingPage(
                         subtitle = stringResource(R.string.settings_item_weather_desc),
                         icon = { Icon(Icons.Rounded.WbSunny, null, modifier = Modifier.size(20.dp)) },
                         contentPadding = mainSettingItemPadding,
-                        onClick = { navController.navigate(Screen.Weather) },
+                        onClick = { navController.navigate(Screen.Weather) { launchSingleTop = true } },
                     )
                     SettingGroupItem(
                         title = stringResource(R.string.settings_item_farm_tools),

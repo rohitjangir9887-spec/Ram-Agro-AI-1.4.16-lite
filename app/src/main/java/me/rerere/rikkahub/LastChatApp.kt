@@ -1,6 +1,7 @@
 package me.rerere.rikkahub
 
 import android.app.Application
+import android.content.Context
 import android.util.Log
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationManagerCompat
@@ -62,7 +63,7 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import me.rerere.rikkahub.ui.image.AppImageLoaderFactory
-import me.rerere.rikkahub.ui.modifier.isHazeDetachedCoordinateCrash
+import me.rerere.rikkahub.utils.LocalCrashDiagnostics
 
 private const val TAG = "LastChatApp"
 private const val MEMORY_MAINTENANCE_WORK_NAME = "memory_consolidation_automatic"
@@ -72,7 +73,10 @@ const val WEB_SERVER_NOTIFICATION_CHANNEL_ID = "web_server"
 const val LOCAL_MODEL_DOWNLOAD_NOTIFICATION_CHANNEL_ID = "local_model_download"
 const val WORKSPACE_ENVIRONMENT_NOTIFICATION_CHANNEL_ID = "workspace_environment"
 
-class LastChatApp : Application(), SingletonImageLoader.Factory {
+class LastChatApp : Application(), SingletonImageLoader.Factory, com.ramagro.ai.FarmInlineReplyOwner {
+    override fun createFarmInlineReplyGateway(): com.ramagro.ai.FarmInlineReplyGateway =
+        me.rerere.rikkahub.ui.activity.AppFarmInlineReplyGateway(get(), get())
+
     companion object {
         lateinit var instance: LastChatApp
             private set
@@ -82,13 +86,20 @@ class LastChatApp : Application(), SingletonImageLoader.Factory {
         return get<AppImageLoaderFactory>().create(context)
     }
 
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        if (Application.getProcessName() != "${base.packageName}:recovery") LocalCrashDiagnostics.install(base)
+    }
+
     override fun onCreate() {
         super.onCreate()
+        if (Application.getProcessName() == "$packageName:recovery") return
         // Never send exception contents (which may include provider response data) off-device.
         runCatching {
             FirebaseCrashlytics.getInstance().setCrashlyticsCollectionEnabled(false)
             FirebaseCrashlytics.getInstance().deleteUnsentReports()
         }
+        LocalCrashDiagnostics.install(this)
         instance = this
         me.rerere.rikkahub.data.repository.installNvidiaAttemptHistory(this)
         startKoin {
@@ -98,7 +109,6 @@ class LastChatApp : Application(), SingletonImageLoader.Factory {
         }
         registerActivityLifecycleCallbacks(me.rerere.rikkahub.phoneuse.PhoneUseVisibilityTracker(get()))
         SingletonImageLoader.setSafe(this)
-        installHazeDetachedCoordinateCrashGuard()
         val searchHttpClient = get<PlatformHttpClient>(named(SEARCH_PLATFORM_HTTP_CLIENT))
         SearchService.installPlatformHttpClient(searchHttpClient)
         SearchService.installBingSearchClient(AndroidBingSearchClient(searchHttpClient))
@@ -248,17 +258,6 @@ class LastChatApp : Application(), SingletonImageLoader.Factory {
                 ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<MemoryConsolidationWorker>(6, TimeUnit.HOURS).build(),
             )
-        }
-    }
-
-    private fun installHazeDetachedCoordinateCrashGuard() {
-        val previous = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            if (isHazeDetachedCoordinateCrash(throwable)) {
-                Log.w(TAG, "Suppressed Haze LayoutCoordinate crash after detach", throwable)
-                return@setDefaultUncaughtExceptionHandler
-            }
-            previous?.uncaughtException(thread, throwable)
         }
     }
 

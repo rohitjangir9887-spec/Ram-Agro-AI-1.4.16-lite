@@ -13,6 +13,17 @@ internal object FarmDestinations {
     fun restore(saved: List<String>): List<String> =
         listOf("home") + saved.map(::canonical).filter { it in pages && it != "home" }.takeLast(63)
 
+    /** The installed host owns the one shared Weather page. Standalone Farm Tools retains its native fallback. */
+    fun usesCanonicalWeatherHost(embeddedLaunch: Boolean, route: String): Boolean =
+        embeddedLaunch && canonical(route) == "weather"
+
+    /** Forwarding a restored/direct Weather entry must not leave hidden legacy Weather on Back. */
+    fun stackAfterWeatherForward(stack: List<String>): List<String> =
+        restore(stack.filterNot { canonical(it) == "weather" })
+
+    fun exitAfterWeatherForward(stack: List<String>, directHostEntry: Boolean): Boolean =
+        stack.lastOrNull() == "weather" && directHostEntry && stackAfterWeatherForward(stack) == listOf("home")
+
     /** Embedded top-level tabs replace their farm stack; Home returns to the existing host activity. */
     fun embeddedTabStack(route: String): List<String>? =
         if (route in setOf("reports", "scanner", "services", "profile")) listOf("home", route) else null

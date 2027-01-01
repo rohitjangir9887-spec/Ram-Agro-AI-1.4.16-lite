@@ -48,6 +48,24 @@ class FarmerPermissionSurfaceTest {
         prefs.edit().clear().apply()
     }
 
+    @Test fun inaccessiblePermissionLedgerDoesNotCrashOrGrantAccess() {
+        val ctx = ui.activity
+        val broken = object : android.content.ContextWrapper(ctx) {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getSharedPreferences(name: String?, mode: Int): android.content.SharedPreferences {
+                throw SecurityException("unavailable")
+            }
+        }
+        DevicePermissionPrefs.rememberStep(broken, "BATTERY")
+        DevicePermissionPrefs.markAttempted(broken, DevicePermissionPrefs.KEY_CAMERA)
+        DevicePermissionPrefs.markSkipped(broken, DevicePermissionPrefs.KEY_LOCATION)
+        DevicePermissionPrefs.markNvidiaReviewed(broken)
+        DevicePermissionPrefs.markSetupReviewed(broken)
+        assertNull(DevicePermissionPrefs.openStep(broken))
+        assertFalse(DevicePermissionPrefs.hasAttempted(broken, DevicePermissionPrefs.KEY_CAMERA))
+        assertFalse(DevicePermissionPrefs.isNvidiaReviewed(broken))
+        assertFalse(DevicePermissionPrefs.isSetupReviewed(broken))
+    }
     @Test fun batteryReviewUsesSettingsNotAnExemptionRequest() {
         val ctx = ui.activity
         val intents = DevicePermissionPrefs.batteryReviewIntents(ctx)
@@ -175,10 +193,12 @@ class FarmerPermissionSurfaceTest {
         assertEquals(fromDrawer.getStringExtra(FarmEntry.EXTRA), fromSettings.getStringExtra(FarmEntry.EXTRA))
         assertTrue(fromSettings.getBooleanExtra(FarmHostSetup.EMBEDDED_EXTRA, false))
         assertEquals(FarmEntry.Home.name, farmToolsLaunchIntent(ui.activity, FarmEntry.Home).getStringExtra(FarmEntry.EXTRA))
-        val irrigation = farmToolsLaunchIntent(ui.activity, FarmEntry.RainIrrigation)
-        assertTrue(irrigation.getBooleanExtra(
-            me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity.EXTRA_IRRIGATION, false))
-        assertEquals("me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity",
-            irrigation.component?.className)
+        val rainfall = farmToolsLaunchIntent(ui.activity, FarmEntry.RainIrrigation)
+        val canonicalWeather = me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity.launchIntent(ui.activity)
+        assertEquals("me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity", rainfall.component?.className)
+        assertEquals(canonicalWeather.component, rainfall.component)
+        assertTrue((rainfall.flags and android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0)
+        assertNull(rainfall.data)
+        assertNull(rainfall.extras) // never forward exact coordinates, consent, or raw route extras
     }
 }

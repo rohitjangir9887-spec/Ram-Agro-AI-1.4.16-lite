@@ -22,6 +22,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ramagro.ai.FarmInlineReplyController
+import com.ramagro.ai.ui.screens.FarmInlineReplyOverlay
+import com.ramagro.ai.ui.screens.FarmInlineWeatherAskDock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -35,18 +39,18 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun WeatherPage(startOnIrrigation: Boolean = false, onClose: () -> Unit) {
+@Composable fun WeatherPage(onClose: () -> Unit) {
     val vm: WeatherVM = koinViewModel()
+    val replyController: FarmInlineReplyController = viewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val results by vm.searchState.collectAsStateWithLifecycle()
     val locale = currentAppLocale()
+    val farmReplyLanguage = if (locale.language == "hi") "hi" else "en"
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val areaLabel = stringResource(R.string.wx_current_area)
     val use24 = android.text.format.DateFormat.is24HourFormat(context)
-    var detail by rememberSaveable {
-        mutableStateOf(if (startOnIrrigation) WeatherDetail.Irrigation else null)
-    }
+    var detail by rememberSaveable { mutableStateOf<WeatherDetail?>(null) }
     var dayParent by rememberSaveable { mutableStateOf<WeatherDetail?>(null) }
     var dayIndex by rememberSaveable { mutableIntStateOf(0) }
     var hours by rememberSaveable { mutableIntStateOf(12) }
@@ -103,13 +107,19 @@ import java.time.format.FormatStyle
     val back: () -> Unit = {
         if (moon) moon = false else when(detail) {
             WeatherDetail.Day -> { detail = dayParent; dayParent = null }
-            WeatherDetail.Irrigation -> if (startOnIrrigation) onClose() else detail = null
             null -> onClose()
             else -> { detail = null }
         }
     }
     BackHandler(enabled = (moon || detail != null) && !city && !forget, onBack = back)
-    Scaffold(containerColor = paper, contentColor = ink, topBar = {
+    Scaffold(containerColor = paper, contentColor = ink, bottomBar = {
+        if (replyController.available) {
+            // The Dock owns its editable review sheet; keep it composed while that sheet's
+            // keyboard is visible so the farmer's typed question is never discarded.
+            FarmInlineWeatherAskDock(replyController, farmReplyLanguage,
+                modifier = Modifier.navigationBarsPadding())
+        }
+    }, topBar = {
         TopAppBar(
             colors = TopAppBarDefaults.topAppBarColors(containerColor = paper),
             navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.wx_back), tint = ink) } },
@@ -142,20 +152,26 @@ import java.time.format.FormatStyle
                 }
             })
     }) { padding ->
-        val duration = if (LocalMotionPolicy.current.reduceMotion) 0 else 170
-        if (moon) MoonWeatherDetail(state, locale, use24,
-            selectedDate = if (detail == WeatherDetail.Day) state.snapshot?.report?.days?.getOrNull(dayIndex)?.date else null,
-            onChoose = { vm.resetSearch(); city = true }, modifier = Modifier.fillMaxSize().padding(padding))
-        else Crossfade(targetState=detail, modifier=Modifier.fillMaxSize().padding(padding),
-            animationSpec=tween(duration), label="weather_detail") { shown ->
-            if (shown == null) holder.SaveableStateProvider("dashboard") {
-                ForecastDashboard(visibleForecastState,hours,{hours=it},locale,use24,{vm.resetSearch();city=true},vm::refresh,go)
-            } else holder.SaveableStateProvider(shown.name + if (shown==WeatherDetail.Day) dayIndex else "") {
-                if (shown == WeatherDetail.Sun) Column(Modifier.fillMaxSize()) {
-                    TextButton(onClick = { moon = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.wx_moon_title)) }
-                    Box(Modifier.weight(1f)) { WeatherDetails(shown,dayIndex,state,hours,{hours=it},locale,use24,{vm.resetSearch();city=true},go) }
-                } else WeatherDetails(shown,dayIndex,state,hours,{hours=it},locale,use24,{vm.resetSearch();city=true},go)
+        // The reply panel and drag bubble are bounded by the measured Weather viewport,
+        // not the full window. They cannot overlap the top app bar, dock or system bars.
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+            val duration = if (LocalMotionPolicy.current.reduceMotion) 0 else 170
+            if (moon) MoonWeatherDetail(state, locale, use24,
+                selectedDate = if (detail == WeatherDetail.Day) state.snapshot?.report?.days?.getOrNull(dayIndex)?.date else null,
+                onChoose = { vm.resetSearch(); city = true }, modifier = Modifier.fillMaxSize())
+            else Crossfade(targetState=detail, modifier=Modifier.fillMaxSize(),
+                animationSpec=tween(duration), label="weather_detail") { shown ->
+                if (shown == null) holder.SaveableStateProvider("dashboard") {
+                    ForecastDashboard(visibleForecastState,hours,{hours=it},locale,use24,{vm.resetSearch();city=true},vm::refresh,go,
+                        loadAirQuality = vm::loadAirQuality)
+                } else holder.SaveableStateProvider(shown.name + if (shown==WeatherDetail.Day) dayIndex else "") {
+                    if (shown == WeatherDetail.Sun) Column(Modifier.fillMaxSize()) {
+                        TextButton(onClick = { moon = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.wx_moon_title)) }
+                        Box(Modifier.weight(1f)) { WeatherDetails(shown,dayIndex,state,hours,{hours=it},locale,use24,{vm.resetSearch();city=true},go) }
+                    } else WeatherDetails(shown,dayIndex,state,hours,{hours=it},locale,use24,{vm.resetSearch();city=true},go)
+                }
             }
+            FarmInlineReplyOverlay(replyController, farmReplyLanguage)
         }
     }
     if (city) WeatherPlacePicker(

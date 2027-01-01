@@ -1,5 +1,7 @@
 package me.rerere.rikkahub
 
+import me.rerere.rikkahub.utils.LocalCrashDiagnostics
+
 import me.rerere.ai.provider.isNvidiaNim
 import android.content.Context
 import android.content.Intent
@@ -346,6 +348,7 @@ class RouteActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        LocalCrashDiagnostics.stage = LocalCrashDiagnostics.Stage.ROUTE
         try {
             enableEdgeToEdge()
             androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
