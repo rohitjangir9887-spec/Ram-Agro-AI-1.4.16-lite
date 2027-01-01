@@ -27,6 +27,7 @@ class FarmAskCompactSheetTest {
         ui.runOnIdle { assertEquals(listOf("What should I plant?"), opened) }
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test fun multilinePageTopicCanBeExtendedAtDocumentEndWithoutDroppingContext() {
         val asked = mutableListOf<String>()
         val topic = "Farm tool.\nFor my next field operation."
@@ -54,7 +55,8 @@ class FarmAskCompactSheetTest {
         editor.assert(SemanticsMatcher.expectValue(
             androidx.compose.ui.semantics.SemanticsProperties.TextSelectionRange,
             TextRange(topic.length)))
-        editor.performTextInput(marker).assert(SemanticsMatcher.expectValue(
+        editor.performTextInput(marker)
+        editor.assert(SemanticsMatcher.expectValue(
             androidx.compose.ui.semantics.SemanticsProperties.EditableText,
             AnnotatedString(topic + marker)))
         ui.runOnIdle { assertTrue(asked.isEmpty()) }
