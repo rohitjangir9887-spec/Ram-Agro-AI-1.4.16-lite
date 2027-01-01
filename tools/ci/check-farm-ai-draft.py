@@ -15,6 +15,9 @@ EXACT = QUESTION
 INLINE_ASK = ("Ask here", "यहीं पूछें")
 INLINE_DISCLOSURE = "Only your question will be sent; the reply opens on this page."
 DIRECT_ASK = {"Ask in chat", "चैट में पूछें", *INLINE_ASK}
+OPEN_DRAFT = ("Open chat draft", "चैट ड्राफ्ट खोलें")
+NEEDS_SETUP = ("AI setup is required. The question has not been sent.",
+               "AI सेटअप बाकी है। सवाल अभी भेजा नहीं गया।")
 # Ordinary navigation remains non-communicating. Only the verified fresh-keyless check may use the distinct question-only Ask action. Send is never allowed.
 ALLOWED = {
     "Messages", "All AGRO AI Features", "English", "Skip", "छोड़ें", "All farm tools", "सभी औज़ार",
@@ -91,6 +94,21 @@ def inline_question_only(root):
             and target(root, INLINE_ASK, keyless_question=True) is not None)
 
 
+def keyless_unsent_overlay(root):
+    # The keyless floating path must explicitly remain local before opening a draft.
+    nodes = [n for n in root.iter("node") if local(n)]
+    question = [n for n in nodes if n.get("class") == "android.widget.TextView"
+                and n.get("text") == QUESTION]
+    if len(question) != 1 or any(n.get("class") == "android.widget.EditText" for n in nodes):
+        return False
+    if not any(any(v in NEEDS_SETUP for v in values(n)) for n in nodes):
+        return False
+    if any(matches(n, ("Replying…", "जवाब आ रहा है…", "Full chat", "पूरी चैट",
+                       "Stop", "रोकें")) for n in nodes):
+        return False
+    return target(root, OPEN_DRAFT) is not None
+
+
 def draft_in_composer(root):
     # A genuine unsent editable composer, not a chat bubble or assistant answer.
     field = edit_node(root)
@@ -144,7 +162,25 @@ def self_test():
         if n.get("text") == EXACT: root.remove(n)
     field = edit_node(root); field.set("text", "Farm question: " + QUESTION)
     assert not draft_in_composer(root)
-    print("Farm AI host UI parser fixtures passed: guarded keyless Ask, exact editable fallback, sent-bubble rejection, Send prohibition")
+    overlay_xml = f'''<hierarchy><node package="{APP}" bounds="[0,0][320,640]">
+       <node package="{APP}" class="android.widget.TextView" text="{QUESTION}" bounds="[15,300][280,322]"/>
+       <node package="{APP}" class="android.widget.TextView" text="{NEEDS_SETUP[0]}" bounds="[15,330][300,390]"/>
+       <node package="{APP}" text="{OPEN_DRAFT[0]}" clickable="true" enabled="true" bounds="[20,455][170,505]"/>
+       </node></hierarchy>'''
+    overlay = ET.fromstring(overlay_xml)
+    assert keyless_unsent_overlay(overlay)
+    assert target(overlay, OPEN_DRAFT) == (95,480)
+    assert keyless_unsent_overlay(ET.fromstring(overlay_xml.replace(NEEDS_SETUP[0],NEEDS_SETUP[1]).replace(OPEN_DRAFT[0],OPEN_DRAFT[1])))
+    assert not keyless_unsent_overlay(ET.fromstring(overlay_xml.replace(NEEDS_SETUP[0],"AI setup is required.")))
+    assert not keyless_unsent_overlay(ET.fromstring(overlay_xml.replace(QUESTION,QUESTION+" extra")))
+    assert not keyless_unsent_overlay(ET.fromstring(overlay_xml.replace('enabled="true"', 'enabled="false"')))
+    assert not keyless_unsent_overlay(ET.fromstring(overlay_xml.replace('class="android.widget.TextView" text="'+QUESTION,'class="android.widget.EditText" text="'+QUESTION)))
+    extra = ET.SubElement(overlay[0], "node", {"package":APP,"text":"Replying…","bounds":"[15,395][280,425]"})
+    assert not keyless_unsent_overlay(overlay)
+    overlay[0].remove(extra)
+    ET.SubElement(overlay[0], "node", {"package":APP,"text":OPEN_DRAFT[0],"clickable":"true","bounds":"[180,455][310,505]"})
+    assert not keyless_unsent_overlay(overlay)
+    print("Farm AI host UI parser fixtures passed: guarded keyless Ask, unsent overlay, exact editable fallback, sent-bubble rejection, Send prohibition")
 
 
 if sys.argv[1:] == ["--self-test"]:
@@ -250,11 +286,13 @@ try:
     capture(FARM,before,"01-question-only-keyless")
     # check-release-ui.sh has already verified the fresh install and selected “Set up later”
     # on the NVIDIA key page. No API key was entered or imported. The non-exported host
-    # checks the missing key before calling ChatService; this single explicit tap opens
-    # the editable fallback, not an inference request.
+    # checks the missing key before calling ChatService. First verify the explicit
+    # unsent local panel, then tap its draft action; neither is an inference request.
     click(FARM,INLINE_ASK,before,keyless_question=True)
+    capture(FARM,keyless_unsent_overlay,"01b-keyless-unsent-overlay")
+    click(FARM,OPEN_DRAFT,keyless_unsent_overlay)
     capture(ROUTE,draft_in_composer,"02-unsent-editable-main-composer")
-    (out/"result.txt").write_text("PASS: Explicit question-only Ask on the fresh keyless emulator opened the exact editable unsent fallback. No character chooser, Send, provider setup, API key, GPS permission or inference request. Optional-context exact review is covered separately by the Compose fixture.\n",encoding="utf-8")
+    (out/"result.txt").write_text("PASS: Explicit question-only Ask on the fresh keyless emulator showed the local unsent setup panel; Open chat draft opened the exact editable unsent fallback. No character chooser, Send, provider setup, API key, GPS permission or inference request. Optional-context exact review is covered separately by the Compose fixture.\n",encoding="utf-8")
     print((out/"result.txt").read_text())
 finally:
     adb("shell","rm","-f",remote)
