@@ -190,8 +190,9 @@ internal fun FarmerHomeDashboard(
     val animationEnabled = LocalChatAnimationsEnabled.current && resumed && ValueAnimator.areAnimatorsEnabled() &&
         !me.rerere.rikkahub.ui.motion.LocalMotionPolicy.current.reduceMotion
 
+    val scroll = rememberScrollState()
     Column(
-        modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+        modifier = modifier.fillMaxWidth().verticalScroll(scroll)
             .padding(horizontal = 16.dp, vertical = 8.dp)
             // Inside the scroll content: final tile still scrolls above the dock.
             .padding(bottom = homeScrollBottomInset),
@@ -230,7 +231,10 @@ internal fun FarmerHomeDashboard(
                 runCatching { context.startActivity(target) }
             }) { Text(stringResource(if (issue == DeviceLocationIssue.Permission) R.string.wx_app_settings else R.string.wx_location_settings)) }
         }
-        if (headerStyle != NewChatHeaderStyle.NONE) HomeGreetingCard(assistant, now, animationEnabled)
+        if (headerStyle != NewChatHeaderStyle.NONE) {
+            // Cancel playback as the swipe begins, before the greeting leaves the viewport.
+            HomeGreetingCard(assistant, now, animationEnabled && !scroll.isScrollInProgress)
+        }
         HomeMapShortcut(onClick = { onFarmEntry(FarmEntry.FieldMap) })
         HomeWeatherCard(weather, hasPlace, now, animationEnabled, onWeather,
             onUseLocation = { showLocationConsent = true })

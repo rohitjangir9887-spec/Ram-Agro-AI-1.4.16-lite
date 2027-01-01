@@ -2,7 +2,11 @@ package com.ramagro.ai
 
 import android.graphics.Color
 import android.graphics.ImageDecoder
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import com.ramagro.ai.ui.components.MascotImageView
 import com.ramagro.ai.ui.components.decodeFarmMascot
 import org.junit.Assert.*
 import org.junit.Test
@@ -30,6 +34,36 @@ class FarmMascotAssetInstrumentedTest {
                 Color.alpha(bitmap.getPixel(it, bitmap.height / 2)) > 200
             })
             bitmap.recycle()
+        }
+    }
+
+    @Test fun detachStopsPlaybackAndStaleCleanupCannotReplaceTheNextAnimation() {
+        val res = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        val welcome = requireNotNull(decodeFarmMascot(res, R.drawable.farmer_omni_welcome))
+        val tap = requireNotNull(decodeFarmMascot(res, R.drawable.farmer_omni_tap))
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val parent = FrameLayout(activity)
+                activity.setContentView(parent)
+                val image = MascotImageView(activity)
+                parent.addView(image)
+                assertTrue(image.attached)
+                image.setImageDrawable(welcome)
+                welcome.start()
+                parent.removeView(image)
+                assertFalse(image.attached)
+                assertFalse(welcome.isRunning)
+                assertNotSame(welcome, image.drawable)
+                assertNotNull(image.drawable)
+
+                parent.addView(image)
+                image.setImageDrawable(tap)
+                tap.start()
+                image.clearAnimationDrawable(welcome)
+                assertSame(tap, image.drawable)
+                parent.removeView(image)
+                assertFalse(tap.isRunning)
+            }
         }
     }
 }
