@@ -104,7 +104,8 @@ def find(root,p,labels):
         elif l=="@forecast_dashboard":
             if has("Weather & Farm Tools") and has("Weather options") and has("Back"): return True
         elif l.startswith("@wx:"):
-            if has(l[4:]) and has("Weather options") and has("Back") and not has("Weather & Farm Tools"): return True
+            if has(l[4:]) and has("Weather options") and has("Back") and not has("Weather & Farm Tools"):
+                if l[4:] != "Moonrise, moonset & phase" or not has("Sunrise & sunset"): return True
         elif l=="@weather_home":
             if has("Weather & Farm Tools") and has("Weather options") and has("Ram Agro AI Weather","Hourly Forecast","4-Day Forecast","Farm Tools","Next 12 hours","Next 24 hours","Forecast at a glance"): return True
         elif l=="@weather_picker":
@@ -513,6 +514,7 @@ tap_here() {
   case "$l" in
     "Skip") ui find "$LAST" "$app" @onboarding_name @wizard_notifications @wizard_location @wizard_camera @wizard_storage @wizard_battery @wizard_map || return 1 ;;
     "Continue") ui find "$LAST" "$app" @final_summary || return 1 ;;
+    "Rainfall & Irrigation") ui find "$LAST" "$app" @home || return 1 ;;
     "Humidity"|"Wind"|"Precip."|"UV"|"Sunrise"|"Hourly Forecast"|"7-Day Forecast"|"Weather Planner"|"Rainfall & Irrigation Outlook"|"Wind & Fieldwork Conditions"|"Crop Calendar"|"Air quality"|"Soil moisture (0–1 cm)"|"Open-Meteo weather · GeoNames places")
       ui find "$LAST" "$app" @forecast_dashboard || return 1 ;;
     "Moonrise, moonset & phase") ui find "$LAST" "$app" "@wx:Sunrise & sunset" || return 1 ;;
@@ -739,6 +741,11 @@ show home-chat @farmer_home || die home-chat "Combined branded farming greeting 
 # Retain the farmer's profile, force a new process through the real launcher, and check
 # that startup neither crashes nor falls back to onboarding after a skipped setup.
 ad shell am force-stop "$app" || die reopen "Could not stop the emulator app"
+# The disposable emulator starts with animations disabled. Exercise the shared
+# greeting and weather player under normal system animation settings as well.
+for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
+  ad shell settings put global "$scale" 1.0 || die motion "Cannot enable animation on test emulator"
+done
 ad shell am start -W -n "$app/me.rerere.rikkahub.LauncherActivity" > "$out/reopen.txt" 2>&1 || die reopen "Second launch failed"
 show reopen-home @farmer_home || die reopen "Home did not survive a cold restart with existing data"
 
@@ -768,6 +775,11 @@ host_bottom_sweep() {
 }
 if [[ "$flavor" == stable ]]; then host_bottom_sweep; fi
 capture_named_scroll_section home-scanner-tools @farmer_tools @home || die home-scanner-tools "Real scanner and farm tools must both appear after scrolling on this same Home"
+if [[ "$flavor" == stable ]]; then
+  seek_tap @home "Rainfall & Irrigation" && show home-irrigation "@wx:Rainfall & Irrigation Outlook" ||
+    die home-irrigation "Home irrigation tile did not reach the outlook"
+  back_expect @home || die home-irrigation-return "Irrigation did not return to Home"
+fi
 # Restore Home's actual top without opening or transmitting anything.
 for home_up in 1 2 3 4 5; do
   if expect @farmer_home; then break; fi
@@ -881,16 +893,9 @@ if [[ "$flavor" == stable ]]; then farm_host_entry; fi
 # dashboard is not proof of navigation. Require the dashboard title to disappear.
 weather_details_sweep() {
   local entry id button title
-  while IFS='|' read -r id button title; do
-    seek_tap @forecast_dashboard "$button" || die "wx-$id" "Weather link missing: $button"
-    show "wx-$id" "@wx:$title" || die "wx-$id" "Did not reach $title"
-    if [[ "$id" == sun ]]; then
-      tap_here "Moonrise, moonset & phase" && show wx-moon "@wx:Moonrise, moonset & phase" ||
-        die wx-moon "Moon screen did not open"
-      back_expect "@wx:Sunrise & sunset" || die wx-sun-return "Moon did not return to Sun"
-    fi
-    back_expect @forecast_dashboard || die "wx-$id-return" "Did not return from $title"
-  done <<'WEATHER'
+  # Read the complete route list first. adb shell otherwise consumes the loop's stdin.
+  local -a routes
+  mapfile -t routes <<'WEATHER'
 humidity|Humidity|Humidity
 wind|Wind|Wind
 precipitation|Precip.|Precipitation
@@ -906,6 +911,19 @@ air|Air quality|Air quality
 soil|Soil moisture (0–1 cm)|Soil moisture (0–1 cm)
 sources|Open-Meteo weather · GeoNames places|Data & sources
 WEATHER
+  for entry in "${routes[@]}"; do
+    IFS='|' read -r id button title <<< "$entry"
+    seek_tap @forecast_dashboard "$button" || die "wx-$id" "Weather link missing: $button"
+    show "wx-$id" "@wx:$title" || die "wx-$id" "Did not reach $title"
+    if [[ "$id" == sun ]]; then
+      tap_here "Moonrise, moonset & phase" && show wx-moon "@wx:Moonrise, moonset & phase" ||
+        die wx-moon "Moon screen did not open"
+      back_expect "@wx:Sunrise & sunset" || die wx-sun-return "Moon did not return to Sun"
+    fi
+    back_expect @forecast_dashboard || die "wx-$id-return" "Did not return from $title"
+  done
+  local -a captures=("$out"/pages/wx-*.png)
+  [[ ${#captures[@]} -eq 15 ]] || die weather-coverage "Missing weather detail evidence"
 }
 
 for row in "Weather"; do
