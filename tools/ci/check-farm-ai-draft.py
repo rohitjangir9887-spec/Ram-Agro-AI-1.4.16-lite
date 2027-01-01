@@ -275,8 +275,19 @@ try:
     # Canonical Tools entry must open the real directory directly, without duplicate onboarding.
     wait(FARM,lambda r: contains(r,"Farm tools") and contains(r,"Find a tool") and contains(r,"Ask in Ram Agro AI") and not contains(r,"Choose Your Language"),"Duplicate farm onboarding or missing native directory")
     click(FARM,("Ask in Ram Agro AI","Ram Agro AI में पूछें"),lambda r: contains(r,"Find a tool") or contains(r,"औज़ार खोजें"))
-    r = wait(FARM,lambda r: edit_node(r) is not None and (contains(r,"Your question") or contains(r,"अपना सवाल")),"Farm question editor missing")
-    x,y,X,Y=bounds(edit_node(r)); adb("shell","input","tap",str((x+X)//2),str((y+Y)//2))
+    def directory_prompt(root):
+        field = edit_node(root)
+        return field is not None and (
+            (field.get("text") == "Help me choose a farming tool." and contains(root, "Speak")) or
+            (field.get("text") == "खेती का सही उपकरण चुनने में मदद करें।" and contains(root, "बोलें"))
+        )
+    r = wait(FARM, directory_prompt, "Missing directory topic or voice/text editor")
+    x,y,X,Y=bounds(edit_node(r)); adb("shell","input","tap",str(x+(X-x)//4),str((y+Y)//2))
+    wait(FARM, lambda r: directory_prompt(r) and edit_node(r).get("focused") == "true", "Editor not focused")
+    adb("shell","input","keycombination","KEYCODE_CTRL_LEFT","KEYCODE_A")
+    adb("shell","input","keyevent","KEYCODE_DEL")
+    wait(FARM, lambda r: edit_node(r) is not None and not edit_node(r).get("text")
+         and (contains(r,"Type a question") or contains(r,"सवाल लिखें")), "Could not clear the directory prompt")
     adb("shell","input","text",QUESTION)
     wait(FARM,has_question,"Exact local question not entered")
     keyboard = adb("shell","dumpsys","input_method")

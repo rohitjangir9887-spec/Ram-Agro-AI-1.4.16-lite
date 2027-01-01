@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       existing_run_id:
-        description: 'Leave blank to build a NEW APK. Only enter a full successful Actions run ID to reuse artifacts.'
+        description: 'Leave blank to build a NEW APK. Reuse a successful build on the same branch for UI test-only changes.'
         required: false
         default: ''
         type: string
@@ -54,6 +54,11 @@ jobs:
     outputs:
       existing_run_id: ${{ steps.mode.outputs.existing_run_id }}
     steps:
+      - uses: actions/checkout@v4
+        if: inputs.existing_run_id != '' || contains(github.event.head_commit.message, '[reuse-build:')
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - id: mode
         env:
           INPUT_RUN_ID: ${{ inputs.existing_run_id }}
@@ -80,8 +85,22 @@ jobs:
                       stderr=subprocess.DEVNULL,
                   ))
                   names = {a['name'] for a in artifacts.get('artifacts', []) if not a.get('expired')}
-                  if run.get('conclusion') != 'success' or not {'stable-x86-startup', 'stable-backend-tests'}.issubset(names):
-                      raise ValueError('missing successful startup artifacts')
+                  if (run['head_repository']['full_name'] != repo or
+                      run['head_branch'] != os.environ['GITHUB_REF_NAME'] or
+                      run['path'] != '.github/workflows/stable-arm64-validation.yml' or
+                      run['event'] not in ('push', 'workflow_dispatch')):
+                      raise ValueError('untrusted build source')
+                  jobs = json.loads(subprocess.check_output(
+                      ['gh', 'api', f'repos/{repo}/actions/runs/{run_id}/jobs']
+                  ))['jobs']
+                  if not any(j['name'] == 'build' and j['conclusion'] == 'success' for j in jobs):
+                      raise ValueError('build job not successful')
+                  sha = run['head_sha']
+                  subprocess.check_call(['git', 'merge-base', '--is-ancestor', sha, 'HEAD'])
+                  subprocess.check_call(['git', 'diff', '--quiet', sha, 'HEAD', '--', '.',
+                      ':!.github/workflows/stable-arm64-validation.yml', ':!tools/ci/check-farm-ai-draft.py'])
+                  if not {'stable-x86-startup', 'stable-backend-tests'}.issubset(names):
+                      raise ValueError('missing startup artifacts')
               except (ValueError, KeyError, subprocess.CalledProcessError):
                   print('::warning::Existing run is not reusable. Building fresh stable APK instead.')
                   run_id = ''
