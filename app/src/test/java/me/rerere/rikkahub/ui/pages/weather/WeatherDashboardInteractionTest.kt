@@ -299,7 +299,10 @@ class WeatherDashboardInteractionTest {
         mount(loadedFixture(), markFixture = true)
         unifiedHeadings().forEach(::assertHeadingNoClipping)
         heading(R.string.wx_unified_radar_unavailable).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Fixture town", substring = true, useUnmergedTree = true)
+        // The picker and dated model provenance legitimately share the same place name.
+        compose.onNodeWithText("Fixture town, Test district, Test", useUnmergedTree = true)
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Fixture town, Test district, Test ·", substring = true, useUnmergedTree = true)
             .performScrollTo().assertIsDisplayed()
     }
 
