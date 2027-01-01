@@ -7,9 +7,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import me.rerere.rikkahub.R
@@ -121,9 +125,12 @@ class WeatherDashboardInteractionTest {
                     if(current==null) ForecastDashboard(state,hrs,{hrs=it},locale,true,{}, {},open)
                     else WeatherDetails(current,index,state,hrs,{hrs=it},locale,true,{},open)
                 }
-                if (markFixture) Column(Modifier.fillMaxSize()) {
-                    Text("TEST FIXTURE · Not live weather", style = MaterialTheme.typography.labelLarge)
-                    Box(Modifier.weight(1f)) { content() }
+                if (markFixture) Surface(Modifier.fillMaxSize(), color = Color.Black,
+                    contentColor = Color.White) {
+                    Column(Modifier.fillMaxSize()) {
+                        Text("TEST FIXTURE · Not live weather", style = MaterialTheme.typography.labelLarge)
+                        Box(Modifier.weight(1f)) { content() }
+                    }
                 } else content()
             } }
         }
@@ -227,7 +234,61 @@ class WeatherDashboardInteractionTest {
         val layout = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
         org.junit.Assert.assertTrue("No layout for ${compose.activity.resources.getResourceEntryName(id)}", layout.isNotEmpty())
-        org.junit.Assert.assertTrue("Clipped heading: ${compose.activity.getString(id)}", layout.none { it.hasVisualOverflow })
+        val issues = layout.flatMap(::textClippingIssues)
+        org.junit.Assert.assertTrue("Clipped heading: ${compose.activity.getString(id)}: $issues", issues.isEmpty())
+    }
+
+    /** Android native paragraphs have fractional metrics, while the measured
+     * Compose text node has integral pixel bounds. Inspect actual line geometry
+     * and text coverage with a one-*physical-pixel* rounding allowance, rather
+     * than treating TextLayoutResult.hasVisualOverflow as a clipping oracle.
+     * No allowance is granted for missing text, exceeded lines or ellipsis. */
+    private fun textClippingIssues(result: TextLayoutResult): List<String> = buildList {
+        val length = result.layoutInput.text.length
+        val count = result.lineCount
+        if (count == 0) {
+            if (length != 0) add("no rendered lines for $length characters")
+        } else {
+            if (result.multiParagraph.didExceedMaxLines) add("paragraph exceeded max lines")
+            if (result.getLineEnd(count - 1, visibleEnd = false) < length)
+                add("last line ends at ${result.getLineEnd(count - 1, false)} of $length")
+            repeat(count) { line ->
+                if (result.isLineEllipsized(line)) add("line $line ellipsized")
+                val left = result.getLineLeft(line)
+                val right = result.getLineRight(line)
+                val top = result.getLineTop(line)
+                val bottom = result.getLineBottom(line)
+                if (left < -1f || right > result.size.width + 1f ||
+                    top < -1f || bottom > result.size.height + 1f) {
+                    add("line $line bounds=($left,$top,$right,$bottom) measured=${result.size} " +
+                        "paragraph=${result.multiParagraph.width}x${result.multiParagraph.height} " +
+                        "reportedOverflow=${result.hasVisualOverflow}")
+                }
+            }
+        }
+    }
+
+    @Test fun clippingGuardRejectsActualEllipsisAndAcceptsWrappedText() {
+        val phrase = "Long heading for wrapping"
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    Text(phrase, Modifier.width(48.dp), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    Text(phrase, Modifier.width(150.dp))
+                }
+            }
+        }
+        // Inspect separately because both nodes intentionally carry the same text.
+        val nodes = compose.onAllNodesWithText(phrase, useUnmergedTree = true)
+        nodes.assertCountEquals(2)
+        fun results(index: Int) = mutableListOf<TextLayoutResult>().also { values ->
+            nodes[index].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(values) }
+        }.also { org.junit.Assert.assertTrue(it.isNotEmpty()) }
+        org.junit.Assert.assertTrue("Actual ellipsis must fail clipping check",
+            results(0).flatMap(::textClippingIssues).any { it.contains("ellipsized") || it.contains("exceeded") || it.contains("last line") })
+        org.junit.Assert.assertTrue("Visible wrapped text must not be rejected",
+            results(1).flatMap(::textClippingIssues).isEmpty())
     }
 
     /** Snapshot values live only in the test fixture, never in app resources/datastore/API.
@@ -258,7 +319,8 @@ class WeatherDashboardInteractionTest {
         val output = System.getProperty("lastchat.renderDir")?.takeIf { it.isNotBlank() } ?: return
         val dir = File(output, "weather-test-fixture").apply { mkdirs() }
         mount(loadedFixture(), markFixture = true)
-        val frames = listOf(R.string.wx_unified_sun_moon, R.string.wx_hours, R.string.wx_days,
+        val frames = listOf(R.string.wx_current, R.string.wx_unified_sun_moon, R.string.wx_hours,
+            R.string.wx_unified_dayparts, R.string.wx_days, R.string.wx_unified_selected_day,
             R.string.wx_unified_water_balance, R.string.wx_unified_soil_profile,
             R.string.wx_unified_planting_readiness, R.string.wx_unified_advice, R.string.wx_unified_radar)
         val failures = mutableListOf<String>()
@@ -269,15 +331,31 @@ class WeatherDashboardInteractionTest {
             heading(id).performScrollTo().assertIsDisplayed()
             compose.waitForIdle()
             runCatching {
-                val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
-                check(bitmap.width > 0 && bitmap.height > 0)
-                File(dir, "$name.png").outputStream().use {
-                    check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                // Robolectric PixelCopy-backed captureToImage() timed out on
+                // every frame in run 53143421132. The activity's real View draws
+                // into a native bitmap, as other CI visual harnesses do.
+                compose.runOnIdle {
+                    val view = compose.activity.window.decorView
+                    check(view.width > 0 && view.height > 0)
+                    val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                    try {
+                        view.draw(Canvas(bitmap))
+                        val sampledColors = buildSet {
+                            for (y in 0 until bitmap.height step maxOf(1, bitmap.height / 40))
+                                for (x in 0 until bitmap.width step maxOf(1, bitmap.width / 40))
+                                    add(bitmap.getPixel(x, y))
+                        }
+                        check(sampledColors.size > 4) { "Rendered viewport appears blank" }
+                        File(dir, "$name.png").outputStream().use {
+                            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                        }
+                    } finally { bitmap.recycle() }
                 }
             }.onFailure { failures += "$name: ${it::class.simpleName}: ${it.message}" }
         }
         File(dir, "README.txt").writeText("Synthetic TEST FIXTURE only; real Compose renderer; no GPS/API/account. " +
             "Not live readings. Captured ${frames.size - failures.size}/${frames.size} frames.\n" + failures.joinToString("\n"))
+        org.junit.Assert.assertTrue("Requested visual fixtures did not render: $failures", failures.isEmpty())
     }
 
 }
