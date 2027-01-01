@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -62,7 +63,7 @@ import java.util.Locale
         }
         WxCard(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(13.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
-                Surface(onClick=choose,color=tile,shape=RoundedCornerShape(22.dp)) {
+                Surface(onClick=choose,modifier=Modifier.testTag("weather_location_picker"),color=tile,shape=RoundedCornerShape(22.dp)) {
                     Row(Modifier.fillMaxWidth().heightIn(min=44.dp).padding(horizontal=9.dp),verticalAlignment=Alignment.CenterVertically,
                         horizontalArrangement=Arrangement.spacedBy(7.dp)){
                         Icon(Icons.Rounded.LocationOn,null,Modifier.size(18.dp),tint=ink)
@@ -72,6 +73,9 @@ import java.util.Locale
                         Icon(Icons.Rounded.KeyboardArrowDown,null,Modifier.size(18.dp),tint=muted)
                     }
                 }
+                // The no-place guidance belongs beside the location action, not below
+                // the full metric grid where it is hidden on small phones.
+                if (state.place == null) WeatherStatus(state.copy(snapshot = null), choose, refresh)
                 val nightOrDayArt = LocalDarkMode.current && data?.now?.isDay != null
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))) {
                     if (nightOrDayArt) WeatherFarmBackdrop(Modifier.matchParentSize(), data?.now?.isDay)
@@ -129,8 +133,10 @@ import java.util.Locale
                             " · "+stringResource(R.string.wx_gust)+" "+measure(now.windGustKmh," km/h",locale))
                     }
                 }
-                HorizontalDivider(color=border)
-                WeatherStatus(state,choose,refresh)
+                if (state.place != null) {
+                    HorizontalDivider(color=border)
+                    WeatherStatus(state.copy(snapshot = snapshot), choose, refresh)
+                }
             }
         }
         SunMoonSection(state,data,nowMs,locale,use24,open)

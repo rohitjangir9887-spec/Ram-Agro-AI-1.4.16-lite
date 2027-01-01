@@ -968,7 +968,9 @@ for row in "Weather"; do
     show weather-device-consent @weather_picker || die weather-device-consent "Could not capture the disclosed one-step location picker"
     record weather-device-action PASS "Disclosed and uniquely actionable location button; no real location request from smoke test"
     tap_here Cancel && show weather-home @weather_home || die weather-picker-back "Could not return to native forecast without a location request"
-    seek_tap @weather_home "Next 12 hours" && expect "Next 24 hours" && tap_here "Next 24 hours" &&
+    # The scroll traverses the canonical page, including viewports without
+    # the initial brand/hourly anchors. Keep the persistent toolbar guard.
+    seek_tap @weather_scaffold "Next 12 hours" && expect "Next 24 hours" && tap_here "Next 24 hours" &&
       show weather-hour-range "Next 24 hours" || die weather-range "12/24 hour selector did not change"
     if [[ "$flavor" == stable ]]; then
       deadline=$((deadline+120)) # bounded additional viewport captures

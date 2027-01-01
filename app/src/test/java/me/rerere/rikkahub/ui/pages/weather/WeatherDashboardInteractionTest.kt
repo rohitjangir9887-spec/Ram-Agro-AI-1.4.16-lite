@@ -307,9 +307,31 @@ class WeatherDashboardInteractionTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp-xhdpi")
+    fun noLocationHintVisibleBesidePickerOnFirstViewport() {
+        mount(ForecastUi())
+        compose.onNodeWithTag("weather_location_picker").assertIsDisplayed().assertHasClickAction()
+            .assertTextContains(compose.activity.getString(R.string.wx_choose))
+        heading(R.string.wx_choose_hint).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp-xhdpi")
+    fun pendingLocationStillShowsFallbackOnFirstViewport() {
+        mount(ForecastUi(loading = true))
+        compose.onNodeWithTag("weather_location_picker").assertIsDisplayed().assertHasClickAction()
+            .assertTextContains(compose.activity.getString(R.string.wx_choose))
+        heading(R.string.wx_refreshing).assertIsDisplayed()
+        heading(R.string.wx_choose_hint).assertIsDisplayed()
+    }
+
+    @Test
     @Config(qualifiers = "hi-rIN-w360dp-h800dp-xhdpi")
     fun unifiedWeatherHindiHeadingsAndUnavailableRadarReachableOn360dp() {
         mount(ForecastUi(), locale = Locale.forLanguageTag("hi-IN"))
+        compose.onNodeWithTag("weather_location_picker").assertIsDisplayed().assertHasClickAction()
+            .assertTextContains(compose.activity.getString(R.string.wx_choose))
+        heading(R.string.wx_choose_hint).assertIsDisplayed()
         unifiedHeadings().forEach(::assertHeadingNoClipping)
         heading(R.string.wx_unified_radar_unavailable).performScrollTo().assertIsDisplayed()
     }
