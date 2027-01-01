@@ -284,10 +284,10 @@ try:
     r = wait(FARM, directory_prompt, "Missing directory topic or voice/text editor")
     x,y,X,Y=bounds(edit_node(r)); adb("shell","input","tap",str(x+(X-x)//4),str((y+Y)//2))
     wait(FARM, lambda r: directory_prompt(r) and edit_node(r).get("focused") == "true", "Editor not focused")
-    adb("shell","input","keycombination","KEYCODE_CTRL_LEFT","KEYCODE_A")
-    adb("shell","input","keyevent","KEYCODE_DEL")
-    wait(FARM, lambda r: edit_node(r) is not None and not edit_node(r).get("text")
-         and (contains(r,"Type a question") or contains(r,"सवाल लिखें")), "Could not clear the directory prompt")
+    # Compose may expose the empty field's label as its text. Verify the
+    # exact replacement below instead of depending on empty-field semantics.
+    adb("shell","input","keyevent","KEYCODE_MOVE_END")
+    adb("shell","input","keyevent", *(["KEYCODE_DEL"] * len(edit_node(r).get("text"))))
     adb("shell","input","text",QUESTION)
     wait(FARM,has_question,"Exact local question not entered")
     keyboard = adb("shell","dumpsys","input_method")
