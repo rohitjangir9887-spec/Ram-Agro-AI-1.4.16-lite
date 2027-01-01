@@ -550,12 +550,14 @@ internal fun RamAgroPermissionWizard(
             ) { step ->
                 if (step != currentStep) return@AnimatedContent
                 val scroll = rememberScrollState()
+                val config = androidx.compose.ui.platform.LocalConfiguration.current
+                val compact = config.screenHeightDp < 720 || config.fontScale > 1.1f
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(scroll),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 18.dp),
                 ) {
                     val (icon, title, desc, ready, statusText) = when (step) {
                         PermissionWizardStep.NOTIFICATIONS -> StepMeta(
@@ -611,8 +613,8 @@ internal fun RamAgroPermissionWizard(
                         )
                     }
 
-                    // Animated pulsing hero icon badge
-                    WizardHeroBadge(icon = icon, ready = ready)
+                    // Leave enough room for both review buttons and the map switch on short screens.
+                    if (!compact) WizardHeroBadge(icon = icon, ready = ready)
 
                     // Status chip
                     Surface(

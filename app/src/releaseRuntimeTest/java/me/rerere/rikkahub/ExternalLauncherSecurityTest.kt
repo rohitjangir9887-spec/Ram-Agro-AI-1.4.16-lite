@@ -62,8 +62,12 @@ class ExternalLauncherSecurityTest {
         assertFalse("Unexpected existing crash report", marker.exists())
         assertFalse("Unexpected existing report acknowledgment", ack.exists())
         val stamp = System.currentTimeMillis()
-        marker.writeText("Ram Agro AI local Java crash diagnostic\nRecorded epoch ms: $stamp\n" +
-            "Version: 1.4.16-lite build 56\nLast stage: ONLINE_MAP\nException: FixtureOnly\n")
+        // The test APK runs against R8-minified code. Use platform APIs, not
+        // synthetic Kotlin stdlib bridges that the app itself may not reference.
+        val fixture = "Ram Agro AI local Java crash diagnostic\nRecorded epoch ms: $stamp\n" +
+            "Version: 1.4.16-lite build 57\nLast stage: ONLINE_MAP\nException: FixtureOnly\n"
+        java.nio.file.Files.write(marker.toPath(), fixture.toByteArray(java.nio.charset.StandardCharsets.UTF_8),
+            java.nio.file.StandardOpenOption.CREATE_NEW)
         try {
             context.startActivity(Intent(context, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             val automation = instrumentation.uiAutomation
@@ -73,13 +77,15 @@ class ExternalLauncherSecurityTest {
                 val root = automation.rootInActiveWindow
                 if (root != null && root.packageName?.toString() == context.packageName) {
                     val report = root.findAccessibilityNodeInfosByText("FixtureOnly")
-                    val copy = root.findAccessibilityNodeInfosByText("Copy report") +
-                        root.findAccessibilityNodeInfosByText("रिपोर्ट कॉपी करें")
-                    if (report.any { it.isVisibleToUser } && copy.any { it.isVisibleToUser && it.isEnabled }) {
-                        val cancel = (root.findAccessibilityNodeInfosByText(context.getString(android.R.string.cancel)) +
-                            root.findAccessibilityNodeInfosByText("Cancel") +
-                            root.findAccessibilityNodeInfosByText("रद्द करें"))
-                            .firstOrNull { it.isVisibleToUser && it.isEnabled && it.isClickable }
+                    val copy = arrayOf("Copy report", "रिपोर्ट कॉपी करें").any { label ->
+                        root.findAccessibilityNodeInfosByText(label).any { it.isVisibleToUser && it.isEnabled }
+                    }
+                    if (report.any { it.isVisibleToUser } && copy) {
+                        val cancel = arrayOf(context.getString(android.R.string.cancel), "Cancel", "रद्द करें")
+                            .firstNotNullOfOrNull { label ->
+                                root.findAccessibilityNodeInfosByText(label)
+                                    .firstOrNull { it.isVisibleToUser && it.isEnabled && it.isClickable }
+                            }
                         if (cancel != null) {
                             assertTrue(cancel.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
                             seen = true
