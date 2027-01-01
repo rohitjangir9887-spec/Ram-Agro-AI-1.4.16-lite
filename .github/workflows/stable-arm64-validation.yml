@@ -246,7 +246,7 @@ jobs:
           tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0"
           badging = subprocess.check_output([str(tools / "aapt"), "dump", "badging", str(apk)], text=True)
           package = re.search(r"package: name='lastchat\.rikkafork\.cocolal' versionCode='(\d+)' versionName='([^']+)'", badging)
-          if package is None or int(package.group(1)) != 54 or package.group(2) != "1.4.16-lite":
+          if package is None or int(package.group(1)) != 55 or package.group(2) != "1.4.16-lite":
               raise SystemExit("Unexpected package, APK version or variant")
           if "application-label:'Ram Agro AI'" not in badging:
               raise SystemExit("Unexpected stable launcher application label")
