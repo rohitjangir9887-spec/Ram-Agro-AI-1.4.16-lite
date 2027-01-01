@@ -144,6 +144,7 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
     var page by rememberSaveable {
         mutableStateOf(when {
             FarmHostSetup.language(context) == null -> SetupPage.Language
+            DevicePermissionPrefs.openStep(context) != null -> SetupPage.Permissions
             DevicePermissionPrefs.isNvidiaReviewed(context) -> SetupPage.Summary
             DevicePermissionPrefs.isSetupReviewed(context) -> SetupPage.NvidiaKey
             else -> SetupPage.DisplayName
@@ -175,7 +176,7 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
         if (!saving) when (page) {
             SetupPage.Language -> Unit
             SetupPage.DisplayName -> page = SetupPage.Language
-            SetupPage.Permissions -> page = SetupPage.DisplayName
+            SetupPage.Permissions -> { DevicePermissionPrefs.rememberStep(context, null); page = SetupPage.DisplayName }
             SetupPage.NvidiaKey -> {
                 apiKey = ""
                 saveError = false
@@ -200,7 +201,8 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
         ) { currentPage ->
             when (currentPage) {
                 SetupPage.Language -> Column(
-                    modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(SetupEdgePadding),
+                    modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                        .verticalScroll(rememberScrollState()).padding(SetupEdgePadding),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -225,7 +227,9 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
                                 if (!languageError) {
                                     haptics.perform(HapticPattern.Pop)
                                     page = SetupPage.DisplayName
-                                    context.getActivity()?.recreate()
+                                    if (context.resources.configuration.locales[0].language != code) {
+                                        context.getActivity()?.recreate()
+                                    }
                                 }
                             },
                         ) { Text(label) }
@@ -284,7 +288,7 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
                         DevicePermissionPrefs.markSetupReviewed(context)
                         page = SetupPage.NvidiaKey
                     },
-                    onBack = { page = SetupPage.DisplayName },
+                    onBack = { DevicePermissionPrefs.rememberStep(context, null); page = SetupPage.DisplayName },
                 )
                 SetupPage.NvidiaKey -> Column(
                     modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(SetupEdgePadding),

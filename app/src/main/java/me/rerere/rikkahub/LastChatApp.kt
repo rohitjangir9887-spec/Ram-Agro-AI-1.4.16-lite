@@ -139,7 +139,13 @@ class LastChatApp : Application(), SingletonImageLoader.Factory {
                 .collect { (recentlyUsed, assistants, isInit) ->
                     if (!isInit) {
                         withContext(Dispatchers.IO) {
-                            appShortcutManager.updateAssistantShortcuts(recentlyUsed, assistants)
+                            try {
+                                appShortcutManager.updateAssistantShortcuts(recentlyUsed, assistants)
+                            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                                throw cancel
+                            } catch (error: Exception) {
+                                Log.w(TAG, "Launcher shortcuts unavailable: ${error.javaClass.simpleName}")
+                            }
                         }
                     }
                 }

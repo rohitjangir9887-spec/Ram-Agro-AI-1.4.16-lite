@@ -34,6 +34,16 @@ import org.robolectric.annotation.GraphicsMode
 class FarmerPermissionSurfaceTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun permissionCheckpointNeverRepresentsAnAndroidGrant() {
+        val ctx = ui.activity
+        DevicePermissionPrefs.rememberStep(ctx, "CAMERA")
+        assertEquals("CAMERA", DevicePermissionPrefs.openStep(ctx))
+        assertFalse(DevicePermissionPrefs.hasAttempted(ctx, DevicePermissionPrefs.KEY_CAMERA))
+        DevicePermissionPrefs.markSetupReviewed(ctx)
+        assertNull(DevicePermissionPrefs.openStep(ctx))
+        assertTrue(DevicePermissionPrefs.isSetupReviewed(ctx))
+    }
+
     @Test fun stableDoesNotRegisterEnabledLegacySystemComponents() {
         val legacy = BuildConfig.FLAVOR != "stable"
         assertEquals(legacy, FarmerEditionPolicy.legacyIntegrationEnabled)

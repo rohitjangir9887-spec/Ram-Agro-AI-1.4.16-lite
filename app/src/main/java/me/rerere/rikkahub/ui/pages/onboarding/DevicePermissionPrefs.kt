@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 internal object DevicePermissionPrefs {
     private const val PREFS = "ram_agro_permission_ledger"
     private const val KEY_SETUP_REVIEWED = "setup_reviewed"
+    private const val KEY_OPEN_STEP = "wizard_open_step_v1"
     private const val KEY_NVIDIA_REVIEWED = "nvidia_reviewed"
     private const val KEY_ATTEMPTED_PREFIX = "attempted_"
     private const val KEY_SKIPPED_PREFIX = "skipped_"
@@ -32,6 +33,15 @@ internal object DevicePermissionPrefs {
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    // Checkpoint the displayed step only. Never replay a request or restore a granted state.
+    fun openStep(context: Context): String? = try {
+        prefs(context).getString(KEY_OPEN_STEP, null)
+    } catch (_: ClassCastException) { null }
+
+    fun rememberStep(context: Context, step: String?) {
+        prefs(context).edit().putString(KEY_OPEN_STEP, step).apply()
+    }
 
     fun hasAttempted(context: Context, key: String): Boolean =
         prefs(context).getBoolean(KEY_ATTEMPTED_PREFIX + key, false)
@@ -45,12 +55,14 @@ internal object DevicePermissionPrefs {
     }
     fun skipped(context: Context, key: String): Boolean = prefs(context).getBoolean(KEY_SKIPPED_PREFIX + key, false)
     fun rationale(context: Context, permission: String): Boolean =
-        context.getActivity()?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, permission) } == true
+        runCatching {
+            context.getActivity()?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, permission) } == true
+        }.getOrDefault(false)
 
     fun status(context: Context, key: String, granted: Boolean, permission: String,
         runtimeSupported: Boolean = true): OptionalPermissionStatus =
         optionalPermissionStatus(granted, hasAttempted(context, key), skipped(context, key),
-            rationale(context, permission), runtimeSupported)
+            runtimeSupported && !granted && rationale(context, permission), runtimeSupported)
 
     fun isNvidiaReviewed(context: Context): Boolean = prefs(context).getBoolean(KEY_NVIDIA_REVIEWED, false)
     fun markNvidiaReviewed(context: Context) {
@@ -61,7 +73,7 @@ internal object DevicePermissionPrefs {
         prefs(context).getBoolean(KEY_SETUP_REVIEWED, false)
 
     fun markSetupReviewed(context: Context) {
-        prefs(context).edit().putBoolean(KEY_SETUP_REVIEWED, true).apply()
+        prefs(context).edit().remove(KEY_OPEN_STEP).putBoolean(KEY_SETUP_REVIEWED, true).apply()
     }
 
     fun isPermissionGranted(context: Context, permission: String): Boolean =

@@ -685,6 +685,23 @@ providers() {
   back_expect @settings_root || die providers-return "Settings did not return"
 }
 
+# This job starts with the preinstalled, empty stable APK on a fresh API 35 emulator.
+# Exercise actual OS decisions before the independent clean-install English Skip sweep.
+# Preserve failure status and crash logs even if the second sweep passes.
+permissions_rc=0
+if [[ "$flavor" == stable ]]; then
+  if python3 tools/ci/check-farmer-permissions.py "$serial" "$out/first-install-hi"; then
+    record first-install-hi PASS "Hindi, notification allow, location deny, Skip, cold reopen at Camera, camera grant, file picker, battery and map"
+  else
+    record first-install-hi FAIL "First-install permission flow failed. Inspect first-install-hi evidence."
+    permissions_rc=1
+  fi
+  # Only discard the test data created above. No real device can pass this script's guard.
+  ad shell pm clear "$app" | grep -q Success || die test-reset "Failed to reset disposable fixture"
+  ad shell am start -W -n "$app/me.rerere.rikkahub.LauncherActivity" > "$out/english-start.txt" 2>&1 || die english-start "Fresh launch failed"
+  deadline=$((SECONDS+570))
+fi
+
 # Fresh disposable setup: capture all six permission screens, decline each
 # separately, skip key setup and acknowledge the truthful final summary.
 # No permission request, map toggle, battery exception or provider call is tapped.
@@ -859,3 +876,4 @@ if [[ "$flavor" == stable ]]; then
     die farm-ai-draft "Fresh keyless Farm Ask did not produce the real editable unsent fallback"
   record farm-ai-draft PASS "Question-only Ask opened the exact editable unsent fallback on the fresh keyless emulator; private-summary review covered separately by Compose"
 fi
+exit "$permissions_rc"
