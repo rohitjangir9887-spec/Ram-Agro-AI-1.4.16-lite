@@ -152,6 +152,7 @@ internal fun RamAgroPermissionWizard(
     }
     var movingForward by rememberSaveable { mutableStateOf(true) }
     var revision by remember { mutableIntStateOf(0) }
+    var requesting by remember { mutableStateOf(false) }
 
     var weatherFinding by remember { mutableStateOf(false) }
     var weatherJob by remember { mutableStateOf<Job?>(null) }
@@ -315,6 +316,7 @@ internal fun RamAgroPermissionWizard(
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) {
+        requesting = false
         DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_NOTIFICATIONS)
         revision++
         if (steps.getOrNull(savedStep) == PermissionWizardStep.NOTIFICATIONS && DevicePermissionPrefs.isNotificationsEnabled(context)) goNext()
@@ -323,6 +325,7 @@ internal fun RamAgroPermissionWizard(
     val locationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
+        requesting = false
         DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_LOCATION)
         val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
@@ -334,6 +337,7 @@ internal fun RamAgroPermissionWizard(
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) {
+        requesting = false
         DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_CAMERA)
         revision++
         if (steps.getOrNull(savedStep) == PermissionWizardStep.CAMERA && DevicePermissionPrefs.isCameraGranted(context)) goNext()
@@ -716,30 +720,30 @@ internal fun RamAgroPermissionWizard(
                 else -> stringResource(R.string.wizard_next)
             }
             Button(
-                enabled = !weatherFinding,
+                enabled = !weatherFinding && !requesting,
                 onClick = {
-                    if (savedStep != stepIndex || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@Button
+                    if (requesting || savedStep != stepIndex || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@Button
                     haptics.perform(HapticPattern.Pop)
                     when (currentStep) {
                         PermissionWizardStep.NOTIFICATIONS -> {
                             if (primaryNeedsPopup) {
-                                DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_NOTIFICATIONS)
+                                requesting = true
                                 runCatching { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                                    .onFailure { openAppSettings(true) }
+                                    .onFailure { requesting = false; openAppSettings(true) }
                             } else if (needsSettings) openAppSettings(true) else goNext()
                         }
                         PermissionWizardStep.LOCATION -> {
                             if (primaryNeedsPopup) {
-                                DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_LOCATION)
+                                requesting = true
                                 runCatching { locationLauncher.launch(DevicePermissionPrefs.locationRequestPermissions()) }
-                                    .onFailure { openAppSettings() }
+                                    .onFailure { requesting = false; openAppSettings() }
                             } else if (needsSettings) openAppSettings() else goNext()
                         }
                         PermissionWizardStep.CAMERA -> {
                             if (primaryNeedsPopup) {
-                                DevicePermissionPrefs.markAttempted(context, DevicePermissionPrefs.KEY_CAMERA)
+                                requesting = true
                                 runCatching { cameraLauncher.launch(Manifest.permission.CAMERA) }
-                                    .onFailure { openAppSettings() }
+                                    .onFailure { requesting = false; openAppSettings() }
                             } else if (needsSettings) openAppSettings() else goNext()
                         }
                         PermissionWizardStep.STORAGE -> goNext()

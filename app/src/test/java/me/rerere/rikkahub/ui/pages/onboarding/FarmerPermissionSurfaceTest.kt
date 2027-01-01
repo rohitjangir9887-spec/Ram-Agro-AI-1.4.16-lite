@@ -34,6 +34,20 @@ import org.robolectric.annotation.GraphicsMode
 class FarmerPermissionSurfaceTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun oldPermissionFlagTypesDoNotCrashOrImplyConsent() {
+        val ctx = ui.activity
+        val prefs = ctx.getSharedPreferences("ram_agro_permission_ledger", android.content.Context.MODE_PRIVATE)
+        prefs.edit().putString("attempted_camera", "old").putInt("skipped_location", 1)
+            .putInt("setup_reviewed", 1).putString("nvidia_reviewed", "true").apply()
+        assertFalse(DevicePermissionPrefs.hasAttempted(ctx, DevicePermissionPrefs.KEY_CAMERA))
+        assertFalse(DevicePermissionPrefs.skipped(ctx, DevicePermissionPrefs.KEY_LOCATION))
+        assertFalse(DevicePermissionPrefs.isSetupReviewed(ctx))
+        assertFalse(DevicePermissionPrefs.isNvidiaReviewed(ctx))
+        DevicePermissionPrefs.markAttempted(ctx, DevicePermissionPrefs.KEY_CAMERA)
+        assertTrue(DevicePermissionPrefs.hasAttempted(ctx, DevicePermissionPrefs.KEY_CAMERA))
+        prefs.edit().clear().apply()
+    }
+
     @Test fun permissionCheckpointNeverRepresentsAnAndroidGrant() {
         val ctx = ui.activity
         DevicePermissionPrefs.rememberStep(ctx, "CAMERA")

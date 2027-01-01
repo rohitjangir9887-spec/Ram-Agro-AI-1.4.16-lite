@@ -43,8 +43,13 @@ internal object DevicePermissionPrefs {
         prefs(context).edit().putString(KEY_OPEN_STEP, step).apply()
     }
 
+    // A stale value of the wrong type must not abort the entire permission review.
+    private fun flag(context: Context, key: String): Boolean = try {
+        prefs(context).getBoolean(key, false)
+    } catch (_: ClassCastException) { false }
+
     fun hasAttempted(context: Context, key: String): Boolean =
-        prefs(context).getBoolean(KEY_ATTEMPTED_PREFIX + key, false)
+        flag(context, KEY_ATTEMPTED_PREFIX + key)
 
     fun markAttempted(context: Context, key: String) {
         prefs(context).edit().putBoolean(KEY_ATTEMPTED_PREFIX + key, true).remove(KEY_SKIPPED_PREFIX + key).apply()
@@ -53,7 +58,7 @@ internal object DevicePermissionPrefs {
     fun markSkipped(context: Context, key: String) {
         prefs(context).edit().putBoolean(KEY_SKIPPED_PREFIX + key, true).apply()
     }
-    fun skipped(context: Context, key: String): Boolean = prefs(context).getBoolean(KEY_SKIPPED_PREFIX + key, false)
+    fun skipped(context: Context, key: String): Boolean = flag(context, KEY_SKIPPED_PREFIX + key)
     fun rationale(context: Context, permission: String): Boolean =
         runCatching {
             context.getActivity()?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, permission) } == true
@@ -64,13 +69,13 @@ internal object DevicePermissionPrefs {
         optionalPermissionStatus(granted, hasAttempted(context, key), skipped(context, key),
             runtimeSupported && !granted && rationale(context, permission), runtimeSupported)
 
-    fun isNvidiaReviewed(context: Context): Boolean = prefs(context).getBoolean(KEY_NVIDIA_REVIEWED, false)
+    fun isNvidiaReviewed(context: Context): Boolean = flag(context, KEY_NVIDIA_REVIEWED)
     fun markNvidiaReviewed(context: Context) {
         prefs(context).edit().putBoolean(KEY_NVIDIA_REVIEWED, true).commit()
     }
 
     fun isSetupReviewed(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_SETUP_REVIEWED, false)
+        flag(context, KEY_SETUP_REVIEWED)
 
     fun markSetupReviewed(context: Context) {
         prefs(context).edit().remove(KEY_OPEN_STEP).putBoolean(KEY_SETUP_REVIEWED, true).apply()

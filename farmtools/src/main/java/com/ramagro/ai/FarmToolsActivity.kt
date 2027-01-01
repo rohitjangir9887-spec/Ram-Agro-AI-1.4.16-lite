@@ -322,8 +322,14 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
         }
     }
 
+    var awaitingHomePhoto by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != "home") awaitingHomePhoto = false
+    }
     val homePhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
+        val acceptPhoto = awaitingHomePhoto && backStack.lastOrNull() == "home"
+        awaitingHomePhoto = false
+        if (acceptPhoto && uri != null) {
             FarmPhotoGrants.retain(context, uri.toString())
             vm.scanMode = "disease"
             vm.scanInitialImage = uri.toString()
@@ -510,7 +516,15 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
                                 navigate("scanner")
                             },
                             onUploadPhoto = {
-                                homePhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                if (!awaitingHomePhoto && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                    awaitingHomePhoto = true
+                                    runCatching {
+                                        homePhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    }.onFailure {
+                                        awaitingHomePhoto = false
+                                        vm.showToast(if (en) "Photos unavailable. Try the scanner." else "फ़ोटो नहीं खुली। स्कैनर आज़माएँ।")
+                                    }
+                                }
                             },
                             onOpenMapMeasure = {
                                 vm.mapStartMeasure = true

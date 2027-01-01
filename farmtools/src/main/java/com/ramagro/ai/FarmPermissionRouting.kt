@@ -21,9 +21,10 @@ internal fun farmPermissionAction(
 }
 
 // Same private permission ledger as the host DevicePermissionPrefs; no user content.
-internal fun farmPermissionAttempted(context: Context, key: String): Boolean =
+internal fun farmPermissionAttempted(context: Context, key: String): Boolean = try {
     context.applicationContext.getSharedPreferences("ram_agro_permission_ledger", Context.MODE_PRIVATE)
         .getBoolean("attempted_" + key, false)
+} catch (_: ClassCastException) { false }
 
 internal fun markFarmPermissionAttempted(context: Context, key: String) {
     context.applicationContext.getSharedPreferences("ram_agro_permission_ledger", Context.MODE_PRIVATE)
@@ -33,7 +34,9 @@ internal fun markFarmPermissionAttempted(context: Context, key: String) {
 internal fun farmPermissionRationale(context: Context, permission: String): Boolean {
     var current = context
     while (current is ContextWrapper) {
-        if (current is Activity) return ActivityCompat.shouldShowRequestPermissionRationale(current, permission)
+        if (current is Activity) return try {
+            ActivityCompat.shouldShowRequestPermissionRationale(current, permission)
+        } catch (_: RuntimeException) { false }
         val base = current.baseContext
         if (base === current) break
         current = base
