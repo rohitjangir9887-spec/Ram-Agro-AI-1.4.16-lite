@@ -8,8 +8,8 @@
     <string name="fh_weather_updated">अपडेट: %1$s</string>
     <string name="fh_weather_refresh">पूर्वानुमान अपडेट करें</string>
     <string name="fh_weather_set_location">स्थान चुनें</string>
-    <string name="fh_crop">खेत स्कैन करें / AI से पूछें</string>
-    <string name="fh_crop_sub">फसल फोटो, नोट्स और वैकल्पिक AI सलाह</string>
+    <string name="fh_crop">फसल की फ़ोटो लें</string>
+    <string name="fh_crop_sub">कैमरा या गैलरी</string>
     <string name="fh_map">खेत का नक्शा</string>
     <string name="fh_map_sub">खेत की सीमा और GPS माप</string>
     <string name="fh_farm_tools">कृषि उपकरण</string>

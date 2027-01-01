@@ -83,8 +83,10 @@ def find(root,p,labels):
             if has("App notifications") and has("Current active Ram Agro AI notifications only (up to 100). Dismissed notifications are not retained here. Other apps are never read.") and has("No active app notifications.","Notifications are turned off in Android. Results may still be available in your chats or scheduled tasks.") and has("Notification settings"): return True
         elif l=="@farmer_home":
             if all(has(v) for v in ("Messages","Ram Agro AI","Weather","App notifications")) and has("Good Morning!","Good Afternoon!","Good Evening!","Good Night!","Rise and shine!","Lunch time!","Winding down?","Still up? Get some rest"): return True
+        elif l=="@farmer_quick":
+            if all(has(v) for v in ("Messages","App notifications","Speak","Type","Scan Field / Ask AI","View forecast")): return True
         elif l=="@farmer_tools":
-            if all(has(v) for v in ("Messages","App notifications","Scan Field / Ask AI","Farm Tools")): return True
+            if all(has(v) for v in ("Messages","App notifications","Crop Calendar","Farm Tools")): return True
         elif l=="@home":
             # Persistent toolbar identity on compact screens where actual farm tiles are offscreen.
             if all(has(v) for v in ("Messages","App notifications","More Options")) and not has("Search chats and messages"): return True
@@ -275,7 +277,9 @@ if cmd=="self-test":
     assert find(fixture("Messages","Ram Agro AI","Good Morning!","Weather","App notifications"),p,["@farmer_home"])
     for greeting in ("Rise and shine!","Lunch time!","Winding down?","Still up? Get some rest"):
         assert find(fixture("Messages","Ram Agro AI",greeting,"Weather","App notifications"),p,["@farmer_home"])
-    assert find(fixture("Messages","App notifications","Scan Field / Ask AI","Farm Tools"),p,["@farmer_tools"])
+    assert find(fixture("Messages","App notifications","Speak","Type","Scan Field / Ask AI","View forecast"),p,["@farmer_quick"])
+    assert not find(fixture("Messages","App notifications","Speak","Scan Field / Ask AI","View forecast"),p,["@farmer_quick"])
+    assert find(fixture("Messages","App notifications","Crop Calendar","Farm Tools"),p,["@farmer_tools"])
     assert not find(fixture("Messages","App notifications","Farm Tools"),p,["@farmer_tools"])
     assert not find(fixture("Messages","Ram Agro AI","Weather","App notifications"),p,["@farmer_home"])
     assert find(fixture("Messages","App notifications","More Options"),p,["@home"])
@@ -821,7 +825,8 @@ host_bottom_sweep() {
   done
 }
 if [[ "$flavor" == stable ]]; then host_bottom_sweep; fi
-capture_named_scroll_section home-scanner-tools @farmer_tools @home || die home-scanner-tools "Real scanner and farm tools must both appear after scrolling on this same Home"
+capture_named_scroll_section home-quick @farmer_quick @home || die home-quick "Both question modes, crop scanner and forecast required on Home"
+capture_named_scroll_section home-scanner-tools @farmer_tools @home || die home-scanner-tools "Farm tools and crop calendar required after scrolling Home"
 # Restore Home's actual top without opening or transmitting anything.
 for home_up in 1 2 3 4 5; do
   if expect @farmer_home; then break; fi

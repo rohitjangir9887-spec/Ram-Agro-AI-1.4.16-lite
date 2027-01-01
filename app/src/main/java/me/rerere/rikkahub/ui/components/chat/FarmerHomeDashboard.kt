@@ -202,6 +202,11 @@ internal fun FarmerHomeDashboard(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.app_name), Modifier.weight(1f),
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onWeather) {
+                Icon(Icons.Rounded.CloudQueue, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(stringResource(R.string.fh_weather))
+            }
             IconButton(onClick = {
                 if (resumed && hasPlace && !refreshing) refreshRequests.trySend(Unit)
             }, enabled = resumed && hasPlace && !refreshing,
@@ -239,26 +244,26 @@ internal fun FarmerHomeDashboard(
         val hi = LocalConfiguration.current.locales[0].language == "hi"
         FarmTalkRow(hi, animationEnabled && !scroll.isScrollInProgress, onHomeDraft)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        val scanColor = if (MaterialTheme.colorScheme.surface.luminance() < .5f) Color(0xFF99E77F) else Color(0xFF357638)
-        val scanInteraction = remember { MutableInteractionSource() }
-        val scanPressed by scanInteraction.collectIsPressedAsState()
-        val scanScale by animateFloatAsState(if (animationEnabled && scanPressed) .975f else 1f,
-            animationSpec = tween(if (animationEnabled) 130 else 0), label = "scan-touch")
-        Surface(onClick = { onFarmEntry(FarmEntry.CropObservation) },
-            interactionSource = scanInteraction,
-            modifier = Modifier.weight(1f).graphicsLayer { scaleX = scanScale; scaleY = scanScale },
-            shape = RoundedCornerShape(18.dp), color = scanColor.copy(alpha = .08f),
-            border = BorderStroke(1.dp, scanColor.copy(alpha = .7f))) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Icon(Icons.Rounded.CenterFocusStrong, null, tint = scanColor, modifier = Modifier.size(42.dp))
-                Column {
-                    Text(stringResource(R.string.fh_crop), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(stringResource(R.string.fh_crop_sub), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            val scanColor = if (MaterialTheme.colorScheme.surface.luminance() < .5f) Color(0xFF99E77F) else Color(0xFF357638)
+            val scanInteraction = remember { MutableInteractionSource() }
+            val scanPressed by scanInteraction.collectIsPressedAsState()
+            val scanScale by animateFloatAsState(if (animationEnabled && scanPressed) .975f else 1f,
+                animationSpec = tween(if (animationEnabled) 130 else 0), label = "scan-touch")
+            Surface(onClick = { onFarmEntry(FarmEntry.CropObservation) },
+                interactionSource = scanInteraction,
+                modifier = Modifier.weight(1f).graphicsLayer { scaleX = scanScale; scaleY = scanScale },
+                shape = RoundedCornerShape(18.dp), color = scanColor.copy(alpha = .08f),
+                border = BorderStroke(1.dp, scanColor.copy(alpha = .7f))) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(Icons.Rounded.CenterFocusStrong, null, tint = scanColor, modifier = Modifier.size(42.dp))
+                    Column {
+                        Text(stringResource(R.string.fh_crop), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.fh_crop_sub), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
 
+                }
             }
-        }
             Surface(onClick = onWeather, modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
@@ -272,9 +277,9 @@ internal fun FarmerHomeDashboard(
             }
         }
         FarmShortcuts(hi, onHomeDraft, onFarmEntry)
+        HomeMapShortcut(onClick = { onFarmEntry(FarmEntry.FieldMap) })
         HomeWeatherCard(weather, hasPlace, now, animationEnabled, onWeather,
             onUseLocation = { showLocationConsent = true })
-        HomeMapShortcut(onClick = { onFarmEntry(FarmEntry.FieldMap) })
         Text(stringResource(R.string.fh_farm_heading), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         HomeTileGrid(listOf(
             HomeTile(Icons.Rounded.DateRange, R.string.fh_calendar, R.string.fh_calendar_sub, Color(0xFF91D7A0)) { onFarmEntry(FarmEntry.CropCalendar) },

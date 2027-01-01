@@ -134,7 +134,10 @@ fun GlobalSearchScreen(
     val en = lang == "en"
     var q by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
-    val hits = remember(q) { FarmToolCatalog.search(q) }
+    val tools = remember(context, lang) {
+        DirectoryChoices.read(context.getSharedPreferences("farm_directory", 0), lang).visible(en)
+    }
+    val hits = remember(q, tools) { tools.filter { it.matches(q) } }
     val cleaned = q.trim().lowercase()
     val showMarket = cleaned.isBlank() || listOf("mandi", "market", "enam", "e-nam", "मंडी", "बाज़ार", "बाजार").any { cleaned.contains(it) || it.contains(cleaned) }
     val showRajasthan = cleaned.isBlank() || listOf("dealer", "pacs", "rajasthan", "raj kisan", "केंद्र", "राज किसान", "राजस्थान", "डीलर").any { cleaned.contains(it) || it.contains(cleaned) }
@@ -155,7 +158,7 @@ fun GlobalSearchScreen(
                         color = c.text2, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            val shown = if (q.isBlank()) FarmToolCatalog.items.filter { it.route in setOf("farms", "weather", "scanner", "calculator", "reports") } else hits
+            val shown = if (q.isBlank()) tools.filter { it.route in setOf("farms", "weather", "scanner", "calculator", "reports") } else hits
             if (shown.isEmpty() && !showMarket && !showRajasthan) item {
                 EmptyState(if (en) "No matching tools" else "कोई औज़ार नहीं मिला", icon = Icons.Rounded.SearchOff)
             }
@@ -189,6 +192,15 @@ fun AllServicesScreen(
     val c = AgroTheme.colors
     val en = lang == "en"
     val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("farm_directory", 0) }
+    var choices by remember(prefs, lang) { mutableStateOf(DirectoryChoices.read(prefs, lang)) }
+    var editing by remember { mutableStateOf(false) }
+    val tools = choices.visible(en)
+    if (editing) FarmDirectoryEditor(en, choices, { editing = false }) {
+        it.save(prefs, lang)
+        choices = it
+        editing = false
+    }
     Column(Modifier.fillMaxSize().background(c.bg)) {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             AppHeader(if (en) "Farm tools" else "खेती के औज़ार", onBack = onBack)
@@ -206,9 +218,15 @@ fun AllServicesScreen(
                     if (en) "Ask a question; attach context only if needed" else "सवाल पूछें; ज़रूरत पर सारांश जोड़ें",
                     Icons.Rounded.Chat, onAskAi, Modifier.testTag("farm_ask_ai"))
             }
+            item("edit_directory") {
+                FarmActionRow(if (en) "Tool dashboard" else "औज़ार डैशबोर्ड",
+                    if (en) "Edit tool names and visibility" else "औज़ारों के नाम और सूची बदलें",
+                    Icons.Rounded.Settings, { editing = true }, Modifier.testTag("farm_directory_settings"))
+            }
             FarmToolGroup.entries.forEach { group ->
+                if (group != FarmToolGroup.GUIDES && tools.none { it.group == group }) return@forEach
                 item("header_${group.name}") { FarmSectionHeading(group.label(en)) }
-                items(FarmToolCatalog.items.filter { it.group == group }, key = { it.route }) { tool ->
+                items(tools.filter { it.group == group }, key = { it.route }) { tool ->
                     FarmActionRow(tool.title(en), tool.detail(en), farmToolIcon(tool.route), { onNavigate(tool.route) },
                         Modifier.testTag("farm_open_${tool.route}"))
                 }

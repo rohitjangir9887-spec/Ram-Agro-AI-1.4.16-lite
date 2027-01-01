@@ -1912,6 +1912,10 @@ private fun AssistantMessageTurn(
         
         // Action buttons
         val showActions = !loading && (isLastTurn || actionsExpanded)
+        if (showActions) {
+            val answer = group.actionTargetNode.currentMessage.toContentText()
+            if (!answer.contains("Google Images (")) CropPhotoReference(answer)
+        }
         
         // Same motion as the fixed settings sections: one tween for height + alpha that
         // reaches exactly zero, and the column takes its gap down with it (no end snap).

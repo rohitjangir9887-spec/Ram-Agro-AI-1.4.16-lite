@@ -84,6 +84,7 @@ fun ScannerScreen(
     onVisionDraft: ((File, String, FarmVisionSelection) -> Boolean)? = null,
     onResumeVisionDraft: ((FarmPendingVisionDraft) -> Boolean)? = null,
     permissionsInHostSettings: Boolean = false,
+    onQuestion: (() -> Unit)? = null,
 ) {
     val c = AgroTheme.colors
     val ctx = LocalContext.current
@@ -245,6 +246,7 @@ fun ScannerScreen(
                 modifier = Modifier.testTag("scanner_back_button"))
             Text(t("फ़सल स्कैनर", "Crop Scanner"), color = c.text, style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f).semantics { heading() })
+            if (onQuestion != null) FarmChromeButton(Icons.Rounded.Chat, t("बोलें या सवाल लिखें", "Speak or type a question"), onQuestion)
             FarmChromeButton(Icons.Rounded.HelpOutline, t("फ़ोटो लेने के सुझाव", "Photo tips"), { showTips = true })
         }
 

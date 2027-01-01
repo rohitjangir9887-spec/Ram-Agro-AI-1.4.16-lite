@@ -630,6 +630,7 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
                             },
                             onShowToast = { vm.showToast(it) },
                             permissionsInHostSettings = embeddedLaunch,
+                            onQuestion = askCallback,
                             onVisionDraft = if (hostAskAvailable) ({ staged, prompt, selection ->
                                 if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) false else runCatching {
                                     context.startActivity(farmAskHostIntent(context).apply {

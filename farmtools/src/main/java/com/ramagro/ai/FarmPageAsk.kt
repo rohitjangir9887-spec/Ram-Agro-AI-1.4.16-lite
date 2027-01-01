@@ -22,11 +22,12 @@ internal object FarmPageAsk {
         "agrigpt" to ("Help me with crop advice." to "फसल की सलाह में मदद करें।"),
         "notifications" to ("Explain how to interpret weather and local farm notices." to "मौसम और स्थानीय खेती सूचनाएँ समझाइए।"),
         "profile" to ("Help me use the farm tools." to "खेती के उपकरण इस्तेमाल करने में मदद करें।"),
+        "search" to ("Help me find the right farm tool." to "मेरे काम का सही औज़ार ढूँढ़ने में मदद करें।"),
         "services" to ("Help me choose a farming tool." to "खेती का सही उपकरण चुनने में मदद करें।")
     )
     // Calendar/scheme have contextual buttons; scanner has separately reviewed vision; home,
     // report, profile, offline guide and directory already have explicit Ask AI controls.
-    val footerRoutes = setOf("weather", "farms", "calculator", "reports", "token", "natural", "community", "articles", "notifications")
+    val footerRoutes = setOf("search", "weather", "farms", "calculator", "reports", "token", "natural", "community", "articles", "notifications")
     /** Only the visible, explicitly opened report detail may offer a record.
      * A remembered active report from an earlier page is not a selection on this page. */
     fun selectedObservation(route: String, selected: com.ramagro.ai.data.model.ScanReport?): String? =
