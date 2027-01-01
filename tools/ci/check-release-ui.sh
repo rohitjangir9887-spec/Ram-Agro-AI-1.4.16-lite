@@ -56,6 +56,8 @@ def find(root,p,labels):
             if has("@permissions_hub") and has("Notification channels") and all(any(v.startswith(prefix) for v in vals) for prefix in ("Farm alerts: ","Background replies: ","Reply completed: ")) and not phone_card and not has("Legacy notification access"): return True
         elif l=="@farmer_permission_ai":
             if has("@permissions_hub") and has("AI connection") and has("Manage connection") and has("No key saved · set up later if needed") and not phone_card and not has("Legacy notification access"): return True
+        elif l=="@previous_exit_result":
+            if has("About") and has("Previous app process: Java crash.","Previous app process: native crash.","Previous app process: stopped responding.","Previous app process: low memory.","Previous app process: user-requested stop.","Previous app process: terminated by a signal.","No recent app process-exit reason available.","Android reported another process-exit reason."): return True
         elif l=="@farmer_display":
             if has("Advanced Settings") and has("Theme Settings","Color Mode","UI Customization"): return True
         elif l=="@farmer_chat_storage":
@@ -507,6 +509,7 @@ tap_here() {
   case "$l" in
     "Skip") ui find "$LAST" "$app" @onboarding_name @wizard_notifications @wizard_location @wizard_camera @wizard_storage @wizard_battery @wizard_map || return 1 ;;
     "Continue") ui find "$LAST" "$app" @final_summary || return 1 ;;
+    "Check previous app exit") ui find "$LAST" "$app" "About" || return 1 ;;
     "@farmer_notification_row"|"@farmer_connection_row") ui find "$LAST" "$app" @permissions_hub || return 1 ;;
     "English"|"Skip intro"|"@permissions_hub"|"@farmer_ai_entry"|"@farmer_display_entry"|"@farmer_storage_entry"|"Manage connection"|"Manage key and diagnostics"|"Set up later"|"Manage key and connection diagnostics"|"Messages"|"Settings"|"Providers"|"NVIDIA NIM"|"@history_count"|"More Options"|"AI Power"|"Cancel"|"App notifications"|\
     "Advanced Settings"|"Characters"|"Add-ons"|"Default Models"|"Plugins"|"Web Access"|\
@@ -829,6 +832,10 @@ if [[ "$flavor" == stable ]]; then
     die about-update "Manual update check was not visible on About"
   capture_named_scroll_section about-release-history "Open official release history" "About" ||
     die about-release-history "Official release history action unavailable"
+  seek_tap "About" "Check previous app exit" ||
+    die about-exit-diagnostic "Previous app exit local check unavailable"
+  capture_named_scroll_section about-exit-diagnostic @previous_exit_result "About" ||
+    die about-exit-diagnostic "No local recent-exit category shown"
   back_expect @farmer_settings_root || die about-return "Could not return to farmer Settings"
 else
   settings_page about "About" "Source Code" "Architecture" "Device"

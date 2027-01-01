@@ -11,4 +11,14 @@
     <string name="fh_update_new_notice">A newer release is listed. See About before updating.</string>
     <string name="fh_update_release_history">Open official release history</string>
     <string name="fh_update_throttled">Already checked recently or another check is running. Please wait a moment.</string>
+    <string name="fh_previous_exit_check">Check previous app exit</string>
+    <string name="fh_previous_exit_help">Shows only the recent Android process-exit reason on this phone. Nothing is uploaded. It might not explain the last visible exit.</string>
+    <string name="fh_exit_java_crash">Previous app process: Java crash.</string>
+    <string name="fh_exit_native_crash">Previous app process: native crash.</string>
+    <string name="fh_exit_anr">Previous app process: stopped responding.</string>
+    <string name="fh_exit_memory">Previous app process: low memory.</string>
+    <string name="fh_exit_user">Previous app process: user-requested stop.</string>
+    <string name="fh_exit_signal">Previous app process: terminated by a signal.</string>
+    <string name="fh_exit_unavailable">No recent app process-exit reason available.</string>
+    <string name="fh_exit_other">Android reported another process-exit reason.</string>
 </resources>

@@ -1,5 +1,8 @@
 package me.rerere.rikkahub.ui.pages.setting
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
+import android.os.Build
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -19,9 +22,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.utils.AppReleaseChecker
 import me.rerere.rikkahub.utils.AppReleasePolicy
 import me.rerere.rikkahub.utils.AppReleaseReadiness
@@ -52,6 +60,8 @@ fun SettingAboutPage() {
     val releaseChecker: AppReleaseChecker = koinInject()
     val releaseState by releaseChecker.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    var exitResult by remember { mutableStateOf<Int?>(null) }
+    var exitChecking by remember { mutableStateOf(false) }
     val openReleases: () -> Unit = {
         // This fork is the app's release source. Never present upstream APKs as app updates.
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,
@@ -133,6 +143,56 @@ fun SettingAboutPage() {
             )
             OutlinedButton(onClick = openReleases, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                 Text(stringResource(R.string.fh_update_release_history))
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                OutlinedButton(
+                    onClick = {
+                        exitChecking = true
+                        scope.launch {
+                            try {
+                                exitResult = withContext(Dispatchers.IO) {
+                                    try {
+                                        val now = System.currentTimeMillis()
+                                        val latest = context.applicationContext
+                                            .getSystemService(ActivityManager::class.java)
+                                            ?.getHistoricalProcessExitReasons(context.packageName, 0, 5)
+                                            ?.firstOrNull {
+                                                it.processName == context.packageName &&
+                                                    now - it.timestamp in 0L..86_400_000L
+                                            }
+                                        when (latest?.reason) {
+                                            ApplicationExitInfo.REASON_CRASH -> R.string.fh_exit_java_crash
+                                            ApplicationExitInfo.REASON_CRASH_NATIVE -> R.string.fh_exit_native_crash
+                                            ApplicationExitInfo.REASON_ANR -> R.string.fh_exit_anr
+                                            ApplicationExitInfo.REASON_LOW_MEMORY -> R.string.fh_exit_memory
+                                            ApplicationExitInfo.REASON_USER_REQUESTED -> R.string.fh_exit_user
+                                            ApplicationExitInfo.REASON_SIGNALED -> R.string.fh_exit_signal
+                                            null -> R.string.fh_exit_unavailable
+                                            else -> R.string.fh_exit_other
+                                        }
+                                    } catch (_: SecurityException) {
+                                        R.string.fh_exit_unavailable
+                                    } catch (_: RuntimeException) {
+                                        R.string.fh_exit_unavailable
+                                    }
+                                }
+                            } finally {
+                                exitChecking = false
+                            }
+                        }
+                    },
+                    enabled = !exitChecking,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                ) {
+                    Text(stringResource(R.string.fh_previous_exit_check))
+                }
+                Text(
+                    stringResource(R.string.fh_previous_exit_help),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                )
+                exitResult?.let { result ->
+                    Text(stringResource(result), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
+                }
             }
         }
     }

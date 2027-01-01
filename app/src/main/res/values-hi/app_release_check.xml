@@ -11,4 +11,14 @@
     <string name="fh_update_new_notice">नई रिलीज़ सूची में है। अपडेट से पहले ऐप के बारे में पेज देखें।</string>
     <string name="fh_update_release_history">आधिकारिक रिलीज़ इतिहास खोलें</string>
     <string name="fh_update_throttled">अभी जाँच हुई है या दूसरी जाँच चल रही है। कृपया थोड़ी देर रुकें।</string>
+    <string name="fh_previous_exit_check">पिछली बार ऐप बंद होने की वजह जाँचें</string>
+    <string name="fh_previous_exit_help">इस फोन पर Android की हाल की ऐप प्रक्रिया बंद होने की वजह दिखती है। कुछ भी अपलोड नहीं होता। यह जरूरी नहीं कि पिछली स्क्रीन बंद होने की वजह हो।</string>
+    <string name="fh_exit_java_crash">पिछली ऐप प्रक्रिया: Java क्रैश।</string>
+    <string name="fh_exit_native_crash">पिछली ऐप प्रक्रिया: नेटिव क्रैश।</string>
+    <string name="fh_exit_anr">पिछली ऐप प्रक्रिया: जवाब देना बंद कर दिया।</string>
+    <string name="fh_exit_memory">पिछली ऐप प्रक्रिया: मेमोरी कम थी।</string>
+    <string name="fh_exit_user">पिछली ऐप प्रक्रिया: उपयोगकर्ता ने बंद किया।</string>
+    <string name="fh_exit_signal">पिछली ऐप प्रक्रिया: सिस्टम सिग्नल से बंद हुई।</string>
+    <string name="fh_exit_unavailable">हाल में ऐप प्रक्रिया बंद होने की वजह उपलब्ध नहीं है।</string>
+    <string name="fh_exit_other">Android ने प्रक्रिया बंद होने की दूसरी वजह बताई।</string>
 </resources>
