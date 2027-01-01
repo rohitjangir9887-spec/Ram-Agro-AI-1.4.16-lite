@@ -156,7 +156,7 @@ internal fun FarmShortcuts(hi: Boolean, draft: (String) -> Unit, open: (FarmEntr
                         }
                     }
                     "market" -> {
-                        Button(onClick = { web("https://enam.gov.in/web/dashboard/live_price") }) {
+                        Button(onClick = { web("https://enam.gov.in/dashboard/live_price") }) {
                             Text(t("eNAM पर भाव देखें", "View eNAM prices"))
                         }
                         Text(t("मंडी, तारीख और किस्म जाँचकर भाव भरें।", "Check market, date and variety before entering the rate."))

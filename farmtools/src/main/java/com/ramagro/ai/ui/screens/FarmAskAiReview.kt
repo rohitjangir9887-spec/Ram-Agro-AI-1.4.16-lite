@@ -66,6 +66,10 @@ internal fun FarmAskAiReview(lang: String, weather: String?, observation: String
                     trailingIcon = { TextButton(onClick = dictate) { Text(t("बोलें", "Speak")) } },
                     label = { Text(t("सवाल लिखें", "Type a question")) }, minLines = 1, maxLines = 3,
                     modifier = Modifier.fillMaxWidth().testTag("farm_ai_question"))
+                if (pageSummary != null && !showContext) {
+                    FarmAskOption(t("इस पेज का हिसाब जोड़ें", "Include this page’s summary"),
+                        true, usePage, { usePage = it }, "farm_ai_quick_page")
+                }
                 if (hasContext) {
                     TextButton(onClick = { showContext = !showContext }, modifier = Modifier.testTag("farm_ai_add_context")) {
                         Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))

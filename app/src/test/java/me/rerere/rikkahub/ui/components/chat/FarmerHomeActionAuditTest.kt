@@ -129,6 +129,14 @@ class FarmerHomeActionAuditTest {
             }
         }
     }
+    @Test fun quickActionsAllowTypingWithoutStartingSpeechAndLinkToReports() {
+        ui.onNodeWithText("Speak").performScrollTo().assertHasClickAction()
+        ui.onNodeWithText("Type").performScrollTo().performClick()
+        ui.runOnIdle { assertEquals("", draft) }
+        ui.onNodeWithTag("home_previous_checks").performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(listOf(FarmEntry.SavedRecords), opened) }
+    }
+
     @Test fun mapPrecedesWeatherAndEveryCompactMetricRemainsReachable() {
         val map = ui.onNodeWithTag("farm_home_tile_${R.string.fh_map}")
         val weather = ui.onNodeWithTag("home_weather_hero")

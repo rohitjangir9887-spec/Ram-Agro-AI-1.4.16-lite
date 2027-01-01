@@ -276,6 +276,21 @@ internal fun FarmerHomeDashboard(
                 }
             }
         }
+        Surface(onClick = { onFarmEntry(FarmEntry.SavedRecords) },
+            shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth().testTag("home_previous_checks")) {
+            Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.PhotoLibrary, null, tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f)) {
+                    Text(if (hi) "पिछली जाँच" else "Previous checks", fontWeight = FontWeight.Bold)
+                    Text(if (hi) "सहेजी हुई फ़ोटो और रिपोर्ट देखें" else "View saved photos and reports",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Icon(Icons.Rounded.ChevronRight, null)
+            }
+        }
         FarmShortcuts(hi, onHomeDraft, onFarmEntry)
         HomeMapShortcut(onClick = { onFarmEntry(FarmEntry.FieldMap) })
         HomeWeatherCard(weather, hasPlace, now, animationEnabled, onWeather,

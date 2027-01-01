@@ -169,7 +169,7 @@ fun GlobalSearchScreen(
             if (showMarket) item {
                 FarmActionRow(if (en) "Official e-NAM market portal" else "आधिकारिक e-NAM मंडी पोर्टल",
                     if (en) "Open in browser to check current information" else "वर्तमान जानकारी ब्राउज़र में देखें",
-                    Icons.Rounded.Storefront, { IntentHelper.openUrl(context, "https://enam.gov.in") },
+                    Icons.Rounded.Storefront, { IntentHelper.openUrl(context, "https://enam.gov.in/dashboard/live_price") },
                     Modifier.testTag("farm_search_market_portal"), external = true)
             }
             if (showRajasthan) item {
@@ -233,7 +233,7 @@ fun AllServicesScreen(
                 if (group == FarmToolGroup.GUIDES) item("official_market") {
                     FarmActionRow(if (en) "Official market portal" else "आधिकारिक मंडी पोर्टल",
                         if (en) "e-NAM · opens only when tapped" else "e-NAM · टैप पर खुलेगा",
-                        Icons.Rounded.Storefront, { IntentHelper.openUrl(context, "https://enam.gov.in") },
+                        Icons.Rounded.Storefront, { IntentHelper.openUrl(context, "https://enam.gov.in/dashboard/live_price") },
                         Modifier.testTag("farm_market_portal"), external = true)
                 }
             }

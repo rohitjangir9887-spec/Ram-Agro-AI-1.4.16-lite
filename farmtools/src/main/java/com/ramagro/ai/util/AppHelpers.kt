@@ -468,6 +468,7 @@ object IntentHelper {
         "https://dataspace.copernicus.eu",
         "https://enam.gov.in",
         "https://enam.gov.in/dashboard/agmarknet",
+        "https://enam.gov.in/dashboard/live_price",
         "https://icar.gov.in",
         "https://icar.gov.in/en/icar-kvk-ccari-organises-two-day-natural-farming-training-cum-demonstration",
         "https://www.icar.gov.in/en/skill-development-programme-natural-farming-kvk-crida-farm",
