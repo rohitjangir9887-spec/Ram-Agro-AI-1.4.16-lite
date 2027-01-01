@@ -20,6 +20,21 @@ class InitialWeatherConsentStoreTest {
         context.getSharedPreferences("lastchat_weather_v1", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
+    @Test fun malformedLegacyWeatherSettingsDoNotStartLocationOrBreakManualSelection() {
+        val prefs = context.getSharedPreferences("lastchat_weather_v1", Context.MODE_PRIVATE)
+        prefs.edit().putString("initial_weather_consent_at", "invalid").commit()
+        assertNull(WeatherAndroid.claimInitialLocation(context, true))
+        WeatherAndroid.allowInitialLocation(context)
+        prefs.edit().putString("initial_weather_attempt_count_v2", "invalid").commit()
+        assertNull(WeatherAndroid.claimInitialLocation(context, true))
+        prefs.edit().putBoolean("initial_weather_active_claim_v3", true).commit()
+        WeatherAndroid.releaseInitialLocation(context, "stale")
+        val repo = WeatherAndroid.repository(context)
+        val place = WeatherPlace(1L, "Jaipur", "Rajasthan", "India", 26.9, 75.8)
+        repo.choose(place)
+        assertEquals(place, repo.selectedPlace())
+    }
+
     @Test fun grantedPermissionAloneDoesNotArmWeather() {
         assertNull(WeatherAndroid.claimInitialLocation(context, true))
     }

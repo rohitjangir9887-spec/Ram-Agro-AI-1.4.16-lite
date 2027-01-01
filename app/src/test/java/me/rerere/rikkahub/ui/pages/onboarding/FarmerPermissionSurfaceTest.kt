@@ -175,7 +175,10 @@ class FarmerPermissionSurfaceTest {
         assertEquals(fromDrawer.getStringExtra(FarmEntry.EXTRA), fromSettings.getStringExtra(FarmEntry.EXTRA))
         assertTrue(fromSettings.getBooleanExtra(FarmHostSetup.EMBEDDED_EXTRA, false))
         assertEquals(FarmEntry.Home.name, farmToolsLaunchIntent(ui.activity, FarmEntry.Home).getStringExtra(FarmEntry.EXTRA))
+        val irrigation = farmToolsLaunchIntent(ui.activity, FarmEntry.RainIrrigation)
+        assertTrue(irrigation.getBooleanExtra(
+            me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity.EXTRA_IRRIGATION, false))
         assertEquals("me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity",
-            farmToolsLaunchIntent(ui.activity, FarmEntry.RainIrrigation).component?.className)
+            irrigation.component?.className)
     }
 }

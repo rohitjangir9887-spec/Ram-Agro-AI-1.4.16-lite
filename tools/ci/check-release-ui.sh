@@ -101,6 +101,10 @@ def find(root,p,labels):
             def row(label):
                 return any(v==label or v.startswith((label+"\n",label+", ")) for v in vals)
             if has("Farm tools","खेती के औज़ार") and (row("Find a tool") or row("औज़ार खोजें")) and (row("Ask in Ram Agro AI") or row("Ram Agro AI में पूछें")) and not has("Choose Your Language","Skip","छोड़ें"): return True
+        elif l=="@forecast_dashboard":
+            if has("Weather & Farm Tools") and has("Weather options") and has("Back"): return True
+        elif l.startswith("@wx:"):
+            if has(l[4:]) and has("Weather options") and has("Back") and not has("Weather & Farm Tools"): return True
         elif l=="@weather_home":
             if has("Weather & Farm Tools") and has("Weather options") and has("Ram Agro AI Weather","Hourly Forecast","4-Day Forecast","Farm Tools","Next 12 hours","Next 24 hours","Forecast at a glance"): return True
         elif l=="@weather_picker":
@@ -416,7 +420,7 @@ printf 'stage\tresult\tdetail\n' > "$out/status.tsv"
 record() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" | tee -a "$out/status.tsv"; }
 skip() { record "$1" "NOT FOUND" "$2"; }
 die() { record "$1" FAIL "$2"; exit 1; }
-deadline=$((SECONDS+690))
+deadline=$((SECONDS+1450))
 budget() { (( SECONDS < deadline )); }
 remote="/data/local/tmp/lastchat-ui-smoke-$flavor.xml"
 started=0
@@ -509,6 +513,9 @@ tap_here() {
   case "$l" in
     "Skip") ui find "$LAST" "$app" @onboarding_name @wizard_notifications @wizard_location @wizard_camera @wizard_storage @wizard_battery @wizard_map || return 1 ;;
     "Continue") ui find "$LAST" "$app" @final_summary || return 1 ;;
+    "Humidity"|"Wind"|"Precip."|"UV"|"Sunrise"|"Hourly Forecast"|"7-Day Forecast"|"Weather Planner"|"Rainfall & Irrigation Outlook"|"Wind & Fieldwork Conditions"|"Crop Calendar"|"Air quality"|"Soil moisture (0–1 cm)"|"Open-Meteo weather · GeoNames places")
+      ui find "$LAST" "$app" @forecast_dashboard || return 1 ;;
+    "Moonrise, moonset & phase") ui find "$LAST" "$app" "@wx:Sunrise & sunset" || return 1 ;;
     "Check previous app exit") ui find "$LAST" "$app" "About" || return 1 ;;
     "@farmer_notification_row"|"@farmer_connection_row") ui find "$LAST" "$app" @permissions_hub || return 1 ;;
     "English"|"Skip intro"|"@permissions_hub"|"@farmer_ai_entry"|"@farmer_display_entry"|"@farmer_storage_entry"|"Manage connection"|"Manage key and diagnostics"|"Set up later"|"Manage key and connection diagnostics"|"Messages"|"Settings"|"Providers"|"NVIDIA NIM"|"@history_count"|"More Options"|"AI Power"|"Cancel"|"App notifications"|\
@@ -709,7 +716,7 @@ if [[ "$flavor" == stable ]]; then
   # Only discard the test data created above. No real device can pass this script's guard.
   ad shell pm clear "$app" | grep -q Success || die test-reset "Failed to reset disposable fixture"
   ad shell am start -W -n "$app/me.rerere.rikkahub.LauncherActivity" > "$out/english-start.txt" 2>&1 || die english-start "Fresh launch failed"
-  deadline=$((SECONDS+690))
+  deadline=$((SECONDS+1450))
 fi
 
 # Fresh disposable setup: capture all six permission screens, decline each
@@ -870,6 +877,37 @@ farm_host_entry() {
 }
 if [[ "$flavor" == stable ]]; then farm_host_entry; fi
 
+# Verify each real no-location tile and its return path. A title still visible on the
+# dashboard is not proof of navigation. Require the dashboard title to disappear.
+weather_details_sweep() {
+  local entry id button title
+  while IFS='|' read -r id button title; do
+    seek_tap @forecast_dashboard "$button" || die "wx-$id" "Weather link missing: $button"
+    show "wx-$id" "@wx:$title" || die "wx-$id" "Did not reach $title"
+    if [[ "$id" == sun ]]; then
+      tap_here "Moonrise, moonset & phase" && show wx-moon "@wx:Moonrise, moonset & phase" ||
+        die wx-moon "Moon screen did not open"
+      back_expect "@wx:Sunrise & sunset" || die wx-sun-return "Moon did not return to Sun"
+    fi
+    back_expect @forecast_dashboard || die "wx-$id-return" "Did not return from $title"
+  done <<'WEATHER'
+humidity|Humidity|Humidity
+wind|Wind|Wind
+precipitation|Precip.|Precipitation
+uv|UV|UV
+sun|Sunrise|Sunrise & sunset
+hourly|Hourly Forecast|Hourly Forecast
+week|7-Day Forecast|7-Day Forecast
+planner|Weather Planner|Weather Planner
+irrigation|Rainfall & Irrigation Outlook|Rainfall & Irrigation Outlook
+fieldwork|Wind & Fieldwork Conditions|Wind & Fieldwork Conditions
+calendar|Crop Calendar|Crop Calendar
+air|Air quality|Air quality
+soil|Soil moisture (0–1 cm)|Soil moisture (0–1 cm)
+sources|Open-Meteo weather · GeoNames places|Data & sources
+WEATHER
+}
+
 for row in "Weather"; do
   if ! ui find "$LAST" "$app" @drawer; then
     if ! tap_from @home "Messages" || ! expect @drawer; then die "$row" "Drawer unavailable"; fi
@@ -909,6 +947,7 @@ for row in "Weather"; do
     tap_here Cancel && show weather-home @weather_home || die weather-picker-back "Could not return to native forecast without a location request"
     seek_tap @weather_home "Next 12 hours" && expect "Next 24 hours" && tap_here "Next 24 hours" &&
       show weather-hour-range "Next 24 hours" || die weather-range "12/24 hour selector did not change"
+    if [[ "$flavor" == stable ]]; then weather_details_sweep; fi
   fi
   back_expect @home @drawer || die drawer-page-return "Could not return after a passive drawer page"
 done

@@ -239,7 +239,7 @@ jobs:
           tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0"
           badging = subprocess.check_output([str(tools / "aapt"), "dump", "badging", str(apk)], text=True)
           package = re.search(r"package: name='lastchat\.rikkafork\.cocolal' versionCode='(\d+)' versionName='([^']+)'", badging)
-          if package is None or int(package.group(1)) != 54 or package.group(2) != "1.4.16-lite":
+          if package is None or int(package.group(1)) != 55 or package.group(2) != "1.4.16-lite":
               raise SystemExit("Unexpected package, APK version or variant")
           if "application-label:'Ram Agro AI'" not in badging:
               raise SystemExit("Unexpected stable launcher application label")
@@ -310,7 +310,7 @@ jobs:
     needs: [mode, build]
     if: always() && needs.mode.result == 'success' && (needs.build.result == 'success' || needs.mode.outputs.existing_run_id != '')
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

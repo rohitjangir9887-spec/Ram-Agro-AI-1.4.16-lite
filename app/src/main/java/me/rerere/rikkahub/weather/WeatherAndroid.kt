@@ -21,7 +21,7 @@ internal object WeatherAndroid {
     /** Only called after the disclosed onboarding button AND actual coarse permission grant. */
     fun allowInitialLocation(context: Context, now: Long = System.currentTimeMillis()): Unit = synchronized(lock) {
         val store = prefs(context)
-        if (store.getString("selected", null) == null) {
+        if (!store.contains("selected")) {
             store.edit().putLong(INITIAL_CONSENT, now)
                 .putInt(INITIAL_ATTEMPT_LIMIT, 3).remove(INITIAL_ATTEMPT_COUNT)
                 .remove(INITIAL_LAST_ATTEMPT).remove(ACTIVE_CLAIM).commit()
@@ -43,16 +43,19 @@ internal object WeatherAndroid {
      * late callback cannot recreate a forgotten selection. Legacy consent still permits one attempt. */
     fun claimInitialLocation(context: Context, hasPermission: Boolean, now: Long = System.currentTimeMillis()): String? = synchronized(lock) {
         val store = prefs(context)
-        val timestamp = store.getLong(INITIAL_CONSENT, -1L)
+        // Old or corrupt preference types must never imply consent or crash a resumed screen.
+        val values = store.all
+        val timestamp = values[INITIAL_CONSENT] as? Long ?: return@synchronized null
         if (timestamp < 0L) return@synchronized null
-        if (!isInitialWeatherLocationAllowed(timestamp, now, hasPermission, store.getString("selected", null) != null)) {
+        if (!isInitialWeatherLocationAllowed(timestamp, now, hasPermission, store.contains("selected"))) {
             clearInitial(store.edit()).commit()
             return@synchronized null
         }
-        val limit = store.getInt(INITIAL_ATTEMPT_LIMIT, 1).coerceIn(1, 3)
-        val count = store.getInt(INITIAL_ATTEMPT_COUNT, 0)
-        val last = store.getLong(INITIAL_LAST_ATTEMPT, -1L)
-        if (count >= limit || last > now) {
+        val limit = (values[INITIAL_ATTEMPT_LIMIT] ?: 1) as? Int
+        val count = (values[INITIAL_ATTEMPT_COUNT] ?: 0) as? Int
+        val last = (values[INITIAL_LAST_ATTEMPT] ?: -1L) as? Long
+        if (limit == null || limit !in 1..3 || count == null || count !in 0 until limit ||
+            last == null || last < -1L || last > now) {
             clearInitial(store.edit()).commit()
             return@synchronized null
         }
@@ -67,14 +70,14 @@ internal object WeatherAndroid {
     /** Release only the caller's claim. A newer foreground attempt is never cancelled by it. */
     fun releaseInitialLocation(context: Context, claim: String): Unit = synchronized(lock) {
         val store = prefs(context)
-        if (store.getString(ACTIVE_CLAIM, null) == claim) store.edit().remove(ACTIVE_CLAIM).commit()
+        if (store.all[ACTIVE_CLAIM] == claim) store.edit().remove(ACTIVE_CLAIM).commit()
         Unit
     }
 
     /** Do not overwrite a manual selection or accept an old callback after forget/skip. */
     fun chooseInitialLocation(context: Context, place: WeatherPlace, claim: String): Boolean = synchronized(lock) {
         val store = prefs(context)
-        if (store.getString(ACTIVE_CLAIM, null) != claim || store.getString("selected", null) != null ||
+        if (store.all[ACTIVE_CLAIM] != claim || store.contains("selected") ||
             !place.isApproximateWeatherArea()) return@synchronized false
         store.edit().clear().putString("selected", WeatherJson.encodePlace(place))
             .putString(SELECTION_REVISION, newRevision()).commit()
@@ -108,8 +111,9 @@ private class DeviceWeatherStore(private val prefs: SharedPreferences) : Weather
     }
     override fun read(): StoredWeather? = synchronized(WeatherAndroid.lock) {
         val p = selected() ?: return@synchronized null
-        val raw = prefs.getString("forecast", null) ?: return@synchronized null
-        StoredWeather(p, prefs.getLong("received", 0), raw)
+        val values = prefs.all
+        val raw = values["forecast"] as? String ?: return@synchronized null
+        StoredWeather(p, values["received"] as? Long ?: return@synchronized null, raw)
     }
     override fun write(value: StoredWeather) = synchronized(WeatherAndroid.lock) {
         if (selected() == value.place) prefs.edit().putString("forecast", value.body).putLong("received", value.receivedAt).apply()

@@ -7,15 +7,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
-import android.graphics.ImageDecoder
-import android.graphics.drawable.Animatable2
-import android.graphics.drawable.AnimatedImageDrawable
-import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
-import android.widget.ImageView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -23,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -34,23 +30,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ramagro.ai.R
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-
-/** Native API 28+ animated WebP decoder; no media player, network, audio, or added dependency. */
-internal fun decodeFarmMascot(resources: android.content.res.Resources, id: Int): AnimatedImageDrawable? =
-    runCatching {
-        (ImageDecoder.decodeDrawable(ImageDecoder.createSource(resources, id)) as? AnimatedImageDrawable)
-            ?.apply { repeatCount = 0 }
-    }.getOrNull()
+import kotlinx.coroutines.delay
 
 private fun FarmMascotPhase.resource(): Int? = when (this) {
     FarmMascotPhase.Welcome -> R.drawable.farmer_omni_welcome
@@ -121,34 +108,6 @@ fun rememberFarmMascotPowerSaverActive(): Boolean {
     return powerSaver
 }
 
-// Keep one view in the scroll hierarchy. A frame boundary does not guarantee attachment.
-internal class MascotImageView(context: Context) : ImageView(context) {
-    var attached by mutableStateOf(false)
-        private set
-
-    init {
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        setImageResource(R.drawable.farmer_mascot)
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        attached = true
-    }
-
-    override fun onDetachedFromWindow() {
-        attached = false
-        (drawable as? AnimatedImageDrawable)?.let { clearAnimationDrawable(it) }
-        super.onDetachedFromWindow()
-    }
-
-    fun clearAnimationDrawable(animation: AnimatedImageDrawable) {
-        if (drawable !== animation) return
-        runCatching { animation.stop() }
-        setImageResource(R.drawable.farmer_mascot)
-    }
-}
-
 /**
  * Fully local, single asset set shared by both Homes. Play welcome, then one idle, then still.
  * Weather plays its own guide gesture once. Taps play one reaction, then still.
@@ -183,9 +142,7 @@ fun FarmMascotAnimation(
     var visible by remember { mutableStateOf(false) }
     val systemMotion = rememberMascotSystemMotion()
     val powerSaver = rememberFarmMascotPowerSaverActive()
-    var host by remember { mutableStateOf<MascotImageView?>(null) }
-    val view = host
-    val allowed = view?.attached == true && farmMascotMotionAllowed(
+    val allowed = farmMascotMotionAllowed(
         enabled, resumed, visible, systemMotion, powerSaver, LocalWindowInfo.current.isWindowFocused,
     )
     var welcomed by rememberSaveable(weather) { mutableStateOf(false) }
@@ -196,34 +153,31 @@ fun FarmMascotAnimation(
     }
     LaunchedEffect(allowed, weather) { update(playback.visibility(allowed, weather)) }
 
-    LaunchedEffect(view, allowed, weather, playback.revision) {
+    var frame by remember(weather, playback.revision) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(allowed, weather, playback.revision) {
         val command = playback
         val res = command.phase.resource()
-        if (!allowed || view == null || res == null) return@LaunchedEffect
-        val drawable = withContext(Dispatchers.IO) { decodeFarmMascot(resources, res) }
-        if (drawable == null || !view.isAttachedToWindow || !visible || !resumed || playback != command) {
-            update(playback.complete(command.revision, finished = false))
-            return@LaunchedEffect
-        }
-        val completed = CompletableDeferred<Unit>()
-        val callback = object : Animatable2.AnimationCallback() {
-            override fun onAnimationEnd(drawable: Drawable?) { completed.complete(Unit) }
-        }
-        var finished = false
-        try {
-            drawable.registerAnimationCallback(callback)
-            view.setImageDrawable(drawable)
-            drawable.start()
-            // All four animations are <10 seconds and repeatCount=0. Never wait indefinitely.
-            finished = withTimeoutOrNull(12_000L) { completed.await(); true } ?: false
+        if (!allowed || res == null) return@LaunchedEffect
+        val finished = try {
+            val frames = withContext(Dispatchers.IO) {
+                MascotFrames(resources.openRawResource(res).use { it.readBytes() })
+            }
+            val start = android.os.SystemClock.uptimeMillis()
+            var count = 0
+            while (true) {
+                val bitmap = withContext(Dispatchers.Default) { frames.next() } ?: break
+                if (!visible || !resumed || command != playback) return@LaunchedEffect
+                frame = bitmap.asImageBitmap()
+                count++
+                delay((start + count * MascotFrames.FRAME_MS - android.os.SystemClock.uptimeMillis()).coerceAtLeast(16L))
+            }
+            count > 0
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
-        } catch (_: RuntimeException) {
-            // A device WebP decoder can fail after construction. Keep the still mascot.
-            finished = false
+        } catch (_: Exception) {
+            false
         } finally {
-            runCatching { drawable.unregisterAnimationCallback(callback) }
-            view.clearAnimationDrawable(drawable)
+            frame = null
         }
         update(playback.complete(command.revision, finished))
     }
@@ -231,13 +185,13 @@ fun FarmMascotAnimation(
     Box(modifier.onGloballyPositioned { coords ->
         visible = coords.isAttached && !coords.boundsInWindow().isEmpty
     }) {
-        AndroidView(
-            modifier = Modifier.matchParentSize(),
-            factory = { context -> MascotImageView(context).also { host = it } },
-            update = { image ->
-                image.scaleType = if (bottomEnd) ImageView.ScaleType.FIT_END else ImageView.ScaleType.FIT_CENTER
-            },
-        )
+        val current = frame
+        if (allowed && current != null) {
+            Image(current, null, Modifier.matchParentSize(), contentScale = ContentScale.Fit, alignment = imageAlignment)
+        } else {
+            Image(painterResource(R.drawable.farmer_mascot), null, Modifier.matchParentSize(),
+                contentScale = ContentScale.Fit, alignment = imageAlignment)
+        }
         if (allowed) Box(Modifier.matchParentSize().testTag(tapTag)
             .semantics { contentDescription = tapLabel }
             .clickable(role = Role.Button, onClickLabel = tapLabel) { update(playback.tap(allowed, weather)) })

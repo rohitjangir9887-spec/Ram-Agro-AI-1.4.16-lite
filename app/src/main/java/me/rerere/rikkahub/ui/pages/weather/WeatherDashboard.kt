@@ -40,7 +40,8 @@ import java.util.Locale
 ) {
     val data=state.snapshot?.report
     val daylight = homeDaylight(data, rememberDaylightNow())
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=12.dp),
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal=12.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Column(Modifier.padding(start=9.dp,top=5.dp,bottom=1.dp)) {
             Text(stringResource(R.string.wx_brand),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,color=ink)
@@ -70,7 +71,7 @@ import java.util.Locale
                     }
                     com.ramagro.ai.ui.components.FarmMascotAnimation(
                         modifier = Modifier.weight(1f).heightIn(max = 134.dp).aspectRatio(.84f),
-                        enabled = !LocalMotionPolicy.current.reduceMotion,
+                        enabled = !LocalMotionPolicy.current.reduceMotion && !scroll.isScrollInProgress,
                         tapLabel = stringResource(R.string.fh_weather_mascot),
                         tapTag = "weather_farmer_replay",
                         weather = true,

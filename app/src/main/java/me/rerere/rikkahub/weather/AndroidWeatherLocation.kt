@@ -73,10 +73,17 @@ internal class AndroidWeatherLocation(private val app: Context) : WeatherLocatio
         if (!hasPermission() || !isEnabled() || provider !in providers()) return null
         return suspendCancellableCoroutine { cont ->
             val signal = CancellationSignal()
-            cont.invokeOnCancellation { signal.cancel() }
+            cont.invokeOnCancellation { runCatching { signal.cancel() } }
             LocationManagerCompat.getCurrentLocation(lm, provider, signal, ContextCompat.getMainExecutor(app)) { fix ->
-                if (cont.isActive) cont.resume(fix?.takeIf { hasPermission() && isEnabled() && it.usable() }
-                    ?.let { it.latitude to it.longitude })
+                // This callback runs on the main executor, outside the caller's try/catch.
+                // Permission and provider state may change while the request is in flight.
+                val coordinates = try {
+                    fix?.takeIf { hasPermission() && isEnabled() && it.usable() }
+                        ?.let { it.latitude to it.longitude }
+                } catch (_: RuntimeException) {
+                    null
+                }
+                if (cont.isActive) cont.resume(coordinates)
             }
         }
     }

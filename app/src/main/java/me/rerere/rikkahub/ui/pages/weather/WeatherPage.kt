@@ -35,7 +35,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun WeatherPage(onClose: () -> Unit) {
+@Composable fun WeatherPage(startOnIrrigation: Boolean = false, onClose: () -> Unit) {
     val vm: WeatherVM = koinViewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     val results by vm.searchState.collectAsStateWithLifecycle()
@@ -44,7 +44,9 @@ import java.time.format.FormatStyle
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val areaLabel = stringResource(R.string.wx_current_area)
     val use24 = android.text.format.DateFormat.is24HourFormat(context)
-    var detail by rememberSaveable { mutableStateOf<WeatherDetail?>(null) }
+    var detail by rememberSaveable {
+        mutableStateOf(if (startOnIrrigation) WeatherDetail.Irrigation else null)
+    }
     var dayParent by rememberSaveable { mutableStateOf<WeatherDetail?>(null) }
     var dayIndex by rememberSaveable { mutableIntStateOf(0) }
     var hours by rememberSaveable { mutableIntStateOf(12) }
@@ -101,6 +103,7 @@ import java.time.format.FormatStyle
     val back: () -> Unit = {
         if (moon) moon = false else when(detail) {
             WeatherDetail.Day -> { detail = dayParent; dayParent = null }
+            WeatherDetail.Irrigation -> if (startOnIrrigation) onClose() else detail = null
             null -> onClose()
             else -> { detail = null }
         }
