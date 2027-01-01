@@ -33,7 +33,10 @@ def select(root, screen, action=None, system=False):
     def labels(n):
         return [norm(n.get(k, "")) for k in ("text", "content-desc")]
     if system:
-        matches = [n for n in nodes if n.get("resource-id") == n.get("package") + ":id/" + action
+        # The Google PermissionController ships AOSP resource IDs on API 35.
+        # Restrict BOTH the window package and the exact resource namespace.
+        ids = {controller + ":id/" + action for controller in CONTROLLERS}
+        matches = [n for n in nodes if n.get("resource-id") in ids
                    and n.get("clickable") == "true"]
     else:
         if not any(any(norm(screen) in label for label in labels(n)) for n in nodes):
@@ -103,5 +106,25 @@ def main(serial, directory):
     shell("rm", "-f", REMOTE)
 
 
+def self_test():
+    action = "permission_allow_button"
+    root = ET.Element("hierarchy")
+    attrs = {"package": "com.google.android.permissioncontroller", "clickable": "true",
+             "enabled": "true", "bounds": "[10,10][30,30]",
+             "resource-id": "com.android.permissioncontroller:id/" + action}
+    button = ET.SubElement(root, "node", attrs)
+    assert select(root, None, action, True) == (20, 20)
+    for key, value in (("package", APP), ("resource-id", APP + ":id/" + action),
+                       ("enabled", "false"), ("clickable", "false")):
+        button.set(key, value)
+        assert select(root, None, action, True) is None
+        button.set(key, attrs[key])
+    ET.SubElement(root, "node", attrs)
+    assert select(root, None, action, True) is None
+
+
 if __name__ == "__main__":
-    main(sys.argv[1], Path(sys.argv[2]))
+    if sys.argv[1:] == ["--self-test"]:
+        self_test()
+    else:
+        main(sys.argv[1], Path(sys.argv[2]))

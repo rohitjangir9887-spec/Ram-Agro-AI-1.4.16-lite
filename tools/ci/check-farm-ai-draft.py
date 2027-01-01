@@ -12,7 +12,9 @@ ROUTE = "me.rerere.rikkahub.RouteActivity"
 FARM = "com.ramagro.ai.FarmToolsActivity"
 QUESTION = "FarmDraftSmoke1414"
 EXACT = QUESTION
-DIRECT_ASK = {"Ask in chat", "चैट में पूछें"}
+INLINE_ASK = ("Ask here", "यहीं पूछें")
+INLINE_DISCLOSURE = "Only your question will be sent; the reply opens on this page."
+DIRECT_ASK = {"Ask in chat", "चैट में पूछें", *INLINE_ASK}
 # Ordinary navigation remains non-communicating. Only the verified fresh-keyless check may use the distinct question-only Ask action. Send is never allowed.
 ALLOWED = {
     "Messages", "All AGRO AI Features", "English", "Skip", "छोड़ें", "All farm tools", "सभी औज़ार",
@@ -83,6 +85,12 @@ def has_question(root):
     return field is not None and field.get("text", "") == QUESTION
 
 
+def inline_question_only(root):
+    return (has_question(root) and contains(root, INLINE_DISCLOSURE)
+            and not contains(root, "Review exact text")
+            and target(root, INLINE_ASK, keyless_question=True) is not None)
+
+
 def draft_in_composer(root):
     # A genuine unsent editable composer, not a chat bubble or assistant answer.
     field = edit_node(root)
@@ -113,6 +121,16 @@ def self_test():
         pass
     assert target(root, ("Ask in chat",), keyless_question=True) == (165,377)
     assert draft_in_composer(root)
+    here = ET.fromstring(xml.replace('text="Ask in chat"', 'text="Ask here"')
+                         .replace("Review exact text", INLINE_DISCLOSURE))
+    assert inline_question_only(here)
+    try:
+        target(here, INLINE_ASK)
+        raise AssertionError("Inline action must be restricted to a verified keyless fixture")
+    except ValueError:
+        pass
+    edit_node(here).set("text", EXACT + " extra")
+    assert not inline_question_only(here)
     for keyless in (False, True):
         try:
             target(root, ("Send",), keyless_question=keyless)
@@ -228,13 +246,13 @@ try:
     keyboard = adb("shell","dumpsys","input_method")
     if re.search(r"\b(?:mInputShown|mIsInputViewShown)=true\b",keyboard):
         adb("shell","input","keyevent","KEYCODE_BACK")
-    before = lambda r: has_question(r) and contains(r,"Only your question will be sent in a new AI chat.") and target(r,("Ask in chat","चैट में पूछें"),keyless_question=True) is not None
+    before = inline_question_only
     capture(FARM,before,"01-question-only-keyless")
     # check-release-ui.sh has already verified the fresh install and selected “Set up later”
     # on the NVIDIA key page. No API key was entered or imported. The non-exported host
     # checks the missing key before calling ChatService; this single explicit tap opens
     # the editable fallback, not an inference request.
-    click(FARM,("Ask in chat","चैट में पूछें"),before,keyless_question=True)
+    click(FARM,INLINE_ASK,before,keyless_question=True)
     capture(ROUTE,draft_in_composer,"02-unsent-editable-main-composer")
     (out/"result.txt").write_text("PASS: Explicit question-only Ask on the fresh keyless emulator opened the exact editable unsent fallback. No character chooser, Send, provider setup, API key, GPS permission or inference request. Optional-context exact review is covered separately by the Compose fixture.\n",encoding="utf-8")
     print((out/"result.txt").read_text())

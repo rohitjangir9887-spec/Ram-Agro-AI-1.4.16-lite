@@ -395,7 +395,7 @@ if q is None: sys.exit(1)
 print(*q)
 PY
 }
-if [[ "${1:-}" == --self-test ]]; then ui self-test; python3 "$(dirname "$0")/check-farm-ai-draft.py" --self-test; exit 0; fi
+if [[ "${1:-}" == --self-test ]]; then ui self-test; python3 "$(dirname "$0")/check-farmer-permissions.py" --self-test; python3 "$(dirname "$0")/check-farm-ai-draft.py" --self-test; exit 0; fi
 flavor="${1:-stable}"
 case "$flavor" in stable) app=lastchat.rikkafork.cocolal;; dev) app=lastchat.rikkafork.cocolal.dev;; *) exit 2;; esac
 out="${2:-release-ui-smoke-logs/$flavor}"

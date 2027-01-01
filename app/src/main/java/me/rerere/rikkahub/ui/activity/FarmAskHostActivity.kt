@@ -124,10 +124,7 @@ class FarmAskHostActivity : ComponentActivity() {
                         val question = text!!.trim()
                         val assistant = resolveConfirmedFarmPhotoAssistant(settingsStore.settingsFlow.first { !it.init })
                         if (assistant == null) {
-                            Toast.makeText(this@FarmAskHostActivity,
-                                getString(me.rerere.rikkahub.R.string.farmer_ai_key_required),
-                                Toast.LENGTH_LONG).show()
-                            openDraft(ResolvedSharePayload(text = question, mimeType = "text/plain", attachments = emptyList(), reviewedFarmTextDraft = true))
+                            openUnsentQuestion(question)
                         } else {
                             val id = Uuid.random()
                             val conversation = Conversation.ofId(id = id, assistantId = assistant.id, messages = emptyList())
@@ -454,7 +451,15 @@ class FarmAskHostActivity : ComponentActivity() {
                     return@launch
                 }
                 val assistant = resolveConfirmedFarmPhotoAssistant(settingsStore.settingsFlow.first { !it.init })
-                    ?: run { inlineFailure = true; return@launch }
+                    ?: run {
+                        // Nothing has been dispatched. Keep the exact question editable, just as
+                        // for the main-chat action. Never replay on restoration or after Stop.
+                        if (!inlineStopped && !isFinishing) {
+                            openUnsentQuestion(question)
+                            finish()
+                        }
+                        return@launch
+                    }
                 val id = Uuid.random()
                 val conversation = Conversation.ofId(id = id, assistantId = assistant.id, messages = emptyList())
                     .copy(title = question.take(60), enabledLorebookIds = emptySet(), enabledAdditionalContextIds = emptySet())
@@ -507,6 +512,13 @@ class FarmAskHostActivity : ComponentActivity() {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(RouteActivity.EXTRA_CONVERSATION_ID, id.toString())
         })
+    }
+
+    private fun openUnsentQuestion(question: String) {
+        openDraft(ResolvedSharePayload(text = question, mimeType = "text/plain",
+            attachments = emptyList(), reviewedFarmTextDraft = true))
+        Toast.makeText(applicationContext, me.rerere.rikkahub.R.string.farmer_ai_key_required,
+            Toast.LENGTH_LONG).show()
     }
 
     private fun openDraft(payload: ResolvedSharePayload) {
