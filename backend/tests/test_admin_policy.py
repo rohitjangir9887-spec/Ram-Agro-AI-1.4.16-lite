@@ -66,6 +66,15 @@ class StagingConfigTests(unittest.TestCase):
         with self.assertRaises(Conflict): self.stage.publish(self.owner,b.id,NOW)
         with self.assertRaises(Conflict): self.stage.publish(self.owner,a.id,NOW)
 
+    def test_capacity_failure_preserves_audit_and_revision(self):
+        self.stage = ConfigStaging("stage-a", max_drafts=1, max_events=2)
+        draft = self.stage.draft(self.editor, raw(), 0, NOW)
+        with self.assertRaises(Conflict): self.stage.draft(self.editor, raw(), 0, NOW)
+        self.stage.approve(self.reviewer, draft.id, NOW)
+        with self.assertRaises(Conflict): self.stage.publish(self.owner, draft.id, NOW)
+        self.assertIsNone(self.stage.farmer_config("en", NOW))
+        self.assertEqual(len(self.stage.audit(self.owner, NOW)), 2)
+
     def test_public_payload_and_etag_no_metadata_and_expiry(self):
         self.publish()
         hi,etag=self.stage.farmer_config("hi",NOW)

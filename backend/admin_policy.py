@@ -114,9 +114,13 @@ class AuditEvent:
 
 class ConfigStaging:
     """One tenant's in-memory staging workflow. Not a production session store or audit DB."""
-    def __init__(self, tenant):
+    def __init__(self, tenant, *, max_drafts=256, max_events=1024):
         if not isinstance(tenant, str) or not tenant:
             raise ValueError("tenant required")
+        if (type(max_drafts) is not int or not 1 <= max_drafts <= 4096
+                or type(max_events) is not int or not 1 <= max_events <= 16384):
+            raise ValueError("invalid staging capacity")
+        self._max_drafts, self._max_events = max_drafts, max_events
         self._tenant = tenant
         self._lock = RLock()
         self._revision = 0
@@ -125,12 +129,24 @@ class ConfigStaging:
         self._published = {}
         self._audit = []
 
+    @property
+    def tenant(self):
+        return self._tenant
+
+    def _room_for_event(self):
+        # Fail closed; never silently evict an audit event or approved revision.
+        if len(self._audit) >= self._max_events:
+            raise Conflict("staging audit capacity reached")
+
     def draft(self, actor, raw, base_revision, now):
         _require(actor, self._tenant, {Role.OWNER, Role.EDITOR}, now)
         config = Config.parse(raw, now)
         with self._lock:
             if type(base_revision) is not int or base_revision != self._revision:
                 raise Conflict("configuration changed; refresh before editing")
+            self._room_for_event()
+            if len(self._drafts) >= self._max_drafts:
+                raise Conflict("staging draft capacity reached")
             item = Draft(self._next_draft, base_revision, config, actor.subject)
             self._next_draft += 1
             self._drafts[item.id] = item
@@ -154,6 +170,7 @@ class ConfigStaging:
                 raise Conflict("draft expired, stale, or already reviewed")
             if actor.subject == item.author:
                 raise Denied("separate reviewer required")
+            self._room_for_event()
             item = replace(item, reviewer=actor.subject)
             self._drafts[item.id] = item
             self._audit.append(AuditEvent("approve", actor.subject, self._revision, item.id, now))
@@ -168,6 +185,7 @@ class ConfigStaging:
                 raise Conflict("reviewed current draft required")
             if actor.subject == item.reviewer:
                 raise Denied("review and publish must be separate")
+            self._room_for_event()
             self._revision += 1
             self._published[self._revision] = item.config
             self._audit.append(AuditEvent("publish", actor.subject, self._revision, item.id, now))
@@ -182,6 +200,7 @@ class ConfigStaging:
                 raise Conflict("choose an existing earlier published revision")
             if type(expires_at) is not int or not now < expires_at <= now + MAX_TTL:
                 raise ValueError("invalid rollback expiry")
+            self._room_for_event()
             self._revision += 1
             self._published[self._revision] = replace(self._published[revision], expires_at=expires_at)
             self._audit.append(AuditEvent("rollback", actor.subject, self._revision, None, now, revision))

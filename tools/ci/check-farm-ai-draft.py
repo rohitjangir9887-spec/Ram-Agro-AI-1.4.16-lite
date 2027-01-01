@@ -120,6 +120,18 @@ def draft_in_composer(root):
     return True
 
 
+def append_question_marker(send_input, marker):
+    # MOVE_END alone means end of the current visual line. The compact editor
+    # wraps its page topic on small screens; Ctrl+End means end of the document.
+    # Keep the initial topic and exact comparison: never replace text to mask a
+    # dropped contextual prompt. Only this synthetic alphanumeric marker is typed.
+    if not re.fullmatch(r"[A-Za-z0-9]+", marker):
+        raise ValueError("Expected a synthetic alphanumeric question marker")
+    send_input("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_MOVE_END")
+    time.sleep(.4)  # let the paired hardware key-up arrive before IME typing
+    send_input("shell", "input", "text", "%s" + marker)
+
+
 def self_test():
     xml = f'''<hierarchy><node package="{APP}" bounds="[0,0][320,640]">
        <node package="{APP}" bounds="[10,100][300,160]" clickable="true"><node package="{APP}" text="Ask in Ram Agro AI, Review selected local context and prepare a draft" bounds="[20,105][295,155]"/></node>
@@ -158,6 +170,23 @@ def self_test():
     ET.SubElement(root, "node", {"package":APP,"bounds":"[10,30][300,60]","class":"android.widget.TextView","text":EXACT})
     assert not draft_in_composer(root)
     assert has_question(root) and not draft_in_composer(root)
+    field = edit_node(root)
+    field.set("text", "Help me choose a " + QUESTION + " farming tool.")
+    assert not has_question(root) and not draft_in_composer(root)
+    field.set("text", EXACT)
+    commands = []
+    append_question_marker(lambda *args: commands.append(args), "FarmDraftSmoke1414")
+    assert commands == [
+        ("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_MOVE_END"),
+        ("shell", "input", "text", "%sFarmDraftSmoke1414"),
+    ]
+    for invalid_marker in ("", "x y", "x;reboot", "%s"):
+        try:
+            append_question_marker(lambda *args: commands.append(args), invalid_marker)
+            raise AssertionError("Unsafe smoke input accepted")
+        except ValueError:
+            pass
+    assert len(commands) == 2
     for n in list(root):
         if n.get("text") == EXACT: root.remove(n)
     field = edit_node(root); field.set("text", "Farm question: " + QUESTION)
@@ -230,6 +259,7 @@ def tree(activity):
 
 def wait(activity, predicate, error, limit=35):
     deadline = time.monotonic() + limit
+    r = None
     while time.monotonic() < deadline:
         try:
             r = tree(activity)
@@ -238,6 +268,13 @@ def wait(activity, predicate, error, limit=35):
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError):
             pass
         time.sleep(.5)
+    # Failure evidence must survive even when a predicate never matched.
+    if r is not None:
+        (out / "failed-wait.xml").write_bytes(ET.tostring(r, encoding="utf-8"))
+    try:
+        (out / "failed-wait.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        pass
     raise RuntimeError(error)
 
 
@@ -288,9 +325,7 @@ try:
     # combined question at every handoff, including the unsent composer.
     marker = QUESTION
     QUESTION = EXACT = edit_node(r).get("text") + " " + marker
-    adb("shell","input","keyevent","KEYCODE_MOVE_END")
-    time.sleep(.4)
-    adb("shell","input","text","%s" + marker)
+    append_question_marker(adb, marker)
     wait(FARM,has_question,"Exact local question not entered")
     keyboard = adb("shell","dumpsys","input_method")
     if re.search(r"\b(?:mInputShown|mIsInputViewShown)=true\b",keyboard):

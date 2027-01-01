@@ -11,6 +11,33 @@ APP = "lastchat.rikkafork.cocolal"
 SETTINGS = "com.android.settings"
 PROMPT = "open android settings"
 RECEIPT = "Opening Android Settings on your phone."
+if sys.argv[1:] == ["--self-test"]:
+    # Extract only pure selector functions. The emulator entry point must never
+    # run while exercising parser fixtures on the host.
+    import ast
+    module = ast.parse(pathlib.Path(__file__).read_text())
+    names = {"center", "local_nodes", "has_receipt"}
+    selected = ast.Module(body=[node for node in module.body
+                               if isinstance(node, ast.FunctionDef) and node.name in names], type_ignores=[])
+    scope = {"re": re, "APP": APP}
+    exec(compile(selected, __file__, "exec"), scope)
+    def fixture(prompt=PROMPT, receipt=RECEIPT, package=APP, visible="true"):
+        root = ET.Element("hierarchy")
+        for value in (prompt, receipt):
+            ET.SubElement(root, "node", {"text": value, "package": package,
+                "enabled": "true", "visible-to-user": visible, "bounds": "[0,0][100,100]"})
+        return root
+    has_receipt = scope["has_receipt"]
+    assert has_receipt(fixture(), PROMPT, RECEIPT) is True
+    assert has_receipt(fixture(receipt="Open: Settings"), PROMPT, RECEIPT) is False
+    assert has_receipt(fixture(prompt="another question"), PROMPT, RECEIPT) is False
+    assert has_receipt(fixture(package=SETTINGS), PROMPT, RECEIPT) is False
+    assert has_receipt(fixture(visible="false"), PROMPT, RECEIPT) is False
+    assert has_receipt(None, PROMPT, RECEIPT) is False
+    assert has_receipt(ET.Element("hierarchy"), PROMPT, RECEIPT) is False
+    print("PASS: direct command receipt positive + six negative selector fixtures")
+    raise SystemExit(0)
+
 SERIAL, package, dest = sys.argv[1:]
 if not (os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RUNNER_OS") == "Linux"
         and re.fullmatch(r"emulator-[0-9]+", SERIAL) and package == APP):
@@ -94,7 +121,7 @@ def type_and_send(prompt):
 
 def has_receipt(root, prompt, receipt):
     values = [n.get("text", "") for n in local_nodes(root)]
-    return root if any(prompt in v for v in values) and any(receipt in v for v in values) else False
+    return any(prompt in v for v in values) and any(receipt in v for v in values)
 
 def ime_visible():
     # Only Back out of a confirmed on-screen keyboard. Never send Back when
@@ -150,7 +177,10 @@ def reveal_chat_receipt(prompt, receipt):
     if not top(APP):
         raise RuntimeError("Scroll target is no longer foreground")
     adb("shell", "input", "tap", str(value[0]), str(value[1]))
-    return wait(lambda: has_receipt(tree(), prompt, receipt), "Command and local receipt did not appear after revealing latest turn")
+    def visible_receipt():
+        root = tree()
+        return root if has_receipt(root, prompt, receipt) else False
+    return wait(visible_receipt, "Command and local receipt did not appear after revealing latest turn")
 
 def capture_chat(prompt, receipt, name):
     root = reveal_chat_receipt(prompt, receipt)

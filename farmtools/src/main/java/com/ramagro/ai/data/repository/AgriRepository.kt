@@ -13,6 +13,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 
 class AgriRepository(
     private val db: RamAgroDatabase,
@@ -65,7 +66,7 @@ class AgriRepository(
 
     suspend fun saveReport(report: ScanReport) {
         val withId = report.copy(
-            id = report.id.ifBlank { "rep_${System.currentTimeMillis()}" },
+            id = report.id.ifBlank { "rep_${UUID.randomUUID()}" },
             createdAt = report.createdAt.ifBlank { nowIso() }
         )
         db.reportDao().insertReport(withId.toEntity())
@@ -83,11 +84,11 @@ class AgriRepository(
         true
     }
 
-    suspend fun addPestReport(report: PestRadarReport): Boolean {
+    suspend fun addPestReport(report: PestRadarReport): Boolean = db.withTransaction {
         val dup = db.pestReportDao().findDuplicate(report.crop, report.pestOrDisease, report.observationDate)
-        if (dup != null) return false
+        if (dup != null) return@withTransaction false
         db.pestReportDao().insertReport(report.toEntity())
-        return true
+        true
     }
 
     suspend fun updatePestReport(id: String, symptoms: String, severity: String, revisionNote: String) {
@@ -183,7 +184,7 @@ class AgriRepository(
     }.getOrNull()
 
     private fun PestRadarReport.toEntity() = PestReportEntity(
-        id = id.ifBlank { "pr_${System.currentTimeMillis()}" },
+        id = id.ifBlank { "pr_${UUID.randomUUID()}" },
         category = category.name,
         crop = crop,
         pestOrDisease = pestOrDisease,

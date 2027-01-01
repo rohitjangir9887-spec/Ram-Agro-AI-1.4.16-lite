@@ -30,6 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.ramagro.ai.ui.components.farmMascotMotionAllowed
+import com.ramagro.ai.ui.components.rememberMascotSystemMotion
+import com.ramagro.ai.ui.components.rememberFarmMascotPowerSaverActive
 import com.ramagro.ai.FarmPageAsk
 import com.ramagro.ai.ui.theme.AgroTheme
 
@@ -60,9 +63,14 @@ internal fun FarmAskFloatingButton(lang: String, route: String, onClick: () -> U
     val green = if (c.isDark) Color(0xFF99E77F) else Color(0xFF357638)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val state by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
-    val active = state == androidx.lifecycle.Lifecycle.State.RESUMED &&
-        android.animation.ValueAnimator.areAnimatorsEnabled() &&
-        androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val active = farmMascotMotionAllowed(
+        enabled = true,
+        resumed = state == androidx.lifecycle.Lifecycle.State.RESUMED,
+        visible = true, // This dock is conditionally composed in the visible bottom layout.
+        systemMotion = rememberMascotSystemMotion(),
+        powerSaver = rememberFarmMascotPowerSaverActive(),
+        focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused,
+    )
     // Only invalidate drawing. The text and the capsule keep their measured size.
     val phase = if (active) rememberInfiniteTransition(label = "farm_rim").animateFloat(
         initialValue = -0.2f, targetValue = 1.2f,

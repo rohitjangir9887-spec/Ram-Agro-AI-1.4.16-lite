@@ -14,6 +14,7 @@ on:
       - '.github/workflows/stable-arm64-validation.yml'
       - 'app/**'
       - 'backend/**'
+      - 'admin-web/**'
       - 'ai/**'
       - 'shared/**'
       - 'common/**'
@@ -25,12 +26,13 @@ on:
       - 'gradle/**'
       - '**/*.gradle.kts'
   push:
-    branches: [main, LastChat, codex/lastchat-1.4.15-reliability, codex/lastchat-agriculture-lite-1.4.16]
+    branches: [main, LastChat_dev, LastChat, codex/lastchat-1.4.15-reliability, codex/lastchat-agriculture-lite-1.4.16]
     paths:
       - '.github/workflows/stable-arm64-validation.yml'
       - '.github/workflows/farmtools-validation.yml'
       - 'app/**'
       - 'backend/**'
+      - 'admin-web/**'
       - 'ai/**'
       - 'farmtools/**'
       - 'local-llm/**'
@@ -99,6 +101,9 @@ jobs:
                   subprocess.check_call(['git', 'merge-base', '--is-ancestor', sha, 'HEAD'])
                   subprocess.check_call(['git', 'diff', '--quiet', sha, 'HEAD', '--', '.',
                       ':!.github/workflows/stable-arm64-validation.yml', ':!tools/ci/check-farm-ai-draft.py'])
+                  # Source identity alone is insufficient: Gradle init scripts,
+                  # SDK/JDK choices and signing are also defined in this workflow.
+                  subprocess.check_call(['python3', 'tools/ci/check-release-reuse-policy.py', sha])
                   if not {'stable-x86-startup', 'stable-backend-tests'}.issubset(names):
                       raise ValueError('missing startup artifacts')
               except (ValueError, KeyError, subprocess.CalledProcessError):
@@ -121,6 +126,13 @@ jobs:
           if grep -Eq 'versionCode[[:space:]]*=[[:space:]]*5[56]([[:space:]]|$)' app/build.gradle.kts; then
             git fetch --no-tags --depth=1 origin 3ef70455f2e73486ccc189cfd4fda2e28e6ce4c6
             bash tools/ci/check-build55-home-invariance.sh
+          fi
+      - name: Verify approved Home UI 2 and original animation assets for Build 58
+        if: ${{ github.event_name != 'pull_request' }}
+        run: |
+          if grep -Eq 'versionCode[[:space:]]*=[[:space:]]*58([[:space:]]|$)' app/build.gradle.kts; then
+            git fetch --no-tags --depth=1 origin 8c087de6f399511ef882757df41af43e94c7b774
+            bash tools/ci/check-build58-art-assets.sh
           fi
       - uses: actions/setup-java@v4
         with:
@@ -203,7 +215,10 @@ jobs:
           npm ci
           npm run typecheck
       - name: Run isolated backend gateway and admin policy tests
-        run: python3 -B -m unittest discover -s backend/tests -v
+        run: |
+          python3 -B -m unittest discover -s backend/tests -v
+          node --check admin-web/app.js
+          node admin-web/test-ui.cjs
 
       - name: Install ARMHF smoke-test emulator
         run: |
@@ -249,7 +264,7 @@ jobs:
             --tests '*AddonComposerUiTest' --tests '*QuestionnaireMotionTest' \
             --tests '*PromptPlaceholdersTest' --tests '*PromptHistoryBoundaryTest' \
             --tests '*AssistantInitialMessagesTest' --tests '*ChatGenerationTransformersTest' \
-            --tests '*WeatherDashboardInteractionTest' --tests '*WeatherVisualMotionTest' --tests '*HomeDaylightTest' --tests '*FarmQuickActionsTest' --tests '*FarmerHomeActionAuditTest' --tests '*HostFarmBottomNavigation*Test' --tests '*HomeContentPaddingTest' --tests '*InlineFarmReplyBindingTest' --tests '*ChatPageTest' --tests '*ChatBackPolicyTest' --tests '*FarmerPermissionSurfaceTest' --tests '*PremiumHapticsSafetyTest' --tests '*UiPreferenceRecoveryTest' --tests '*AppReleaseCheckTest' --tests '*FarmPhotoHandoffReceiptTest' --tests '*AgroLogoOrbitTest' --tests '*AddonPagerLayoutTest' --tests '*OneUITopAppBarTest' \
+            --tests '*WeatherDashboardInteractionTest' --tests '*WeatherVisualMotionTest' --tests '*HomeDaylightTest' --tests '*FarmQuickActionsTest' --tests '*FarmTalkMotionTest' --tests '*FarmShortcutPreferencesTest' --tests '*FarmerHomeActionAuditTest' --tests '*HostFarmBottomNavigation*Test' --tests '*HomeContentPaddingTest' --tests '*InlineFarmReplyBindingTest' --tests '*ChatPageTest' --tests '*ChatBackPolicyTest' --tests '*FarmerPermissionSurfaceTest' --tests '*PremiumHapticsSafetyTest' --tests '*UiPreferenceRecoveryTest' --tests '*AppReleaseCheckTest' --tests '*FarmPhotoHandoffReceiptTest' --tests '*AgroLogoOrbitTest' --tests '*AddonPagerLayoutTest' --tests '*OneUITopAppBarTest' \
             --tests '*SkillEditPersistenceTest' --tests '*PromptEditorBehaviorTest' --tests '*ImageAspectFollowUpTest' --tests '*ChatPhotoLibraryTest' --tests '*OnboardingDisplayNameTest' --tests '*StockAgroAssistantMigrationTest' \
             --tests '*LocalSpeechModelSettingsSyncTest' \
             --tests '*WidgetReliabilityTest' --tests '*WidgetAvatarRendererTest' \
@@ -387,6 +402,8 @@ jobs:
       - run: sudo chmod a+rw /dev/kvm
       - name: Validate real Android UI smoke script
         run: |
+          python3 tools/ci/check-release-reuse-policy.py --self-test
+          python3 tools/ci/check-direct-app-open.py --self-test
           bash -n tools/ci/check-release-ui.sh
           bash tools/ci/check-release-ui.sh --self-test
       - name: Verify stable release startup, Android backend and UI evidence

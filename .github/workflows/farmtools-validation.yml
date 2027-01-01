@@ -8,7 +8,7 @@ on:
       - 'gradle/libs.versions.toml'
       - '.github/workflows/farmtools-validation.yml'
   push:
-    branches: [main, codex/lastchat-1.4.15-reliability, codex/lastchat-agriculture-lite-1.4.16]
+    branches: [main, LastChat_dev, codex/lastchat-1.4.15-reliability, codex/lastchat-agriculture-lite-1.4.16]
     paths:
       - '.github/workflows/farmtools-validation.yml'
       - '.github/workflows/stable-arm64-validation.yml'
@@ -144,7 +144,7 @@ jobs:
           # require its explicit successful JUnit result as well as all PNGs.
           result="$evidence/navigation-instrumentation.txt"
           if [[ "$test_rc" != 0 || "$collect_rc" != 0 || "$png_rc" != 0 ]] || \
-             ! grep -Eq '^[[:space:]]*OK \(26 tests\)[[:space:]]*$' "$result" || \
+             ! grep -Eq '^[[:space:]]*OK \(30 tests\)[[:space:]]*$' "$result" || \
              ! grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*$' "$result" || \
              grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: -[12]' "$result"; then
             echo '::error::Farm navigation tests or the 19 required screenshots failed.'

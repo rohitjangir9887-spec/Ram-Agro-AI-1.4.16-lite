@@ -1,6 +1,9 @@
 package com.ramagro.ai
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.ramagro.ai.ui.screens.FarmAskAiReview
 import com.ramagro.ai.ui.theme.RamAgroTheme
@@ -22,6 +25,41 @@ class FarmAskCompactSheetTest {
         ui.onNodeWithTag("farm_ai_context_farms").assertDoesNotExist()
         ui.onNodeWithTag("farm_ai_open_draft").performScrollTo().performClick()
         ui.runOnIdle { assertEquals(listOf("What should I plant?"), opened) }
+    }
+
+    @Test fun multilinePageTopicCanBeExtendedAtDocumentEndWithoutDroppingContext() {
+        val asked = mutableListOf<String>()
+        val topic = "Farm tool.\nFor my next field operation."
+        val marker = " FarmDraftSmoke1414"
+        ui.setContent {
+            RamAgroTheme {
+                FarmAskAiReview("en", null, null, "Local farm summary: must stay private",
+                    initialQuestion = topic, onDismiss = {},
+                    onOpenDraft = { fail("Explicit inline Ask should use its question callback") },
+                    onAskQuestion = { asked += it }, inlineReply = true)
+            }
+        }
+        val editor = ui.onNodeWithTag("farm_ai_question")
+        editor.performClick().performTextInputSelection(TextRange(0))
+        // End alone stops at the first line (the release smoke regression).
+        editor.performKeyInput { pressKey(Key.MoveEnd) }
+        editor.assert(SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.TextSelectionRange,
+            TextRange(topic.indexOf('\n'))))
+        editor.performKeyInput {
+            keyDown(Key.CtrlLeft)
+            pressKey(Key.MoveEnd)
+            keyUp(Key.CtrlLeft)
+        }
+        editor.assert(SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.TextSelectionRange,
+            TextRange(topic.length)))
+        editor.performTextInput(marker).assert(SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.EditableText,
+            AnnotatedString(topic + marker)))
+        ui.runOnIdle { assertTrue(asked.isEmpty()) }
+        ui.onNodeWithTag("farm_ai_open_draft").performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(listOf(topic + marker), asked) }
     }
 
     @Test fun selectedSummaryMustBePreviewedBeforeItCanOpen() {

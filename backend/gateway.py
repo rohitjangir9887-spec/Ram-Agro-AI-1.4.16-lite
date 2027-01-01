@@ -186,7 +186,9 @@ class Gateway:
 
     @staticmethod
     def _farmer(principal: Principal):
-        if principal.role != "farmer" or not principal.tenant or not principal.user:
+        if (not isinstance(principal, Principal) or principal.role != "farmer"
+                or type(principal.tenant) is not str or not principal.tenant
+                or type(principal.user) is not str or not principal.user):
             raise Rejected(403, "FORBIDDEN")
 
     @staticmethod
@@ -266,12 +268,28 @@ class Gateway:
             return self._snapshot(job)
 
     async def admin_attempts(self, principal: Principal) -> list[dict]:
-        if principal.role != "owner" or not principal.tenant or not principal.user:
+        if (not isinstance(principal, Principal) or principal.role != "owner"
+                or type(principal.tenant) is not str or not principal.tenant
+                or type(principal.user) is not str or not principal.user):
             raise Rejected(403, "FORBIDDEN")
         # No question, photo/ref, context, user ID, private path or raw exception.
         return [{"requestId": a.request_id, "task": a.task, "modelId": a.model_id,
                  "outcome": a.outcome, "error": a.error, "elapsedMs": a.elapsed_ms}
                 for a in self._events if a.tenant == principal.tenant]
+
+    async def admin_observations(self, principal: Principal) -> dict:
+        """Tenant-only attempt aggregates, NOT live availability or global health."""
+        events = await self.admin_attempts(principal)
+        models = {}
+        for event in events:
+            model = models.setdefault(event["modelId"], {
+                "modelId": event["modelId"], "observedAttempts": 0,
+                "successes": 0, "failures": 0, "lastOutcome": None})
+            model["observedAttempts"] += 1
+            model["successes" if event["outcome"] == "succeeded" else "failures"] += 1
+            model["lastOutcome"] = event["outcome"]
+        return {"liveAvailabilityVerified": False, "boundedHistory": True,
+                "models": list(models.values())}
 
     async def wait_idle_for_test(self, principal: Principal, request_id: str):
         """Fixture harness only, NOT a public route."""

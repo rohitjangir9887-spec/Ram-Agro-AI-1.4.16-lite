@@ -18,11 +18,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ramagro.ai.FarmEntry
 import com.ramagro.ai.ui.screens.rememberFarmDictation
+import com.ramagro.ai.ui.components.rememberFarmMascotPowerSaverActive
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.math.RoundingMode
 
@@ -50,14 +57,22 @@ internal fun FarmSunrise(modifier: Modifier) {
 internal fun FarmTalkRow(hi: Boolean, motion: Boolean, draft: (String) -> Unit) {
     val listen = rememberFarmDictation(!hi, draft)
     val color = Color(0xFFA8E98A)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    var visible by remember { mutableStateOf(false) }
+    // The parent owns lifecycle, system/app reduced motion and scrolling. Also stop this
+    // decorative loop when clipped, covered by another window, or on battery saver.
+    val animateWave = farmTalkMotionAllowed(
+        motion, visible, LocalWindowInfo.current.isWindowFocused, rememberFarmMascotPowerSaverActive(),
+    )
+    Row(Modifier.fillMaxWidth().onGloballyPositioned { coordinates ->
+        visible = coordinates.isAttached && !coordinates.boundsInWindow().isEmpty
+    }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(onClick = listen, modifier = Modifier.weight(1.4f), color = Color(0xFF192E16),
             contentColor = Color.White, shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, color)) {
             Row(Modifier.heightIn(min = 68.dp).padding(10.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Icon(Icons.Rounded.Mic, null, tint = color)
                 Text(if (hi) "बोलकर पूछें" else "Speak", Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                val pulse = if (motion) rememberInfiniteTransition(label = "speech").animateFloat(
+                val pulse = if (animateWave) rememberInfiniteTransition(label = "speech").animateFloat(
                     .4f, 1f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "wave") else null
                 Canvas(Modifier.size(24.dp)) {
                     repeat(5) { n ->
@@ -99,7 +114,6 @@ internal fun FarmShortcuts(hi: Boolean, draft: (String) -> Unit, open: (FarmEntr
         }
     }
     fun web(url: String) = launch(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-    val prefs = remember(context) { context.getSharedPreferences("farm_shortcuts", 0) }
     val options = linkedMapOf(
         "market" to t("मंडी भाव", "Mandi prices"),
         "natural" to t("प्राकृतिक खेती", "Natural farming"),
@@ -107,7 +121,13 @@ internal fun FarmShortcuts(hi: Boolean, draft: (String) -> Unit, open: (FarmEntr
         "remind" to t("याद दिलाएँ", "Reminder"),
         "photo" to t("फसल की तस्वीरें", "Crop pictures")
     )
-    var hidden by remember { mutableStateOf(prefs.getStringSet("hidden", null)?.toSet().orEmpty()) }
+    var hidden by remember(context) {
+        mutableStateOf(readHiddenFarmShortcuts {
+            context.getSharedPreferences("farm_shortcuts", 0).getStringSet("hidden", null)
+        })
+    }
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
     var panel by rememberSaveable { mutableStateOf("") }
     fun select(key: String) {
         when (key) {
@@ -141,9 +161,25 @@ internal fun FarmShortcuts(hi: Boolean, draft: (String) -> Unit, open: (FarmEntr
                     "manage" -> options.forEach { (key, name) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(name, Modifier.weight(1f))
-                            Switch(key !in hidden, onCheckedChange = { show ->
-                                hidden = if (show) hidden - key else hidden + key
-                                prefs.edit().putStringSet("hidden", hidden).apply()
+                            Switch(key !in hidden, enabled = !saving, onCheckedChange = { show ->
+                                if (!saving) {
+                                    val next = if (show) hidden - key else hidden + key
+                                    saving = true
+                                    scope.launch {
+                                        try {
+                                            val saved = withContext(Dispatchers.IO) {
+                                                saveHiddenFarmShortcuts(next) { value ->
+                                                    context.getSharedPreferences("farm_shortcuts", 0).edit()
+                                                        .putStringSet("hidden", value).commit()
+                                                }
+                                            }
+                                            if (saved) hidden = next
+                                            else Toast.makeText(context,
+                                                t("बदलाव सेव नहीं हुआ। फिर कोशिश करें।", "Could not save changes. Please try again."),
+                                                Toast.LENGTH_LONG).show()
+                                        } finally { saving = false }
+                                    }
+                                }
                             })
                         }
                     }

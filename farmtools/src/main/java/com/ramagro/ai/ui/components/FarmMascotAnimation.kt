@@ -58,7 +58,7 @@ private fun motionAllowed(resolver: ContentResolver): Boolean =
         runCatching { Settings.Global.getFloat(resolver, it, 1f) > 0f }.getOrDefault(false)
     }
 
-@Composable private fun rememberMascotSystemMotion(): Boolean {
+@Composable internal fun rememberMascotSystemMotion(): Boolean {
     val resolver = LocalContext.current.contentResolver
     var allowed by remember(resolver) { mutableStateOf(motionAllowed(resolver)) }
     DisposableEffect(resolver) {
