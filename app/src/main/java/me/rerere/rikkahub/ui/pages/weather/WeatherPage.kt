@@ -116,7 +116,17 @@ import java.time.format.FormatStyle
         if (replyController.available) {
             // The Dock owns its editable review sheet; keep it composed while that sheet's
             // keyboard is visible so the farmer's typed question is never discarded.
-            FarmInlineWeatherAskDock(replyController, farmReplyLanguage,
+            val topic = stringResource(if (moon) R.string.wx_moon_title else detail?.label() ?: R.string.wx_title)
+            val forecast = state.snapshot?.takeIf { it.place == state.place }?.let { saved ->
+                val reading = saved.report.now
+                buildString {
+                    append(topic).append(" · ").append(reading.time).append(" · ").append(reading.temperatureC).append("°C")
+                    reading.humidityPercent?.let { append(" · RH ").append(it).append("%") }
+                    reading.windKmh?.let { append(" · ").append(it).append(" km/h") }
+                    reading.precipitationMm?.let { append(" · ").append(it).append(" mm") }
+                }
+            }
+            FarmInlineWeatherAskDock(replyController, farmReplyLanguage, forecastText = forecast,
                 modifier = Modifier.navigationBarsPadding())
         }
     }, topBar = {

@@ -138,7 +138,7 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
     val askWithQuestion: ((String) -> Unit)? = if (hostAskAvailable) ({ question ->
         // A hidden reply is an existing conversation, not an invitation to dispatch again.
         if (currentRoute == "home" || !inlineReply.reveal()) {
-            farmAskQuestion = question
+            farmAskQuestion = question.ifBlank { FarmPageAsk.question(currentRoute, en).orEmpty() }
             farmAskCalendarSummary = null
             farmAskGrainSummary = null
             farmAskNaturalSummary = null

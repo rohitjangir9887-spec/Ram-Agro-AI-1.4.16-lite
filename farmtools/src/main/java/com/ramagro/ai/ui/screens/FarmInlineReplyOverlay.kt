@@ -72,6 +72,7 @@ fun FarmInlineWeatherAskDock(
     controller: FarmInlineReplyController,
     lang: String,
     modifier: Modifier = Modifier,
+    forecastText: String? = null,
 ) {
     if (!controller.available) return
     val state by controller.state.collectAsStateWithLifecycle()
@@ -114,10 +115,20 @@ fun FarmInlineWeatherAskDock(
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(t("Ram Agro AI से पूछें", "Ask Ram Agro AI"), fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.titleLarge)
+                val dictate = rememberFarmDictation(en) { words ->
+                    question = (question.trimEnd() + " " + words).trim().take(FarmAskDraftContract.MAX_QUESTION_LENGTH)
+                }
                 OutlinedTextField(question, { question = it.take(FarmAskDraftContract.MAX_QUESTION_LENGTH) },
-                    label = { Text(t("अपना सवाल", "Your question")) },
+                    trailingIcon = { TextButton(onClick = dictate) { Text(t("बोलें", "Speak")) } },
+                    label = { Text(t("सवाल लिखें", "Type a question")) },
                     modifier = Modifier.fillMaxWidth().testTag("farm_weather_inline_question"),
                     minLines = 2, maxLines = 4)
+                if (forecastText != null && !question.contains(forecastText)) {
+                    TextButton(onClick = { question = (question + " " + forecastText).trim() },
+                        enabled = question.length + forecastText.length + 1 <= FarmAskDraftContract.MAX_QUESTION_LENGTH) {
+                        Text(t("मौसम के आँकड़े जोड़ें", "Add forecast details"))
+                    }
+                }
                 Text(t("केवल आपका लिखा सवाल भेजा जाएगा। निजी स्थान या रिकॉर्ड नहीं जुड़ेंगे।",
                     "Only the question you type is sent. No private location or records are attached."),
                     style = MaterialTheme.typography.bodySmall)

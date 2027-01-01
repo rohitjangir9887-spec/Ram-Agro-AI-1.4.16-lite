@@ -59,8 +59,12 @@ internal fun FarmAskAiReview(lang: String, weather: String?, observation: String
                 IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, t("बंद करें", "Close")) }
             }
             if (reviewed == null) {
+                val dictate = rememberFarmDictation(en) { words ->
+                    question = (question.trimEnd() + " " + words).trim().take(FarmAskDraftContract.MAX_QUESTION_LENGTH)
+                }
                 OutlinedTextField(question, { question = it.take(FarmAskDraftContract.MAX_QUESTION_LENGTH) },
-                    label = { Text(t("अपना सवाल", "Your question")) }, minLines = 1, maxLines = 3,
+                    trailingIcon = { TextButton(onClick = dictate) { Text(t("बोलें", "Speak")) } },
+                    label = { Text(t("सवाल लिखें", "Type a question")) }, minLines = 1, maxLines = 3,
                     modifier = Modifier.fillMaxWidth().testTag("farm_ai_question"))
                 if (hasContext) {
                     TextButton(onClick = { showContext = !showContext }, modifier = Modifier.testTag("farm_ai_add_context")) {

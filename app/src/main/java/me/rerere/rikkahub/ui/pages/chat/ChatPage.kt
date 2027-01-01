@@ -1979,7 +1979,10 @@ private fun ChatPageContent(
                         hasBackgroundImage = currentAssistant.background != null,
                         onTemplateClick = { prompt ->
                             // Set text and focus the input field to show keyboard
-                            inputState.setMessageTextAndFocus(prompt, scope)
+                            val current = inputState.textContent.text.toString()
+                            inputState.setMessageTextAndFocus(
+                                listOf(current, prompt).filter { it.isNotBlank() }.joinToString(" "), scope
+                            )
                         },
                         onNavigateToImageGen = {
                             navController.navigate(Screen.ImageGen)

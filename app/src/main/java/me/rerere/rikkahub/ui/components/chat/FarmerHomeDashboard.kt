@@ -85,6 +85,7 @@ internal fun FarmerHomeDashboard(
     onWeather: () -> Unit, onFarmEntry: (FarmEntry) -> Unit, onCropAdvice: () -> Unit,
     modifier: Modifier = Modifier,
     homeScrollBottomInset: Dp = 0.dp,
+    onHomeDraft: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -233,11 +234,11 @@ internal fun FarmerHomeDashboard(
         }
         if (headerStyle != NewChatHeaderStyle.NONE) {
             // Cancel playback as the swipe begins, before the greeting leaves the viewport.
-            HomeGreetingCard(assistant, now, animationEnabled && !scroll.isScrollInProgress)
+            HomeGreetingCard(assistant, now, animationEnabled && !scroll.isScrollInProgress, weather)
         }
-        HomeMapShortcut(onClick = { onFarmEntry(FarmEntry.FieldMap) })
-        HomeWeatherCard(weather, hasPlace, now, animationEnabled, onWeather,
-            onUseLocation = { showLocationConsent = true })
+        val hi = LocalConfiguration.current.locales[0].language == "hi"
+        FarmTalkRow(hi, animationEnabled && !scroll.isScrollInProgress, onHomeDraft)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
         val scanColor = if (MaterialTheme.colorScheme.surface.luminance() < .5f) Color(0xFF99E77F) else Color(0xFF357638)
         val scanInteraction = remember { MutableInteractionSource() }
         val scanPressed by scanInteraction.collectIsPressedAsState()
@@ -245,20 +246,35 @@ internal fun FarmerHomeDashboard(
             animationSpec = tween(if (animationEnabled) 130 else 0), label = "scan-touch")
         Surface(onClick = { onFarmEntry(FarmEntry.CropObservation) },
             interactionSource = scanInteraction,
-            modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = scanScale; scaleY = scanScale },
+            modifier = Modifier.weight(1f).graphicsLayer { scaleX = scanScale; scaleY = scanScale },
             shape = RoundedCornerShape(18.dp), color = scanColor.copy(alpha = .08f),
             border = BorderStroke(1.dp, scanColor.copy(alpha = .7f))) {
-            Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Icon(Icons.Rounded.CenterFocusStrong, null, tint = scanColor, modifier = Modifier.size(42.dp))
-                Column(Modifier.weight(1f)) {
+                Column {
                     Text(stringResource(R.string.fh_crop), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(stringResource(R.string.fh_crop_sub), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Icon(Icons.Rounded.ChevronRight, null, tint = scanColor)
+
             }
         }
+            Surface(onClick = onWeather, modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(Icons.Rounded.CloudQueue, null, tint = Color(0xFF88C8FA), modifier = Modifier.size(42.dp))
+                    val rain = homeRainChance(weather?.report, now)
+                    Text((if (hi) "बारिश" else "Rain") + (rain?.let { " $it%" } ?: ""),
+                        fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(if (hi) "मौसम देखें" else "View forecast", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        FarmShortcuts(hi, onHomeDraft, onFarmEntry)
+        HomeWeatherCard(weather, hasPlace, now, animationEnabled, onWeather,
+            onUseLocation = { showLocationConsent = true })
+        HomeMapShortcut(onClick = { onFarmEntry(FarmEntry.FieldMap) })
         Text(stringResource(R.string.fh_farm_heading), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         HomeTileGrid(listOf(
             HomeTile(Icons.Rounded.DateRange, R.string.fh_calendar, R.string.fh_calendar_sub, Color(0xFF91D7A0)) { onFarmEntry(FarmEntry.CropCalendar) },
@@ -299,14 +315,15 @@ internal fun FarmerHomeDashboard(
 }
 
 /** Original mascot, separate compact greeting and one direct field-map shortcut. */
-@Composable private fun HomeGreetingCard(assistant: Assistant, now: Long, animationEnabled: Boolean) {
+@Composable private fun HomeGreetingCard(assistant: Assistant, now: Long, animationEnabled: Boolean, snapshot: WeatherSnapshot?) {
     val context = LocalContext.current
     val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
     Surface(Modifier.fillMaxWidth().testTag("home_greeting_card"), shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         BoxWithConstraints(Modifier.fillMaxWidth().background(Brush.horizontalGradient(
-            listOf(MaterialTheme.colorScheme.surfaceContainer, Color(0xFF6DAB57).copy(alpha = .12f))
+            listOf(MaterialTheme.colorScheme.surfaceContainer, Color(0xFF759344).copy(alpha = .36f))
         )).padding(start = 14.dp, top = 8.dp, end = 6.dp)) {
+            FarmSunrise(Modifier.matchParentSize())
             val mascotWidth = (maxWidth * if (LocalDensity.current.fontScale > 1.3f) .25f else .32f).coerceIn(66.dp, 125.dp)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(Modifier.weight(1f).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -316,6 +333,10 @@ internal fun FarmerHomeDashboard(
                     Text(SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEE MMM d"), locale).format(Date(now)) +
                         " • " + DateFormat.getTimeFormat(context).format(Date(now)),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    snapshot?.let {
+                        Text("${it.report.now.temperatureC.roundToInt()}°C · ${displayWeatherPlace(it.place, locale.language)}",
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
                 }
                 GreetingMascot(animationEnabled, Modifier.width(mascotWidth).aspectRatio(344f / 280f))
             }

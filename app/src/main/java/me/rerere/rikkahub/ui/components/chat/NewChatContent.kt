@@ -72,7 +72,7 @@ fun NewChatContent(
         // This is a local draft in the existing chat, not a second AI or a network request.
         val cropAdvicePrompt = stringResource(R.string.fh_crop_advice_prompt) + " "
         FarmerHomeDashboard(assistant = assistant, headerStyle = headerStyle, onWeather = onWeather,
-            onFarmEntry = onFarmEntry, onCropAdvice = { onTemplateClick(cropAdvicePrompt) }, modifier = modifier,
+            onFarmEntry = onFarmEntry, onHomeDraft = onTemplateClick, onCropAdvice = { onTemplateClick(cropAdvicePrompt) }, modifier = modifier,
             homeScrollBottomInset = homeScrollBottomInset)
         return
     }
