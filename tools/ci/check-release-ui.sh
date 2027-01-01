@@ -762,7 +762,7 @@ providers() {
 permissions_rc=0
 if [[ "$flavor" == stable ]]; then
   if python3 tools/ci/check-farmer-permissions.py "$serial" "$out/first-install-hi"; then
-    record first-install-hi PASS "Hindi, notification allow, location deny, Skip, cold reopen at Camera, camera grant, file picker, battery and map"
+    record first-install-hi PASS "Hindi runtime permission paths, battery Settings round-trips, map consent decline/allow/off and cold reopen"
   else
     record first-install-hi FAIL "First-install permission flow failed. Inspect first-install-hi evidence."
     permissions_rc=1

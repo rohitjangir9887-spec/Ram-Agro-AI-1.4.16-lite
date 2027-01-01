@@ -117,4 +117,10 @@
     <string name="device_permission_map_enabled">ऑनलाइन नक्शा आपने चालू किया</string>
     <string name="device_permission_map_disabled">ऑनलाइन नक्शा बंद · ऑफ़लाइन रेखाचित्र उपलब्ध</string>
     <string name="device_permission_no_runtime_required">उपलब्ध · सिस्टम अनुमति की आवश्यकता नहीं</string>
+    <string name="wizard_battery_review_dialog_title">बैटरी सेटिंग की समीक्षा</string>
+    <string name="wizard_battery_review_dialog_body">यह वैकल्पिक बैटरी सेटिंग Android नियंत्रित करता है। सिस्टम सेटिंग खोलें, अगर Ram Agro AI दिखे तो उसे चुनें और बैटरी उपयोग देखें। बिना बदलाव किए वापस आकर आगे बढ़ सकते हैं।</string>
+    <string name="wizard_map_consent_dialog_title">ऑनलाइन सार्वजनिक नक्शा चालू करें?</string>
+    <string name="wizard_map_consent_enable">नक्शा चालू करें</string>
+    <string name="wizard_optional_not_now">अभी नहीं</string>
+    <string name="wizard_map_save_failed">नक्शे का विकल्प सुरक्षित नहीं हुआ। ऐप स्टोरेज देखें और फिर कोशिश करें।</string>
 </resources>

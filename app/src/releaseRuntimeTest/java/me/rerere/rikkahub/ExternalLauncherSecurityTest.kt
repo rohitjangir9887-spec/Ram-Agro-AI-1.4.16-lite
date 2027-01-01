@@ -1,13 +1,9 @@
 package me.rerere.rikkahub
 
-import android.app.Activity
 import android.app.Instrumentation
 import android.content.ClipData
 import android.content.ComponentName
 import android.net.Uri
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 import android.content.Intent
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
@@ -22,35 +18,82 @@ class ExternalLauncherSecurityTest {
         val launch = pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(context.packageName), 0)
         assertEquals(LauncherActivity::class.java.name, launch?.activityInfo?.name)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val captured = AtomicReference<Intent>()
-        val delivered = CountDownLatch(1)
-        // Observe the real installed launcher boundary, not a method that R8 may inline.
-        val monitor = object : Instrumentation.ActivityMonitor() {
-            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
-                if (intent.component?.className != RouteActivity::class.java.name ||
-                    intent.component?.packageName != context.packageName) return null
-                captured.set(Intent(intent))
-                delivered.countDown()
-                // Suppress only the onward route in this test, keeping app state unchanged.
-                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
-            }
-        }
-        instrumentation.addMonitor(monitor)
+        // Observe the actual received Activity in the instrumented main process.
+        // The lightweight launcher runs in :recovery, so intercepting its startActivity
+        // call with a main-process Instrumentation monitor would miss the boundary.
+        assertEquals("${context.packageName}:recovery",
+            pm.getActivityInfo(ComponentName(context, LauncherActivity::class.java), 0).processName)
+        assertEquals(context.packageName,
+            pm.getActivityInfo(ComponentName(context, RouteActivity::class.java), 0).processName)
+        val monitor = instrumentation.addMonitor(RouteActivity::class.java.name, null, false)
+        var delivered: android.app.Activity? = null
+        val grantFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
         val clean = try {
             context.startActivity(Intent(context, LauncherActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or grantFlags)
                 putExtra("conversationId", "untrusted-fixture")
                 data = Uri.parse("https://example.invalid/launcher-fixture")
                 clipData = ClipData.newPlainText("untrusted", "fixture")
             })
-            assertTrue("Launcher did not attempt to open its private route", delivered.await(10, TimeUnit.SECONDS))
-            requireNotNull(captured.get())
+            val route = requireNotNull(monitor.waitForActivityWithTimeout(20_000)) {
+                "Launcher did not deliver its private route to the main process"
+            }
+            delivered = route
+            var received: Intent? = null
+            instrumentation.runOnMainSync { received = Intent(route.intent) }
+            requireNotNull(received)
         } finally {
             instrumentation.removeMonitor(monitor)
+            delivered?.let { route -> instrumentation.runOnMainSync { route.finish() } }
         }
         assertEquals(context.packageName, clean.component?.packageName)
         assertEquals(RouteActivity::class.java.name, clean.component?.className)
         assertNull(clean.extras); assertNull(clean.data); assertNull(clean.clipData)
-        assertEquals(0, clean.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+        assertEquals(0, clean.flags and grantFlags)
+    }
+
+    @Test fun recoveryLauncherShowsSafeLocalReportBeforeMainStartup() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val marker = java.io.File(context.noBackupFilesDir, "local-startup-crash-v1.txt")
+        val ack = java.io.File(context.noBackupFilesDir, "local-startup-crash-ack-v1.txt")
+        // Synthetic, disposable-release test only. Never replace an existing report.
+        assertFalse("Unexpected existing crash report", marker.exists())
+        assertFalse("Unexpected existing report acknowledgment", ack.exists())
+        val stamp = System.currentTimeMillis()
+        marker.writeText("Ram Agro AI local Java crash diagnostic\nRecorded epoch ms: $stamp\n" +
+            "Version: 1.4.16-lite build 56\nLast stage: ONLINE_MAP\nException: FixtureOnly\n")
+        try {
+            context.startActivity(Intent(context, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val automation = instrumentation.uiAutomation
+            val deadline = android.os.SystemClock.uptimeMillis() + 20_000
+            var seen = false
+            while (android.os.SystemClock.uptimeMillis() < deadline) {
+                val root = automation.rootInActiveWindow
+                if (root != null && root.packageName?.toString() == context.packageName) {
+                    val report = root.findAccessibilityNodeInfosByText("FixtureOnly")
+                    val copy = root.findAccessibilityNodeInfosByText("Copy report") +
+                        root.findAccessibilityNodeInfosByText("रिपोर्ट कॉपी करें")
+                    if (report.any { it.isVisibleToUser } && copy.any { it.isVisibleToUser && it.isEnabled }) {
+                        val cancel = (root.findAccessibilityNodeInfosByText(context.getString(android.R.string.cancel)) +
+                            root.findAccessibilityNodeInfosByText("Cancel") +
+                            root.findAccessibilityNodeInfosByText("रद्द करें"))
+                            .firstOrNull { it.isVisibleToUser && it.isEnabled && it.isClickable }
+                        if (cancel != null) {
+                            assertTrue(cancel.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+                            seen = true
+                            break
+                        }
+                    }
+                }
+                android.os.SystemClock.sleep(200)
+            }
+            assertTrue("Actual separate recovery dialog was not visible/cancellable", seen)
+            assertTrue(marker.exists())
+            assertFalse("Cancel must not acknowledge the report", ack.exists())
+        } finally {
+            marker.delete()
+        }
     }
 }

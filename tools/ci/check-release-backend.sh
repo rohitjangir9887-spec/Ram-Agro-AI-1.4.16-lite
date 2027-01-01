@@ -20,12 +20,12 @@ adb shell am instrument -w -r \
   lastchat.rikkafork.cocolal.test/androidx.test.runner.AndroidJUnitRunner \
   | tee "$log_root/stable-backend-instrumentation.txt"
 adb logcat -d -b crash > "$log_root/stable-backend-crashes.txt"
-if ! grep -Eq '^[[:space:]]*OK \(18 tests\)[[:space:]]*$' "$log_root/stable-backend-instrumentation.txt"; then
+if ! grep -Eq '^[[:space:]]*OK \(19 tests\)[[:space:]]*$' "$log_root/stable-backend-instrumentation.txt"; then
   tail -n 80 "$log_root/stable-backend-crashes.txt" >&2
   echo "Stable release backend instrumentation failed" >&2
   exit 1
 fi
-if grep -Fq 'Process: lastchat.rikkafork.cocolal,' "$log_root/stable-backend-crashes.txt"; then
+if grep -Fq 'Process: lastchat.rikkafork.cocolal,' "$log_root/stable-backend-crashes.txt" || grep -Fq 'Process: lastchat.rikkafork.cocolal:' "$log_root/stable-backend-crashes.txt"; then
   echo "Stable release crashed during backend smoke tests" >&2
   exit 1
 fi

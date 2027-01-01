@@ -30,7 +30,7 @@ for flavor in "${flavors[@]}"; do
     fi
   done
   adb logcat -d -b crash > "$log_root/$flavor-crashes.txt"
-  if grep -Fq "Process: $app_id," "$log_root/$flavor-crashes.txt"; then
+  if grep -Fq "Process: $app_id," "$log_root/$flavor-crashes.txt" || grep -Fq "Process: $app_id:" "$log_root/$flavor-crashes.txt"; then
     cat "$log_root/$flavor-crashes.txt"
     exit 1
   fi

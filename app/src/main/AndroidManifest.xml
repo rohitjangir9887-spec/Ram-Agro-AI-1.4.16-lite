@@ -72,6 +72,7 @@
     <!-- The public launcher never forwards caller-controlled extras, data, or grants. -->
     <activity
       android:name=".LauncherActivity"
+      android:process=":recovery"
       android:exported="true"
       android:noHistory="true"
       android:theme="@style/Theme.Rikkahub">

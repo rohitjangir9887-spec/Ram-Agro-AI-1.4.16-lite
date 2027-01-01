@@ -48,6 +48,24 @@ class FarmerPermissionSurfaceTest {
         prefs.edit().clear().apply()
     }
 
+    @Test fun inaccessiblePermissionLedgerDoesNotCrashOrGrantAccess() {
+        val ctx = ui.activity
+        val broken = object : android.content.ContextWrapper(ctx) {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getSharedPreferences(name: String?, mode: Int): android.content.SharedPreferences {
+                throw SecurityException("unavailable")
+            }
+        }
+        DevicePermissionPrefs.rememberStep(broken, "BATTERY")
+        DevicePermissionPrefs.markAttempted(broken, DevicePermissionPrefs.KEY_CAMERA)
+        DevicePermissionPrefs.markSkipped(broken, DevicePermissionPrefs.KEY_LOCATION)
+        DevicePermissionPrefs.markNvidiaReviewed(broken)
+        DevicePermissionPrefs.markSetupReviewed(broken)
+        assertNull(DevicePermissionPrefs.openStep(broken))
+        assertFalse(DevicePermissionPrefs.hasAttempted(broken, DevicePermissionPrefs.KEY_CAMERA))
+        assertFalse(DevicePermissionPrefs.isNvidiaReviewed(broken))
+        assertFalse(DevicePermissionPrefs.isSetupReviewed(broken))
+    }
     @Test fun batteryReviewUsesSettingsNotAnExemptionRequest() {
         val ctx = ui.activity
         val intents = DevicePermissionPrefs.batteryReviewIntents(ctx)

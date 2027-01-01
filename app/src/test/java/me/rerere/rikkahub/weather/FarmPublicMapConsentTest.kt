@@ -2,6 +2,8 @@ package me.rerere.rikkahub.weather
 
 import android.app.Application
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import com.ramagro.ai.FarmPublicMapConsent
 import org.junit.Assert.*
 import org.junit.Test
@@ -19,9 +21,22 @@ class FarmPublicMapConsentTest {
         context.getSharedPreferences("lastchat_weather_v1", Context.MODE_PRIVATE).edit()
             .putString("selected", "{\"latitude\":27.65,\"longitude\":75.15}").commit()
         assertFalse(FarmPublicMapConsent.enabled(context))
-        FarmPublicMapConsent.setEnabled(context, true)
+        assertTrue(FarmPublicMapConsent.setEnabled(context, true))
         assertTrue(FarmPublicMapConsent.enabled(context))
-        FarmPublicMapConsent.setEnabled(context, false)
+        assertTrue(FarmPublicMapConsent.setEnabled(context, false))
         assertFalse(FarmPublicMapConsent.enabled(context))
+    }
+    @Test fun inaccessiblePreferenceStoreFailsClosedWithoutCrashing() {
+        val context = RuntimeEnvironment.getApplication()
+        val broken = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences {
+                throw SecurityException("unavailable")
+            }
+        }
+        try {
+            assertFalse(FarmPublicMapConsent.setEnabled(broken, true))
+            assertFalse(FarmPublicMapConsent.enabled(broken))
+        } finally { assertTrue(FarmPublicMapConsent.setEnabled(context, false)) }
     }
 }
