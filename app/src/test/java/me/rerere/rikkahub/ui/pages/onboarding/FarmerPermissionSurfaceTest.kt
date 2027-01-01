@@ -175,7 +175,12 @@ class FarmerPermissionSurfaceTest {
         assertEquals(fromDrawer.getStringExtra(FarmEntry.EXTRA), fromSettings.getStringExtra(FarmEntry.EXTRA))
         assertTrue(fromSettings.getBooleanExtra(FarmHostSetup.EMBEDDED_EXTRA, false))
         assertEquals(FarmEntry.Home.name, farmToolsLaunchIntent(ui.activity, FarmEntry.Home).getStringExtra(FarmEntry.EXTRA))
-        assertEquals("me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity",
-            farmToolsLaunchIntent(ui.activity, FarmEntry.RainIrrigation).component?.className)
+        val rainfall = farmToolsLaunchIntent(ui.activity, FarmEntry.RainIrrigation)
+        val canonicalWeather = me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity.launchIntent(ui.activity)
+        assertEquals("me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity", rainfall.component?.className)
+        assertEquals(canonicalWeather.component, rainfall.component)
+        assertTrue((rainfall.flags and android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0)
+        assertNull(rainfall.data)
+        assertNull(rainfall.extras) // never forward exact coordinates, consent, or raw route extras
     }
 }

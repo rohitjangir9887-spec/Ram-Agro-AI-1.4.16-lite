@@ -13,6 +13,7 @@ import kotlinx.serialization.json.put
 import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.Duration
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
@@ -58,25 +59,67 @@ data class WeatherDay(
     val sunrise: LocalDateTime?, val sunset: LocalDateTime?, val precipitationChancePercent: Int?, val maxUv: Double?,
     val precipitationSumMm: Double? = null,
     val referenceEt0Mm: Double? = null,
+    // Provider's total sunshine duration (not daylight length) and dominant/max wind for this local date.
+    val sunshineDurationSeconds: Double? = null,
+    val windMaxKmh: Double? = null,
+    val windDirectionDegrees: Int? = null,
 )
 /** Time in the report's local zone; precipitation is rain + showers + snow in preceding hour. UV is modeled instantaneous irradiance index. */
 data class WeatherHour(
     val time: LocalDateTime, val temperatureC: Double?, val condition: WeatherKind, val isDay: Boolean?,
     val humidityPercent: Int?, val windKmh: Double?, val precipitationMm: Double?, val precipitationChancePercent: Int?,
     val uvIndex: Double?,
+    val windDirectionDegrees: Int? = null,
+    val windGustKmh: Double? = null,
+    val cloudCoverPercent: Int? = null,
+    // Actual provider depth variables; never substitute the depth of another model.
+    val soilTemperature6cm: Double? = null,
+    val soilMoisture3To9cm: Double? = null,
 )
+/** Day-card slots are local civil times on the selected forecast date. Night is its late evening,
+ * not the previous day's early-morning hours. The representative hour is descriptive, not an average. */
+enum class Daypart(val startHour: Int, val endHourExclusive: Int, val representativeHour: Int) {
+    Morning(6, 12, 9), Afternoon(12, 18, 15), Evening(18, 21, 19), Night(21, 24, 23),
+}
 data class WeatherReport(val zone: ZoneId, val now: WeatherNow, val days: List<WeatherDay>, val hours: List<WeatherHour> = emptyList()) {
     /** Includes the hour containing this report's observation. Use its timestamp, not device-local time, for a cached report. */
     fun upcomingHours(count: Int = 12): List<WeatherHour> = hours.asSequence()
         .filter { !it.time.isBefore(now.time.truncatedTo(ChronoUnit.HOURS)) }
         .take(count.coerceIn(0, 48)).toList()
+
+    fun daypartHours(date: LocalDate, part: Daypart): List<WeatherHour> = hours.filter {
+        it.time.toLocalDate() == date && it.time.hour in part.startHour until part.endHourExclusive
+    }
+
+    /** Show the actual forecast hour (UI should label its time), never invent an hourly average.
+     * Missing time slots stay absent, rather than quietly selecting another period. */
+    fun daypartSample(date: LocalDate, part: Daypart): WeatherHour? {
+        val wanted = date.atTime(part.representativeHour, 0)
+        return daypartHours(date, part).minByOrNull { Duration.between(wanted, it.time).abs().toMinutes() }
+    }
 }
 
 /** Open-Meteo/CAMS regional model, US AQI scale (not India's CPCB index). */
+data class AirQualityHour(val time: LocalDateTime, val usAqi: Int?)
 data class AirQualityReport(val zone: ZoneId, val time: LocalDateTime,
-    val usAqi: Int?, val pm25: Double?, val pm10: Double?) {
+    val usAqi: Int?, val pm25: Double?, val pm10: Double?,
+    val hours: List<AirQualityHour> = emptyList()) {
     fun hasCurrentModelTime(nowMs: Long): Boolean =
         time.atZone(zone).toInstant().toEpochMilli() in (nowMs - 2 * 60 * 60 * 1000L)..(nowMs + 30 * 60 * 1000L)
+
+    /** Match exact hour and report timezone. No interpolation or guessing when a separate provider
+     * omits values, uses another zone, or exposes ambiguous repeated local clock times. */
+    fun usAqiAt(time: LocalDateTime, zone: ZoneId): Int? =
+        if (this.zone == zone) hours.singleOrNull { it.time == time }?.usAqi else null
+
+    /** Maximum among a complete set of 24 valid, uniquely timestamped local hourly US-AQI
+     * forecasts. Not the local authority's daily AQI. DST/incomplete forecast days stay unknown. */
+    fun dayMaxUsAqi(date: LocalDate, zone: ZoneId): Int? {
+        if (this.zone != zone ||
+            Duration.between(date.atStartOfDay(zone), date.plusDays(1).atStartOfDay(zone)).toHours() != 24L)
+            return null
+        return (0..23).map { usAqiAt(date.atTime(it, 0), zone) ?: return null }.maxOrNull()
+    }
 }
 
 enum class WeatherIssue { Network, RateLimited, Service, InvalidData }
@@ -131,9 +174,27 @@ internal object WeatherJson {
                 hourly.item("wind_speed_10m",index).number()?.takeIf { it >= 0 },
                 hourly.item("precipitation",index).number()?.takeIf { it >= 0 },
                 hourly.item("precipitation_probability",index)?.intOrNull?.takeIf { it in 0..100 },
-                hourly.item("uv_index",index).number()?.takeIf { it >= 0 })
+                hourly.item("uv_index",index).number()?.takeIf { it >= 0 },
+                windDirectionDegrees = hourly.item("wind_direction_10m",index)?.intOrNull?.takeIf { it in 0..360 },
+                windGustKmh = hourly.item("wind_gusts_10m",index).number()?.takeIf { it >= 0 },
+                cloudCoverPercent = hourly.item("cloud_cover",index)?.intOrNull?.takeIf { it in 0..100 },
+                soilTemperature6cm = hourly.item("soil_temperature_6cm",index).number()?.takeIf { it in -100.0..100.0 },
+                soilMoisture3To9cm = hourly.item("soil_moisture_3_to_9cm",index).number()?.takeIf { it in 0.0..1.0 },
+            )
         }.sortedBy { it.time }
     }
+    private fun airHours(hourly: JsonObject?, date: LocalDate): List<AirQualityHour> {
+        hourly ?: return emptyList()
+        val times = hourly["time"] as? JsonArray ?: return emptyList()
+        // CAMS forecasts normally cover five days; bound rows and retain indices with nulls.
+        return times.take(130).mapIndexedNotNull { index, raw ->
+            val t = time((raw as? JsonPrimitive)?.contentOrNull) ?: return@mapIndexedNotNull null
+            if (t.toLocalDate().isBefore(date) || t.toLocalDate().isAfter(date.plusDays(4)) ||
+                t.minute != 0 || t.second != 0 || t.nano != 0) return@mapIndexedNotNull null
+            AirQualityHour(t, hourly.item("us_aqi", index)?.intOrNull?.takeIf { it >= 0 })
+        }.sortedBy { it.time }
+    }
+
     fun airQuality(body: String): AirQualityReport {
         val root = obj(body)
         val zone = root.str("timezone")?.let { runCatching { ZoneId.of(it) }.getOrNull() }
@@ -143,8 +204,10 @@ internal object WeatherJson {
         val result = AirQualityReport(zone,time,
             current.int("us_aqi")?.takeIf { it >= 0 },
             current.num("pm2_5")?.takeIf { it >= 0 },
-            current.num("pm10")?.takeIf { it >= 0 })
-        if (result.usAqi == null && result.pm25 == null && result.pm10 == null) throw WeatherFailure(WeatherIssue.InvalidData)
+            current.num("pm10")?.takeIf { it >= 0 },
+            airHours(root["hourly"] as? JsonObject, time.toLocalDate()))
+        if (result.usAqi == null && result.pm25 == null && result.pm10 == null &&
+            result.hours.none { it.usAqi != null }) throw WeatherFailure(WeatherIssue.InvalidData)
         return result
     }
 
@@ -183,7 +246,11 @@ internal object WeatherJson {
                 time(daily.item("sunset",index)?.contentOrNull), daily.item("precipitation_probability_max",index)?.intOrNull?.takeIf { it in 0..100 },
                 daily.item("uv_index_max",index).number()?.takeIf { it >= 0 },
                 daily.item("precipitation_sum",index).number()?.takeIf { it >= 0 },
-                daily.item("et0_fao_evapotranspiration",index).number()?.takeIf { it >= 0 })
+                daily.item("et0_fao_evapotranspiration",index).number()?.takeIf { it >= 0 },
+                sunshineDurationSeconds = daily.item("sunshine_duration",index).number()?.takeIf { it in 0.0..86400.0 },
+                windMaxKmh = daily.item("wind_speed_10m_max",index).number()?.takeIf { it >= 0 },
+                windDirectionDegrees = daily.item("wind_direction_10m_dominant",index)?.intOrNull?.takeIf { it in 0..360 },
+            )
         }
         if (days.isEmpty()) throw WeatherFailure(WeatherIssue.InvalidData)
         return WeatherReport(zone, now, days, hours(root["hourly"] as? JsonObject, now.time.toLocalDate()))

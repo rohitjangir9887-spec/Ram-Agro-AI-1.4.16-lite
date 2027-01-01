@@ -72,7 +72,10 @@ const val WEB_SERVER_NOTIFICATION_CHANNEL_ID = "web_server"
 const val LOCAL_MODEL_DOWNLOAD_NOTIFICATION_CHANNEL_ID = "local_model_download"
 const val WORKSPACE_ENVIRONMENT_NOTIFICATION_CHANNEL_ID = "workspace_environment"
 
-class LastChatApp : Application(), SingletonImageLoader.Factory {
+class LastChatApp : Application(), SingletonImageLoader.Factory, com.ramagro.ai.FarmInlineReplyOwner {
+    override fun createFarmInlineReplyGateway(): com.ramagro.ai.FarmInlineReplyGateway =
+        me.rerere.rikkahub.ui.activity.AppFarmInlineReplyGateway(get(), get())
+
     companion object {
         lateinit var instance: LastChatApp
             private set

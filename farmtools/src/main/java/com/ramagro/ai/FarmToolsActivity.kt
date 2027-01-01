@@ -41,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -58,6 +57,7 @@ import com.ramagro.ai.util.IntentHelper
 
 class FarmToolsActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
+    private val inlineReply: FarmInlineReplyController by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,7 +78,7 @@ class FarmToolsActivity : ComponentActivity() {
             RamAgroTheme(themeMode = prefs.themeMode) {
                 RamAgroAppRoot(vm = viewModel, onExit = ::finish, onReturnHost = ::returnToHost,
                     initialRoute = FarmChatDestination.fromRoute(intent.getStringExtra(FarmChatDestination.EXTRA_ROUTE))?.route ?: FarmEntry.parse(intent.getStringExtra(FarmEntry.EXTRA)).route,
-                    embeddedLaunch = embedded)
+                    embeddedLaunch = embedded, inlineReply = inlineReply)
             }
         }
     }
@@ -86,7 +86,7 @@ class FarmToolsActivity : ComponentActivity() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: () -> Unit, initialRoute: String, embeddedLaunch: Boolean) {
+private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: () -> Unit, initialRoute: String, embeddedLaunch: Boolean, inlineReply: FarmInlineReplyController) {
     val context = LocalContext.current
     val c = AgroTheme.colors
     val prefs by vm.prefs.collectAsStateWithLifecycle()
@@ -129,14 +129,24 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
     var addFarmRequested by remember { mutableStateOf(false) }
     var mapFocusRequested by rememberSaveable { mutableStateOf(initialRoute == "map") }
     var farmStartOnDiary by rememberSaveable { mutableStateOf(initialRoute == "diary") }
-    val askWithQuestion: ((String) -> Unit)? = if (hostAskAvailable) ({ question -> farmAskQuestion = question; farmAskCalendarSummary = null; farmAskGrainSummary = null; farmAskNaturalSummary = null; farmAskFertilizerSummary = null; showFarmAsk = true }) else null
-    val askCallback: (() -> Unit)? = askWithQuestion?.let { ask -> { ask("") } }
 
     val backStack = rememberSaveable(saver = listSaver<SnapshotStateList<String>, String>(
         save = { it.toList().takeLast(64) },
         restore = { mutableStateListOf<String>().apply { addAll(FarmDestinations.restore(it)) } }
     )) { mutableStateListOf<String>().apply { addAll(FarmDestinations.restore(listOf(initialRoute))) } }
     val currentRoute = backStack.lastOrNull() ?: "home"
+    val askWithQuestion: ((String) -> Unit)? = if (hostAskAvailable) ({ question ->
+        // A hidden reply is an existing conversation, not an invitation to dispatch again.
+        if (currentRoute == "home" || !inlineReply.reveal()) {
+            farmAskQuestion = question
+            farmAskCalendarSummary = null
+            farmAskGrainSummary = null
+            farmAskNaturalSummary = null
+            farmAskFertilizerSummary = null
+            showFarmAsk = true
+        }
+    }) else null
+    val askCallback: (() -> Unit)? = askWithQuestion?.let { ask -> { ask("") } }
     var homePhotoRequest by rememberSaveable { mutableStateOf(FarmHomePhotoRequest.IDLE) }
     var directHostEntry by rememberSaveable { mutableStateOf(FarmDestinations.directHostEntry(embeddedLaunch, initialRoute)) }
 
@@ -164,14 +174,6 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
     }
 
     fun navigate(route: String, scannerEntry: FarmScannerEntry = FarmScannerEntry()) {
-        if (route == "weather" && embeddedLaunch) {
-            val entry = android.content.Intent().setClassName(context.packageName,
-                "me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity")
-            if (entry.resolveActivity(context.packageManager) != null && runCatching { context.startActivity(entry) }.isSuccess) {
-                homePhotoRequest = homePhotoRequest.afterRouteChange("weather")
-                return
-            }
-        }
         setScannerEntry(route, scannerEntry)
         navigateFarmRoute(route)
     }
@@ -201,6 +203,37 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
 
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Keep the legacy screen hidden while an embedded/restored Weather route is being
+    // forwarded. A failed or missing host falls back once for this visit; never loop.
+    var weatherHostForwarding by remember(currentRoute, embeddedLaunch) {
+        mutableStateOf(FarmDestinations.usesCanonicalWeatherHost(embeddedLaunch, currentRoute))
+    }
+    LaunchedEffect(lifecycle, currentRoute, weatherHostForwarding) {
+        if (weatherHostForwarding) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (backStack.lastOrNull() != "weather") return@repeatOnLifecycle
+            // Use only an explicit private host handoff, including direct and restored
+            // entries. Never forward GPS, forecast selection, or permission state.
+            val entry = android.content.Intent().setClassName(context.packageName,
+                "me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity")
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            val opened = runCatching {
+                if (entry.resolveActivity(context.packageManager) == null) false
+                else { context.startActivity(entry); true }
+            }.getOrDefault(false)
+            if (opened) {
+                // The one shared host is now above this activity. Remove the native
+                // Weather route immediately so system Back returns to the original caller.
+                if (FarmDestinations.exitAfterWeatherForward(backStack, directHostEntry)) onExit()
+                else {
+                    val callerStack = FarmDestinations.stackAfterWeatherForward(backStack)
+                    backStack.clear()
+                    backStack.addAll(callerStack)
+                }
+            } else {
+                weatherHostForwarding = false
+            }
+        }
+    }
     // A forecast can expire while a farmer keeps this screen open. Re-label it
     // without requesting network/location or running an observer in the background.
     LaunchedEffect(lifecycle, weather.status, weather.cacheExpiresAtMillis, weather.isStale) {
@@ -212,7 +245,12 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
             }
         }
     }
-    val locationPage = if (onboarded) currentRoute else "onboarding"
+    // Do not start the compatibility page's own forecast or GPS work during handoff.
+    val locationPage = when {
+        !onboarded -> "onboarding"
+        weatherHostForwarding -> "weather_host_forwarding"
+        else -> currentRoute
+    }
     val latestLocationPage by rememberUpdatedState(locationPage)
     // Shared host selection is a local source; do not acquire another location or reopen a dialog.
     var hostWeatherSelection by remember { mutableStateOf<FarmHostSetup.SavedWeatherSelection?>(null) }
@@ -383,9 +421,9 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
     }
 
     var questionDispatched by remember { mutableStateOf(false) }
-    val inlineQuestion = currentRoute != "home"
-    val inlineDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    // Inline result is another translucent activity; re-enable only when this page resumes.
+    val inlineQuestion = currentRoute != "home" && inlineReply.available
+    // Traditional Home/full-chat handoff remains unchanged. The inline reply below is
+    // screen-owned presentation; no extra Activity or modal Window intercepts the page.
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) questionDispatched = false
@@ -397,13 +435,17 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
         val exact = question.trim()
         if (!hostAskAvailable || questionDispatched || !FarmAskDraftContract.validQuestion(exact) ||
             !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        if (inlineQuestion) {
+            if (inlineReply.reveal() || inlineReply.submit(exact)) {
+                showFarmAsk = false
+            } else vm.showToast(if (en) "Ram Agro AI could not open. Retry." else "Ram Agro AI नहीं खुला। दोबारा प्रयास करें।")
+            return
+        }
         questionDispatched = true
         runCatching { context.startActivity(farmAskHostIntent(context).setAction(FarmAskDraftContract.ACTION_ASK_QUESTION)
             .putExtra(FarmAskDraftContract.EXTRA_TEXT, exact)
-            .putExtra(FarmAskDraftContract.EXTRA_INLINE_REPLY, inlineQuestion)
-            .putExtra(FarmAskDraftContract.EXTRA_INLINE_ENGLISH, en)
-            .putExtra(FarmAskDraftContract.EXTRA_INLINE_DARK, inlineDark)) }
-            .onSuccess { showFarmAsk = false; if (!inlineQuestion) onExit() }
+            .putExtra(FarmAskDraftContract.EXTRA_INLINE_REPLY, false)) }
+            .onSuccess { showFarmAsk = false; onExit() }
             .onFailure {
                 questionDispatched = false
                 vm.showToast(if (en) "Ram Agro AI could not open. Retry." else "Ram Agro AI नहीं खुला। दोबारा प्रयास करें।")
@@ -542,7 +584,11 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
                             }
                         )
 
-                        "weather" -> WeatherScreen(
+                        "weather" -> if (weatherHostForwarding) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        } else WeatherScreen(
                             vm = vm,
                             lang = lang,
                             locationName = locationName,
@@ -771,6 +817,9 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
                 ) {
                     Text(toast, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
+            }
+            if (currentRoute != "home" && currentRoute != "scanner") {
+                FarmInlineReplyOverlay(inlineReply, lang)
             }
         }
     }

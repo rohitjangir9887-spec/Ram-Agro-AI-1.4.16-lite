@@ -11,13 +11,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -37,179 +38,136 @@ import java.util.Locale
 @Composable internal fun ForecastDashboard(
     state: ForecastUi, hours:Int, setHours:(Int)->Unit, locale:Locale, use24:Boolean,
     choose:()->Unit, refresh:()->Unit, open:(WeatherDetail,Int)->Unit,
+    loadAirQuality: () -> Unit = {},
 ) {
-    val data=state.snapshot?.report
-    val daylight = homeDaylight(data, rememberDaylightNow())
+    val snapshot = state.snapshot?.takeIf { it.place == state.place }
+    val data = snapshot?.report
+    val nowMs = rememberDaylightNow()
+    val aqi = state.airQuality?.takeIf { it.hasCurrentModelTime(nowMs) && state.place != null }
+    val days = data?.days.orEmpty()
+    var selectedDate by rememberSaveable(state.place?.id, state.place?.latitude, state.place?.longitude) {
+        mutableStateOf<String?>(null)
+    }
+    val selected = days.firstOrNull { it.date.toString() == selectedDate }
+        ?: days.firstOrNull { it.date == data?.now?.time?.toLocalDate() } ?: days.firstOrNull()
+    val today = days.firstOrNull { it.date == data?.now?.time?.toLocalDate() }
+    val first = data?.let(::forecastAtHour)
+    val uv = first?.uvIndex
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=12.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        // Preserve the existing native weather page typography, toolbar and card system.
         Column(Modifier.padding(start=9.dp,top=5.dp,bottom=1.dp)) {
             Text(stringResource(R.string.wx_brand),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,color=ink)
             Text(stringResource(R.string.wx_tagline),style=MaterialTheme.typography.bodyMedium,color=muted)
         }
-        WxCard {
-            Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    Column(Modifier.weight(1.55f),verticalArrangement=Arrangement.spacedBy(5.dp)) {
-                        Surface(onClick=choose,color=tile,shape=RoundedCornerShape(22.dp)) {
-                            Row(Modifier.heightIn(min=44.dp).padding(horizontal=9.dp),verticalAlignment=Alignment.CenterVertically,
-                                horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                                Icon(Icons.Rounded.LocationOn,null,Modifier.size(16.dp),tint=ink)
-                                Text(state.place?.let { displayWeatherPlace(it, locale.language) }
-                                    ?:stringResource(R.string.wx_choose),Modifier.weight(1f,fill=false),maxLines=2,overflow=TextOverflow.Ellipsis,
-                                    style=MaterialTheme.typography.labelLarge,color=ink)
-                                Icon(Icons.Rounded.KeyboardArrowDown,null,Modifier.size(16.dp),tint=muted)
-                            }
-                        }
-                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)) {
+        WxCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(13.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+                Surface(onClick=choose,color=tile,shape=RoundedCornerShape(22.dp)) {
+                    Row(Modifier.fillMaxWidth().heightIn(min=44.dp).padding(horizontal=9.dp),verticalAlignment=Alignment.CenterVertically,
+                        horizontalArrangement=Arrangement.spacedBy(7.dp)){
+                        Icon(Icons.Rounded.LocationOn,null,Modifier.size(18.dp),tint=ink)
+                        Text(state.place?.let { displayWeatherPlace(it, locale.language) }
+                            ?:stringResource(R.string.wx_choose),Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis,
+                            style=MaterialTheme.typography.labelLarge,color=ink)
+                        Icon(Icons.Rounded.KeyboardArrowDown,null,Modifier.size(18.dp),tint=muted)
+                    }
+                }
+                val nightOrDayArt = LocalDarkMode.current && data?.now?.isDay != null
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))) {
+                    if (nightOrDayArt) WeatherFarmBackdrop(Modifier.matchParentSize(), data?.now?.isDay)
+                    Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=14.dp),
+                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                            Text(stringResource(R.string.wx_current),color=ink,
+                                style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold)
                             Text(if (data!=null) measure(data.now.temperatureC,"°C",locale,0) else "—",
                                 color=ink,fontSize=37.sp,lineHeight=43.sp,fontWeight=FontWeight.Bold)
-                            WeatherGlyph(data?.now?.condition,data?.now?.isDay,Modifier.size(43.dp))
+                            Text(stringResource(data?.now?.condition?.label()?:R.string.wx_no_live),
+                                color=ink,style=MaterialTheme.typography.titleSmall)
+                            if (data?.now?.feelsLikeC != null) Hint(stringResource(R.string.wx_unified_feels,
+                                measure(data.now.feelsLikeC,"°C",locale,0)))
+                            today?.let { Text(highLow(it,locale),color=ink,fontWeight=FontWeight.SemiBold) }
                         }
-                        Text(stringResource(data?.now?.condition?.label()?:R.string.wx_no_live),
-                            color=ink,style=MaterialTheme.typography.titleSmall)
+                        WeatherVisualIcon(data?.now?.condition,data?.now?.isDay,Modifier.size(88.dp),animated=true)
                     }
-                    com.ramagro.ai.ui.components.FarmMascotAnimation(
-                        modifier = Modifier.weight(1f).heightIn(max = 134.dp).aspectRatio(.84f),
-                        enabled = !LocalMotionPolicy.current.reduceMotion,
-                        tapLabel = stringResource(R.string.fh_weather_mascot),
-                        tapTag = "weather_farmer_replay",
-                        weather = true,
-                    )
                 }
                 HorizontalDivider(color=border)
-                val first= data?.let(::forecastAtHour)
-                val uv=first?.uvIndex
+                // Fixed two-column grouping stays legible at 320dp and accessibility font sizes.
+                data class Metric(val title:Int,val detail:WeatherDetail?,val icon:ImageVector,val value:String)
                 val metrics=listOf(
-                    Triple(WeatherDetail.Humidity,Icons.Rounded.Opacity,measure(data?.now?.humidityPercent?.toDouble(),"%",locale,0)),
-                    Triple(WeatherDetail.Wind,Icons.Rounded.Air,measure(data?.now?.windKmh," km/h",locale,0)),
-                    Triple(WeatherDetail.Precipitation,Icons.Rounded.Umbrella,measure(data?.now?.precipitationMm," mm",locale)),
-                    Triple(WeatherDetail.UV,Icons.Rounded.WbSunny,if(uv!=null) number(uv,locale) + " · " + stringResource(uvBand(uv)) else "—")
+                    Metric(R.string.wx_humidity,WeatherDetail.Humidity,Icons.Rounded.Opacity,measure(data?.now?.humidityPercent?.toDouble(),"%",locale,0)),
+                    Metric(R.string.wx_wind,WeatherDetail.Wind,Icons.Rounded.Air,measure(data?.now?.windKmh," km/h",locale,0)),
+                    Metric(R.string.wx_unified_rain_chance,WeatherDetail.Precipitation,Icons.Rounded.Umbrella,measure(first?.precipitationChancePercent?.toDouble(),"%",locale,0)),
+                    Metric(R.string.wx_uv,WeatherDetail.UV,Icons.Rounded.WbSunny,if(uv!=null) number(uv,locale)+" · "+stringResource(uvBand(uv)) else "—"),
+                    Metric(R.string.wx_unified_us_aqi,null,Icons.Rounded.Air,number(aqi?.usAqi?.toDouble(),locale,0)),
+                    Metric(R.string.wx_unified_daily_et0,WeatherDetail.Irrigation,Icons.Rounded.WaterDrop,measure(today?.referenceEt0Mm," mm",locale)),
+                    Metric(R.string.wx_unified_current_amount,WeatherDetail.Precipitation,Icons.Rounded.Umbrella,measure(data?.now?.precipitationMm," mm",locale)),
+                    Metric(R.string.wx_soil_temp_6,WeatherDetail.Soil,Icons.Rounded.Sensors,measure(data?.now?.soilTemperature6cm,"°C",locale))
                 )
                 BoxWithConstraints {
-                    val columns=if(maxWidth < 280.dp || LocalDensity.current.fontScale>1.25f) 2 else 4
-                    Column { metrics.chunked(columns).forEach { group ->
+                    val columns=if(maxWidth < 215.dp || LocalDensity.current.fontScale>1.4f) 1 else 2
+                    Column { metrics.chunked(columns).forEachIndexed { i,group ->
+                        if(i>0) HorizontalDivider(color=border)
                         Row(Modifier.fillMaxWidth()) {
-                            group.forEach { (detail,icon,value) ->
-                                Column(Modifier.weight(1f).clickable(role=Role.Button){open(detail,0)}.heightIn(min=54.dp)
-                                    .padding(horizontal=4.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(1.dp)) {
-                                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
-                                        Icon(icon,null,Modifier.size(14.dp),tint=muted)
-                                        Text(stringResource(if(detail==WeatherDetail.Precipitation) R.string.wx_rain else detail.label()),
-                                            style=MaterialTheme.typography.labelSmall,color=muted)
+                            group.forEach { metric ->
+                                val click = metric.detail?.let { detail -> Modifier.clickable(role=Role.Button){open(detail,0)} } ?: Modifier
+                                Column(Modifier.weight(1f).then(click).heightIn(min=54.dp)
+                                    .padding(horizontal=4.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                                        Icon(metric.icon,null,Modifier.size(15.dp),tint=muted)
+                                        Text(stringResource(metric.title),Modifier.weight(1f),style=MaterialTheme.typography.labelSmall,color=muted)
                                     }
-                                    Text(value,color=ink,style=MaterialTheme.typography.bodySmall,fontWeight=FontWeight.SemiBold)
+                                    Text(metric.value,color=ink,style=MaterialTheme.typography.bodySmall,fontWeight=FontWeight.SemiBold)
                                 }
                             }
                         }
                     } }
                 }
-                HorizontalDivider(color=border)
-                Row(Modifier.fillMaxWidth().clickable(role=Role.Button){open(WeatherDetail.Sun,0)}.heightIn(min=52.dp),
-                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                    Column { Hint(stringResource(R.string.wx_rise));Text(timeLabel(daylight.sunrise,locale,use24),color=ink,style=MaterialTheme.typography.titleSmall) }
-                    DaylightArc(daylight.position,Modifier.weight(1f).height(30.dp))
-                    Column(horizontalAlignment=Alignment.End) { Hint(stringResource(R.string.wx_set));Text(timeLabel(daylight.sunset,locale,use24),color=ink,style=MaterialTheme.typography.titleSmall) }
+                data?.now?.let { now ->
+                    if (now.windDirectionDegrees != null || now.windGustKmh != null) {
+                        Hint(stringResource(R.string.wx_wind_direction)+" "+measure(now.windDirectionDegrees?.toDouble(),"°",locale,0)+
+                            " · "+stringResource(R.string.wx_gust)+" "+measure(now.windGustKmh," km/h",locale))
+                    }
                 }
+                HorizontalDivider(color=border)
                 WeatherStatus(state,choose,refresh)
             }
         }
-        WxCard {
-            Column(Modifier.fillMaxWidth().padding(13.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    Heading(stringResource(R.string.wx_hours),Modifier.weight(1f).clickable(role=Role.Button){open(WeatherDetail.Hourly,0)}.padding(vertical=8.dp))
-                    RangeMenu(hours,setHours)
-                }
-                val points=summaryPoints(data?.upcomingHours(hours).orEmpty(),if (LocalDensity.current.fontScale>1.25f) 4 else 6)
-                Box(Modifier.fillMaxWidth().clickable(role=Role.Button){open(WeatherDetail.Hourly,0)}) {
-                    if (points.isEmpty()) Hint(stringResource(if(data==null) R.string.wx_no_live else R.string.wx_missing_data),Modifier.padding(vertical=14.dp))
-                    else HourChart(points,locale,use24)
-                }
-            }
-        }
-        WxCard {
-            Column(Modifier.fillMaxWidth().padding(13.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                SectionLink(stringResource(R.string.wx_days)){open(WeatherDetail.FourDays,0)}
-                val days=data?.days.orEmpty()
-                if(days.isEmpty()) Hint(stringResource(if(data==null) R.string.wx_no_live else R.string.wx_missing_data))
-                else {
-                    if (days.size < 7) Hint(stringResource(R.string.wx_days_available, days.size))
-                    val cols=if(LocalDensity.current.fontScale>1.25f) 2 else 4
-                    days.take(7).withIndex().toList().chunked(cols).forEach { row ->
-                        Row(Modifier.fillMaxWidth()){
-                            row.forEach { (idx,d) ->
-                                Column(Modifier.weight(1f).clickable(role=Role.Button){open(WeatherDetail.Day,idx)}.padding(vertical=4.dp),
-                                    horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                                    Text(dayLabel(d.date,data!!.now.time.toLocalDate(),locale),style=MaterialTheme.typography.labelMedium,color=ink)
-                                    WeatherGlyph(d.condition,true,Modifier.size(33.dp))
-                                    Text(highLow(d,locale),fontWeight=FontWeight.SemiBold,color=ink,style=MaterialTheme.typography.bodySmall,textAlign=TextAlign.Center)
-                                    Hint(measure(d.precipitationSumMm," mm",locale))
-                                }
-                            }
-                            repeat(cols-row.size){Spacer(Modifier.weight(1f))}
-                        }
-                    }
-                }
-            }
-        }
-        WxCard {
-            Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
-                Heading(stringResource(R.string.wx_tools),Modifier.padding(4.dp))
-                val tools=listOf(
-                    Tool(WeatherDetail.Planner,R.string.wx_planner_short,Icons.Rounded.CalendarToday,Color(0xffccb4f4)),
-                    Tool(WeatherDetail.Irrigation,R.string.wx_irrigation_short,Icons.Rounded.WaterDrop,Color(0xff8bcce9)),
-                    Tool(WeatherDetail.Fieldwork,R.string.wx_fieldwork_short,Icons.Rounded.Air,Color(0xff9ddde0)),
-                    Tool(WeatherDetail.Crop,R.string.wx_crop_short,Icons.Rounded.Grass,Color(0xffa1dc86))
+        SunMoonSection(state,data,nowMs,locale,use24,open)
+        HourlyForecastSection(data,aqi,hours,setHours,locale,use24,open)
+        DaypartsSection(data,aqi,locale,use24)
+        SevenDaySection(data,aqi,selected?.date,{selectedDate=it.toString()},locale,open)
+        SelectedDaySection(data,selected,aqi,locale,use24,open)
+        WaterBalanceSection(data,locale)
+        SoilProfileSection(data,locale,open)
+        PlantingSection(snapshot,nowMs,locale)
+        // Keep original planning and safe farm-tool detail actions accessible within
+        // the canonical weather page. The mascot animation is reused, not replaced.
+        WxCard(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+                com.ramagro.ai.ui.components.FarmMascotAnimation(
+                    modifier = Modifier.size(74.dp),
+                    enabled = !LocalMotionPolicy.current.reduceMotion,
+                    tapLabel = stringResource(R.string.fh_weather_mascot),
+                    tapTag = "weather_farmer_replay",
+                    weather = true,
                 )
-                BoxWithConstraints {
-                    val cols=if(maxWidth<275.dp||LocalDensity.current.fontScale>1.25f) 1 else 2
-                    Column(verticalArrangement=Arrangement.spacedBy(7.dp)) {
-                        tools.chunked(cols).forEach { pair ->
-                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(7.dp)){
-                                pair.forEach { tool ->
-                                    WxCard(Modifier.weight(1f).fillMaxHeight(),{open(tool.detail,0)},tile) {
-                                        Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                                                Icon(tool.icon,null,Modifier.size(23.dp),tint=if(LocalDarkMode.current) tool.tint else MaterialTheme.colorScheme.primary)
-                                                Spacer(Modifier.weight(1f))
-                                                Icon(Icons.Rounded.KeyboardArrowRight,null,Modifier.size(16.dp),tint=muted)
-                                            }
-                                            Text(stringResource(tool.detail.label()),color=ink,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.bodyMedium)
-                                            Hint(stringResource(tool.desc))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                WxCard(Modifier.fillMaxWidth(),{open(WeatherDetail.AirQuality,0)},tile) {
-                    Row(Modifier.padding(12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
-                        Icon(Icons.Rounded.Air,null,Modifier.size(26.dp),tint=muted)
-                        Column(Modifier.weight(1f)){Text(stringResource(R.string.wx_air_quality),color=ink,fontWeight=FontWeight.SemiBold);Hint(stringResource(R.string.wx_aqi_optional))}
-                        Icon(Icons.Rounded.KeyboardArrowRight,null,Modifier.size(18.dp),tint=muted)
-                    }
-                }
-                WxCard(Modifier.fillMaxWidth(),{open(WeatherDetail.Soil,0)},tile) {
-                    Row(Modifier.padding(12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
-                        Icon(Icons.Rounded.Sensors,null,Modifier.size(26.dp),tint=muted)
-                        Column(Modifier.weight(1f)){Text(stringResource(R.string.wx_soil),color=ink,fontWeight=FontWeight.SemiBold);Hint(if (data?.now?.surfaceSoilMoisture != null) stringResource(R.string.wx_soil_estimate_value, surfaceSoilMoistureLabel(data.now.surfaceSoilMoisture, locale)) else stringResource(R.string.wx_soil_unavailable))}
-                        Icon(Icons.Rounded.KeyboardArrowRight,null,Modifier.size(18.dp),tint=muted)
-                    }
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    Heading(stringResource(R.string.wx_tools))
+                    Hint(stringResource(R.string.wx_unified_advice_note))
                 }
             }
         }
-        WxCard(Modifier.fillMaxWidth(),{open(WeatherDetail.FourDays,0)}) {
-            Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                Heading(stringResource(R.string.wx_summary))
-                if(data?.days.isNullOrEmpty()) Hint(stringResource(R.string.wx_summary_empty))
-                else for (d in data!!.days.take(7)) Hint(dayLabel(d.date,data.now.time.toLocalDate(),locale)+" · "+highLow(d,locale)+" · "+measure(d.precipitationSumMm," mm",locale))
-            }
+        FarmGuidanceSection(snapshot,nowMs,locale,open)
+        InlineAirQuality(state,aqi,choose,loadAirQuality,locale,use24)
+        RadarUnavailableSection()
+        TextButton(onClick={open(WeatherDetail.Sources,0)},modifier=Modifier.fillMaxWidth()){
+            Text(stringResource(R.string.wx_about),textAlign=TextAlign.Center)
         }
-        TextButton(onClick={open(WeatherDetail.Sources,0)},modifier=Modifier.fillMaxWidth()){Text(stringResource(R.string.wx_about),textAlign=TextAlign.Center)}
         Spacer(Modifier.height(8.dp))
     }
 }
-private data class Tool(val detail:WeatherDetail,val desc:Int,val icon:ImageVector,val tint:Color)
 @Composable internal fun dayLabel(date:LocalDate,today:LocalDate,locale:Locale)=when(date) {
     today -> stringResource(R.string.wx_today)
     today.plusDays(1) -> stringResource(R.string.wx_tomorrow)
@@ -234,9 +192,9 @@ internal fun highLow(d:WeatherDay,locale:Locale) = measure(d.maxC,"°",locale,0)
     }
 }
 
-@Composable private fun HourChart(points:List<WeatherHour>,locale:Locale,use24:Boolean) {
+@Composable internal fun HourChart(points:List<WeatherHour>,locale:Locale,use24:Boolean) {
     if(points.isEmpty()) return
-    val fg=ink; val reduce=LocalMotionPolicy.current.reduceMotion
+    val fg=if(LocalDarkMode.current) Color(0xffffb548) else MaterialTheme.colorScheme.primary; val reduce=LocalMotionPolicy.current.reduceMotion
     var drawn by remember(points) { mutableStateOf(false) }; LaunchedEffect(points){drawn=true}
     val reveal by animateFloatAsState(if(drawn || reduce) 1f else 0f, tween(if(reduce) 0 else 280),label="forecast_line")
     val degrees=points.map{it.temperatureC}; val min=degrees.filterNotNull().minOrNull()?:0.0; val max=degrees.filterNotNull().maxOrNull()?:min
@@ -259,7 +217,7 @@ internal fun highLow(d:WeatherDay,locale:Locale) = measure(d.maxC,"°",locale,0)
         }
         Row(Modifier.fillMaxWidth()){
             points.forEach { p -> Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
-                WeatherGlyph(p.condition,p.isDay,Modifier.size(23.dp)); Hint(timeLabel(p.time,locale,use24))
+                WeatherVisualIcon(p.condition,p.isDay,Modifier.size(23.dp)); Hint(timeLabel(p.time,locale,use24))
             } }
         }
     }

@@ -96,6 +96,13 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Verify original Home visual assets for build 55
+        if: ${{ github.event_name != 'pull_request' }}
+        run: |
+          if grep -Eq 'versionCode[[:space:]]*=[[:space:]]*55([[:space:]]|$)' app/build.gradle.kts; then
+            git fetch --no-tags --depth=1 origin 3ef70455f2e73486ccc189cfd4fda2e28e6ce4c6
+            bash tools/ci/check-build55-home-invariance.sh
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -201,7 +208,7 @@ jobs:
             --tests '*AddonComposerUiTest' --tests '*QuestionnaireMotionTest' \
             --tests '*PromptPlaceholdersTest' --tests '*PromptHistoryBoundaryTest' \
             --tests '*AssistantInitialMessagesTest' --tests '*ChatGenerationTransformersTest' \
-            --tests '*WeatherDashboardInteractionTest' --tests '*HomeDaylightTest' --tests '*FarmerHomeActionAuditTest' --tests '*HostFarmBottomNavigation*Test' --tests '*HomeContentPaddingTest' --tests '*InlineFarmReplyBindingTest' --tests '*ChatPageTest' --tests '*ChatBackPolicyTest' --tests '*FarmerPermissionSurfaceTest' --tests '*PremiumHapticsSafetyTest' --tests '*UiPreferenceRecoveryTest' --tests '*AppReleaseCheckTest' --tests '*FarmPhotoHandoffReceiptTest' --tests '*AgroLogoOrbitTest' --tests '*AddonPagerLayoutTest' --tests '*OneUITopAppBarTest' \
+            --tests '*WeatherDashboardInteractionTest' --tests '*WeatherVisualMotionTest' --tests '*HomeDaylightTest' --tests '*FarmerHomeActionAuditTest' --tests '*HostFarmBottomNavigation*Test' --tests '*HomeContentPaddingTest' --tests '*InlineFarmReplyBindingTest' --tests '*ChatPageTest' --tests '*ChatBackPolicyTest' --tests '*FarmerPermissionSurfaceTest' --tests '*PremiumHapticsSafetyTest' --tests '*UiPreferenceRecoveryTest' --tests '*AppReleaseCheckTest' --tests '*FarmPhotoHandoffReceiptTest' --tests '*AgroLogoOrbitTest' --tests '*AddonPagerLayoutTest' --tests '*OneUITopAppBarTest' \
             --tests '*SkillEditPersistenceTest' --tests '*PromptEditorBehaviorTest' --tests '*ImageAspectFollowUpTest' --tests '*ChatPhotoLibraryTest' --tests '*OnboardingDisplayNameTest' --tests '*StockAgroAssistantMigrationTest' \
             --tests '*LocalSpeechModelSettingsSyncTest' \
             --tests '*WidgetReliabilityTest' --tests '*WidgetAvatarRendererTest' \

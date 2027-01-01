@@ -102,7 +102,21 @@ def find(root,p,labels):
                 return any(v==label or v.startswith((label+"\n",label+", ")) for v in vals)
             if has("Farm tools","खेती के औज़ार") and (row("Find a tool") or row("औज़ार खोजें")) and (row("Ask in Ram Agro AI") or row("Ram Agro AI में पूछें")) and not has("Choose Your Language","Skip","छोड़ें"): return True
         elif l=="@weather_home":
-            if has("Weather & Farm Tools") and has("Weather options") and has("Ram Agro AI Weather","Hourly Forecast","4-Day Forecast","Farm Tools","Next 12 hours","Next 24 hours","Forecast at a glance"): return True
+            if has("Weather & Farm Tools") and has("Weather options") and has("Ram Agro AI Weather","Hourly Forecast","4-Day Forecast","7-Day Forecast","Farm Tools","Next 12 hours","Next 24 hours","Forecast at a glance"): return True
+        elif l=="@weather_scaffold":
+            # The persistent canonical toolbar identifies the same scrolling page.
+            # Modal selectors and detail routes must not pass this guard.
+            if all(has(v) for v in ("Weather & Farm Tools","Weather options")) and not has("Search places","Enter a town instead"): return True
+        elif l.startswith("@weather_section_"):
+            section_titles={
+                "@weather_section_sun":"Sun, moon & UV", "@weather_section_dayparts":"Today by time of day",
+                "@weather_section_week":"7-Day Forecast", "@weather_section_selected":"Selected day",
+                "@weather_section_water":"Rain, evaporation & irrigation", "@weather_section_soil":"Soil profile",
+                "@weather_section_crops":"Planting readiness", "@weather_section_guidance":"Smart farm guidance",
+                "@weather_section_radar":"90-minute forecast / Radar"}
+            title=section_titles.get(l)
+            if title and all(has(v) for v in ("Weather & Farm Tools","Weather options",title)) and not has("Search places","Enter a town instead"):
+                if l!="@weather_section_radar" or has("Not connected"): return True
         elif l=="@weather_picker":
             if has("Choose a location") and has("Town or village") and has("Search places") and has("Cancel"): return True
         elif l=="@weather_device_consent":
@@ -283,6 +297,12 @@ if cmd=="self-test":
     assert signature(root_drawer,p)==signature(fixture("Search chats and messages","Weather","All AGRO AI Features"),p)
     assert find(fixture("Weather & Farm Tools","Weather options","Farm Tools"),p,["@weather_home"])
     assert not find(fixture("Ram Agro AI Weather","Hourly Forecast"),p,["@weather_home"])
+    assert find(fixture("Weather & Farm Tools","Weather options","Soil profile"),p,["@weather_scaffold","@weather_section_soil"])
+    assert find(fixture("Weather & Farm Tools","Weather options","Soil profile"),p,["@weather_section_soil"])
+    assert not find(fixture("Weather & Farm Tools","Soil profile"),p,["@weather_section_soil"])
+    assert not find(fixture("Weather & Farm Tools","Weather options","Search places","Soil profile"),p,["@weather_section_soil"])
+    assert not find(fixture("Weather & Farm Tools","Weather options","Soil profile"),p,["@weather_section_radar"])
+    assert not find(fixture("Weather & Farm Tools","Weather options","Search places"),p,["@weather_scaffold"])
     assert find(fixture("Use my location","Use once","Enter a town instead",
                 "Ram Agro AI rounds the coordinates before sending them to Open-Meteo."),p,["@weather_device_consent"])
     assert not find(fixture("Use my location","Town or village","Search places","Cancel"),p,["@weather_device_consent"])
@@ -558,6 +578,47 @@ capture_named_scroll_section() {
     observe && ui find "$LAST" "$app" "$section" || return 1
     if show "$name" "$marker"; then return 0; fi
   done
+  return 1
+}
+# Traverse the canonical page once, gathering actual native viewport PNGs. This
+# remains a fresh keyless, no-location install: absent-data states are expected.
+# A deterministic loaded test-only fixture is separately exercised by the JVM suite.
+# Never use a screenshot of a different route or an Android permission dialog.
+capture_unified_weather_sections() {
+  local i entry marker name captured=" " point a b c d count=0
+  local -a sections=(sun dayparts week selected water soil crops guidance radar)
+  expect @weather_scaffold || return 1
+  # The range menu may have scrolled past the first section; return to real top.
+  for i in 1 2 3 4 5 6; do
+    if ui find "$LAST" "$app" "Ram Agro AI Weather"; then break; fi
+    point=$(ui scroll "$LAST" "$app") || return 1
+    read -r a b c d <<< "$point"
+    ad shell input swipe "$c" "$d" "$a" "$b" 350 >/dev/null || return 1
+    observe && ui find "$LAST" "$app" @weather_scaffold || return 1
+  done
+  ui find "$LAST" "$app" "Ram Agro AI Weather" || return 1
+  for i in $(seq 0 22); do
+    for entry in "${sections[@]}"; do
+      [[ "$captured" == *" $entry "* ]] && continue
+      marker="@weather_section_$entry"
+      if ui find "$LAST" "$app" "$marker"; then
+        name="weather-unified-$entry"
+        show "$name" "$marker" || return 1
+        captured+="$entry "
+        count=$((count+1))
+      fi
+    done
+    if (( count == ${#sections[@]} )); then
+      record weather-unified-scroll PASS "All native Weather sections shown on the same toolbar, no location request"
+      return 0
+    fi
+    budget || return 1
+    point=$(ui scroll "$LAST" "$app") || return 1
+    read -r a b c d <<< "$point"
+    ad shell input swipe "$a" "$b" "$c" "$d" 350 >/dev/null || return 1
+    observe && ui find "$LAST" "$app" @weather_scaffold || return 1
+  done
+  echo "Weather sections captured:$captured" >&2
   return 1
 }
 capture_background_replies() {
@@ -909,6 +970,10 @@ for row in "Weather"; do
     tap_here Cancel && show weather-home @weather_home || die weather-picker-back "Could not return to native forecast without a location request"
     seek_tap @weather_home "Next 12 hours" && expect "Next 24 hours" && tap_here "Next 24 hours" &&
       show weather-hour-range "Next 24 hours" || die weather-range "12/24 hour selector did not change"
+    if [[ "$flavor" == stable ]]; then
+      deadline=$((deadline+120)) # bounded additional viewport captures
+      capture_unified_weather_sections || die weather-unified-scroll "The full native unified Weather page was not captured; inspect section evidence"
+    fi
   fi
   back_expect @home @drawer || die drawer-page-return "Could not return after a passive drawer page"
 done
