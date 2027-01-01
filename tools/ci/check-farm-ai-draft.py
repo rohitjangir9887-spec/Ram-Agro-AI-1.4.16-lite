@@ -120,15 +120,18 @@ def draft_in_composer(root):
     return True
 
 
-def append_question_marker(send_input, marker):
-    # MOVE_END alone means end of the current visual line. The compact editor
-    # wraps its page topic on small screens; Ctrl+End means end of the document.
-    # Keep the initial topic and exact comparison: never replace text to mask a
-    # dropped contextual prompt. Only this synthetic alphanumeric marker is typed.
+def append_question_marker(send_input, marker, verify_focused):
+    # The known short directory topic wraps across at most three visible lines
+    # on this fixture (the composer has maxLines=3). MOVE_END alone stops at
+    # a wrapped line, and Ctrl+End did not move the Compose cursor in CI.
+    # Traverse to the bottom visual line, then use its end. Never replace the
+    # existing topic, and verify the original focused text before every step.
     if not re.fullmatch(r"[A-Za-z0-9]+", marker):
         raise ValueError("Expected a synthetic alphanumeric question marker")
-    send_input("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_MOVE_END")
-    time.sleep(.4)  # let the paired hardware key-up arrive before IME typing
+    for key in ("KEYCODE_DPAD_DOWN", "KEYCODE_DPAD_DOWN", "KEYCODE_MOVE_END"):
+        verify_focused()
+        send_input("shell", "input", "keyevent", key)
+    verify_focused()
     send_input("shell", "input", "text", "%s" + marker)
 
 
@@ -175,18 +178,32 @@ def self_test():
     assert not has_question(root) and not draft_in_composer(root)
     field.set("text", EXACT)
     commands = []
-    append_question_marker(lambda *args: commands.append(args), "FarmDraftSmoke1414")
+    append_question_marker(lambda *args: commands.append(args), "FarmDraftSmoke1414", lambda: commands.append("focused"))
     assert commands == [
-        ("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_MOVE_END"),
-        ("shell", "input", "text", "%sFarmDraftSmoke1414"),
+        "focused", ("shell", "input", "keyevent", "KEYCODE_DPAD_DOWN"),
+        "focused", ("shell", "input", "keyevent", "KEYCODE_DPAD_DOWN"),
+        "focused", ("shell", "input", "keyevent", "KEYCODE_MOVE_END"),
+        "focused", ("shell", "input", "text", "%sFarmDraftSmoke1414"),
     ]
     for invalid_marker in ("", "x y", "x;reboot", "%s"):
         try:
-            append_question_marker(lambda *args: commands.append(args), invalid_marker)
+            append_question_marker(lambda *args: commands.append(args), invalid_marker, lambda: commands.append("focused"))
             raise AssertionError("Unsafe smoke input accepted")
         except ValueError:
             pass
-    assert len(commands) == 2
+    assert len(commands) == 8
+    # Losing focus after a cursor movement must prevent all later input,
+    # especially the marker. The helper cannot tap or activate Send.
+    lost_focus = []
+    def fail_after_first_move():
+        if lost_focus:
+            raise RuntimeError("Editor lost focus")
+    try:
+        append_question_marker(lambda *args: lost_focus.append(args), "FarmDraftSmoke1414", fail_after_first_move)
+        raise AssertionError("Continued after losing focus")
+    except RuntimeError:
+        pass
+    assert lost_focus == [("shell", "input", "keyevent", "KEYCODE_DPAD_DOWN")]
     for n in list(root):
         if n.get("text") == EXACT: root.remove(n)
     field = edit_node(root); field.set("text", "Farm question: " + QUESTION)
@@ -325,7 +342,10 @@ try:
     # combined question at every handoff, including the unsent composer.
     marker = QUESTION
     QUESTION = EXACT = edit_node(r).get("text") + " " + marker
-    append_question_marker(adb, marker)
+    def verify_topic_still_focused():
+        wait(FARM, lambda r: directory_prompt(r) and edit_node(r).get("focused") == "true",
+             "Page topic changed or editor lost focus before marker input")
+    append_question_marker(adb, marker, verify_topic_still_focused)
     wait(FARM,has_question,"Exact local question not entered")
     keyboard = adb("shell","dumpsys","input_method")
     if re.search(r"\b(?:mInputShown|mIsInputViewShown)=true\b",keyboard):

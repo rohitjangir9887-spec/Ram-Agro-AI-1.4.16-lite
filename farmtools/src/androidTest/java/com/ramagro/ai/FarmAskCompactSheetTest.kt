@@ -47,11 +47,9 @@ class FarmAskCompactSheetTest {
         editor.assert(SemanticsMatcher.expectValue(
             androidx.compose.ui.semantics.SemanticsProperties.TextSelectionRange,
             TextRange(topic.indexOf('\n'))))
-        editor.performKeyInput {
-            keyDown(Key.CtrlLeft)
-            pressKey(Key.MoveEnd)
-            keyUp(Key.CtrlLeft)
-        }
+        // The real editable node exposes SetSelection. Move to the complete
+        // document end, not a wrapped-line end; assert exact cursor before typing.
+        editor.performTextInputSelection(TextRange(topic.length))
         editor.assert(SemanticsMatcher.expectValue(
             androidx.compose.ui.semantics.SemanticsProperties.TextSelectionRange,
             TextRange(topic.length)))
