@@ -284,11 +284,13 @@ try:
     r = wait(FARM, directory_prompt, "Missing directory topic or voice/text editor")
     x,y,X,Y=bounds(edit_node(r)); adb("shell","input","tap",str(x+(X-x)//4),str((y+Y)//2))
     wait(FARM, lambda r: directory_prompt(r) and edit_node(r).get("focused") == "true", "Editor not focused")
-    # Compose may expose the empty field's label as its text. Verify the
-    # exact replacement below instead of depending on empty-field semantics.
+    # Exercise adding farmer input to the page topic and verify the entire
+    # combined question at every handoff, including the unsent composer.
+    marker = QUESTION
+    QUESTION = EXACT = edit_node(r).get("text") + " " + marker
     adb("shell","input","keyevent","KEYCODE_MOVE_END")
-    adb("shell","input","keyevent", *(["KEYCODE_DEL"] * len(edit_node(r).get("text"))))
-    adb("shell","input","text",QUESTION)
+    time.sleep(.4)
+    adb("shell","input","text","%s" + marker)
     wait(FARM,has_question,"Exact local question not entered")
     keyboard = adb("shell","dumpsys","input_method")
     if re.search(r"\b(?:mInputShown|mIsInputViewShown)=true\b",keyboard):
