@@ -37,7 +37,7 @@ import kotlin.uuid.Uuid
             var staged: File? = null
             try {
                 val id = Uuid.parse(scan.id)
-                val raw = jobs.checkedPlantPhoto(id, scan.revision) ?: error("Receipt unavailable")
+                val raw = jobs.checkedReportPhoto(id, scan.revision) ?: error("Receipt unavailable")
                 val copy = withContext(Dispatchers.IO) {
                     val uri = Uri.parse(raw)
                     require(uri.scheme == "file" && uri.authority.isNullOrEmpty())
@@ -57,7 +57,7 @@ import kotlin.uuid.Uuid
                     } catch (failure: Throwable) { result.delete(); throw failure }
                 }
                 staged = copy
-                check(jobs.checkedPlantPhoto(id, scan.revision) == raw)
+                check(jobs.checkedReportPhoto(id, scan.revision) == raw)
                 context.startActivity(Intent(context, FarmToolsActivity::class.java)
                     .putExtra(FarmEntry.EXTRA, FarmEntry.CropObservation.name)
                     .putExtra(FarmHostSetup.EMBEDDED_EXTRA, true)

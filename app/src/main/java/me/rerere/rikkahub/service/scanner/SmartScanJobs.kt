@@ -244,6 +244,13 @@ internal class SmartScanJobs private constructor(private val app: Context) : Koi
         change(id.toString()) { SmartScanPolicy.finishOverview(it, revision, token, overviewSession, null) }
     }
 
+    /** Local report review may obtain only the current owned image and completed scan revision.
+     * This is a local URI, not permission to upload it. */
+    suspend fun checkedReportPhoto(id: Uuid, revision: Long): String? = try {
+        val row = checkedLocalResult(id, revision)
+        if (row == null) null else receipt(row)?.uri?.takeIf { find(id) == row }
+    } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
+
     /** A fork must not turn a reviewed local-only image into an unguarded copied URI. */
     suspend fun hasLocalScan(id: Uuid): Boolean = try { find(id) != null }
         catch (c: CancellationException) { throw c } catch (_: Exception) { true }
