@@ -61,9 +61,9 @@ internal fun weatherDaypartColumns(widthDp: Float, fontScale: Float): Int =
 @Composable private fun ForecastCellValue(label: String, value: String) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, color = muted, textAlign = TextAlign.Center,
+        Text(label, color = muted, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelSmall)
-        Text(value, color = ink, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
+        Text(value, color = ink, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
             style = MaterialTheme.typography.bodyMedium)
     }
 }
@@ -170,12 +170,12 @@ internal fun weatherDaypartColumns(widthDp: Float, fontScale: Float): Int =
                             Column(Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 9.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(hour.time.toLocalDate().format(DateTimeFormatter.ofPattern("EEE d", locale)),
-                                    color = muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
+                                    color = muted, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
                                 Text(timeLabel(hour.time, locale, use24), color = ink, fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                                    modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
                                 WeatherVisualIcon(hour.condition, hour.isDay, Modifier.size(35.dp))
                                 Text(measure(hour.temperatureC, "°C", locale, 0), color = ink, fontWeight = FontWeight.Bold,
-                                    textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+                                    modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
                                 HorizontalDivider(color = border)
                                 ForecastCellValue(stringResource(R.string.wx_unified_rain_chance), measure(hour.precipitationChancePercent?.toDouble(), "%", locale, 0))
                                 ForecastCellValue(stringResource(R.string.wx_unified_hourly_amount), measure(hour.precipitationMm, " mm", locale))
@@ -251,13 +251,13 @@ internal fun weatherDaypartColumns(widthDp: Float, fontScale: Float): Int =
                                 WxCard(Modifier.weight(1f).fillMaxHeight().testTag("weather_daypart_${part.name}"), color = tile) {
                                     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Text(stringResource(label), color = muted, textAlign = TextAlign.Center,
+                                        Text(stringResource(label), color = muted, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
                                             style = MaterialTheme.typography.labelSmall)
                                         WeatherVisualIcon(sample?.condition, sample?.isDay, Modifier.size(35.dp))
                                         Text(measure(sample?.temperatureC, "°C", locale, 0), color = ink,
-                                            textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
+                                            modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
                                         Text(timeLabel(sample?.time, locale, use24), color = muted,
-                                            textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
+                                            modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
                                         HorizontalDivider(color = border)
                                         ForecastCellValue(stringResource(R.string.wx_unified_rain_chance), measure(sample?.precipitationChancePercent?.toDouble(), "%", locale, 0))
                                         ForecastCellValue(stringResource(R.string.wx_wind), measure(sample?.windKmh, " km/h", locale, 0))
