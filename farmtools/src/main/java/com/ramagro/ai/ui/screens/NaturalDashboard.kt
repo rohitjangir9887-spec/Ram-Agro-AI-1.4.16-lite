@@ -2,6 +2,7 @@ package com.ramagro.ai.ui.screens
 
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -67,7 +68,7 @@ internal fun NaturalDashboard(
         val catalog = NaturalFarmingData.TOPICS
         val versions = catalog.mapNotNull { edits[lessonKey(it, en)] }
         val visible = catalog.size - versions.count { it.hidden }
-        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Column(Modifier.fillMaxSize().background(c.bg).padding(horizontal = 16.dp)) {
             AppHeader(t("एडमिन डैशबोर्ड", "Admin dashboard"), onExit)
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
                 item { RaCard(containerColor = c.greenTint) {
@@ -146,7 +147,7 @@ internal fun NaturalDashboard(
     }
     val sections = NaturalTopicDetails.forTopic(topic).sections
     val labels = listOf(t("शीर्षक", "Title"), t("छोटा परिचय", "Summary")) + sections.map { t(it.titleHi, it.titleEn) }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().background(c.bg).padding(horizontal = 16.dp)) {
         AppHeader(if (preview) t("पूर्वावलोकन", "Preview") else t("विषय बदलें", "Edit lesson"), { back() })
         key(preview) {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
