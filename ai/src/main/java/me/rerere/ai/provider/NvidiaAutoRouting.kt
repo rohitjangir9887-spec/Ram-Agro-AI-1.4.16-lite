@@ -182,6 +182,18 @@ fun nvidiaCandidates(
     params: TextGenerationParams,
     discovered: List<Model> = provider.nvidiaAutoCandidates,
     healthRevision: NvidiaModelHealth.Revision? = NvidiaModelHealth.capture(provider),
+): List<Model> = rankNvidiaModels(provider, messages, params, discovered, healthRevision, true)
+
+/** Catalog hints are only inputs to a synthetic probe. Never dispatch farmer content on these. */
+internal fun nvidiaProbeCandidates(
+    provider: ProviderSetting.OpenAI, messages: List<UIMessage>, params: TextGenerationParams,
+    healthRevision: NvidiaModelHealth.Revision?,
+): List<Model> = rankNvidiaModels(provider, messages, params, provider.nvidiaAutoCandidates,
+    healthRevision, false)
+
+private fun rankNvidiaModels(
+    provider: ProviderSetting.OpenAI, messages: List<UIMessage>, params: TextGenerationParams,
+    discovered: List<Model>, healthRevision: NvidiaModelHealth.Revision?, requireVerified: Boolean,
 ): List<Model> {
     val parts = messages.flatMap { it.parts }
     val imageCount = parts.count { it is UIMessagePart.Image }
@@ -216,13 +228,13 @@ fun nvidiaCandidates(
     return preferred.mapNotNull(possible::get).filter { model ->
         model.modelId.lowercase() in NvidiaCapabilityRegistry.automaticChatIds &&
             model.isNvidiaTextCandidate() && !model.backend &&
-            NvidiaModelHealth.capabilityStatus(healthRevision, model.modelId, mode) == NvidiaHealth.WORKING &&
+            (!requireVerified || NvidiaModelHealth.capabilityStatus(healthRevision, model.modelId, mode) == NvidiaHealth.WORKING) &&
             (!hasVideo || model.supportsNvidiaVideo()) &&
             (imageCount == 0 || Modality.IMAGE in model.inputModalities &&
                 (model.maxImagesInContext == null || imageCount <= model.maxImagesInContext)) &&
             (!audio || Modality.AUDIO in model.inputModalities || model.modelId.supportsNvidiaOmniAudio()) &&
             (!requiresTools || ModelAbility.TOOL in model.abilities &&
-                NvidiaModelHealth.capabilityStatus(healthRevision, model.modelId, NvidiaInferenceMode.TOOL) == NvidiaHealth.WORKING)
+                (!requireVerified || NvidiaModelHealth.capabilityStatus(healthRevision, model.modelId, NvidiaInferenceMode.TOOL) == NvidiaHealth.WORKING))
     }.take(NVIDIA_MAX_ATTEMPTS)
 }
 
@@ -253,7 +265,7 @@ internal suspend fun <T : Any> raceNvidiaModels(
     deadline: NvidiaRequestDeadline? = null,
     request: suspend (Model) -> T,
 ): T {
-    require(candidates.isNotEmpty()) { "NVIDIA Automatic: no verified compatible model. Run the capability check in AI settings." }
+    require(candidates.isNotEmpty()) { "NVIDIA Automatic: no verified compatible model for this request. Try again when ready." }
     val lastFailure = java.util.concurrent.atomic.AtomicReference<Exception?>()
     val requestDeadline = deadline ?: NvidiaRequestDeadline(totalMs)
     for (batch in candidates.distinctBy { it.modelId.lowercase() }.take(NVIDIA_MAX_ATTEMPTS).chunked(parallelism.coerceIn(1, 2))) {

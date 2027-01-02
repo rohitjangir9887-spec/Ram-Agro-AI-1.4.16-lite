@@ -1001,7 +1001,11 @@ class ChatService(
                     }
                 }
                 localTools.phoneUseManager.bindGeneration(conversationId, proof.id, queued = onlyIfIdle)
-                withContext(proof) { block() }
+                // Only the explicit composer/review/retry path may bootstrap NVIDIA evidence.
+                // The probe has its own fixed public fixtures and inherits this job's cancellation.
+                val requestContext = if (userInitiated)
+                    proof + me.rerere.ai.provider.NvidiaUserCapabilityRequest() else proof
+                withContext(requestContext) { block() }
             } finally {
                 if (marker) withContext(Dispatchers.IO + NonCancellable) {
                     interruptedReplies.finish(conversationId, run)

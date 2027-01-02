@@ -11,6 +11,8 @@ class NvidiaReplyErrorsTest {
         assertEquals(NvidiaReplyIssue.LIMIT, KeyRequestException(429, "private-model").nvidiaReplyIssue())
         assertEquals(NvidiaReplyIssue.UNAVAILABLE, KeyRequestException(503, "private-model").nvidiaReplyIssue())
         assertEquals(NvidiaReplyIssue.UNAVAILABLE, IllegalStateException("No compatible NVIDIA model for this request").nvidiaReplyIssue())
+        assertEquals(NvidiaReplyIssue.UNAVAILABLE, IllegalStateException("No verified compatible NVIDIA model for this request. Try again when ready.").nvidiaReplyIssue())
+        assertEquals(NvidiaReplyIssue.UNAVAILABLE, IllegalStateException("NVIDIA Automatic: no verified compatible model for this request").nvidiaReplyIssue())
         assertEquals(NvidiaReplyIssue.TIMEOUT, IllegalStateException("The connection was interrupted before the model replied. Check your internet connection and try again.").nvidiaReplyIssue())
         assertEquals(NvidiaReplyIssue.TIMEOUT, java.net.UnknownHostException("internal-hostname").nvidiaReplyIssue())
     }

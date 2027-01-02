@@ -38,6 +38,11 @@ class NvidiaProbeEvidencePending : kotlin.coroutines.AbstractCoroutineContextEle
     }
 }
 
+/** Set by a user-initiated chat send/retry, not by background maintenance or a saved flag. */
+class NvidiaUserCapabilityRequest : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<NvidiaUserCapabilityRequest>
+}
+
 enum class NvidiaHealth { WORKING, UNAVAILABLE, RATE_LIMITED, AUTH_ERROR, TIMEOUT, INCONCLUSIVE }
 
 data class NvidiaHealthResult(
@@ -184,6 +189,23 @@ object NvidiaModelHealth {
         // modes stay disabled until a real test succeeds (never just a timer).
         result.status.takeIf { age in 0L..86_400_000L }
     }
+
+    /** Suppress repeated automatic probing of an already failed model/mode. Account
+     * denial/limit is never cleared by a chat turn, even after the retry timer. */
+    internal fun automaticProbeAllowed(revision: Revision?, modelId: String, mode: NvidiaInferenceMode): Boolean =
+        synchronized(lock) {
+            if (revision == null || !isCurrent(revision) || accountBlocks.containsKey(revision.providerId))
+                return@synchronized false
+            val result = capabilities[Triple(revision.providerId, modelId.trim().lowercase(), mode)]
+                ?: return@synchronized true
+            val age = Clock.System.now().toEpochMilliseconds() - result.checkedAt
+            val cooldown = when (result.status) {
+                NvidiaHealth.WORKING -> 86_400_000L
+                NvidiaHealth.TIMEOUT, NvidiaHealth.INCONCLUSIVE -> 60_000L
+                else -> 300_000L
+            }
+            age >= cooldown
+        }
 
     fun probeRetryAllowed(revision: Revision?): Boolean = synchronized(lock) {
         if (revision == null || !isCurrent(revision)) return@synchronized false

@@ -1,6 +1,10 @@
 package me.rerere.ai.provider.providers
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -38,6 +42,8 @@ import me.rerere.ai.provider.nvidiaRequiresTools
 import me.rerere.ai.provider.NvidiaCapabilityRegistry
 import me.rerere.ai.provider.NvidiaInputMedia
 import me.rerere.ai.provider.NvidiaProbeEvidencePending
+import me.rerere.ai.provider.NvidiaUserCapabilityRequest
+import me.rerere.ai.provider.nvidiaProbeCandidates
 import me.rerere.ai.provider.supportsNvidiaVideo
 import me.rerere.ai.provider.NvidiaInferenceMode
 import me.rerere.ai.util.retryAfterMillis
@@ -104,6 +110,9 @@ class OpenAIProvider(
     override val supportsEmbeddings: Boolean get() = !strictNvidiaOnly
     private val keyRoulette = KeyRoulette.default()
     private var nvidiaCatalogCache = NvidiaCatalogCache()
+    // Serialize discovery/proof, not the actual user inference. A second caller waits
+    // cancellably and reuses the exact account's proof rather than spending quota again.
+    private val nvidiaCapabilityMutex = Mutex()
     internal constructor(
         platformHttpClient: PlatformHttpClient,
         platformMediaEncoder: PlatformMediaEncoder,
@@ -597,10 +606,14 @@ class OpenAIProvider(
                 onSuccess = { model -> NvidiaModelHealth.update(healthRevision, model.modelId, NvidiaHealth.WORKING, inferenceMode) },
                 trace = { model -> me.rerere.ai.provider.NvidiaAttemptHistory.ledger.begin(providerSetting.id, model.modelId) },
             ) { model ->
-                requireCurrentNvidiaConnection(healthRevision, providerSetting)
-                chatCompletionsAPI.streamText(providerSetting, requestMessages, params.forNvidiaModel(model, requestMessages, healthRevision, photoAnswerRequired)) {
-                    requireCurrentNvidiaConnection(healthRevision, providerSetting)
+                val requestContext = currentCoroutineContext()
+                val guard = {
+                    requestContext.ensureActive()
+                    requireVerifiedNvidiaDispatch(providerSetting, model, requestMessages, params, healthRevision)
                 }
+                guard()
+                chatCompletionsAPI.streamText(providerSetting, requestMessages,
+                    params.forNvidiaModel(model, requestMessages, healthRevision, photoAnswerRequired), guard)
             })
 
         }
@@ -668,11 +681,15 @@ class OpenAIProvider(
             onSuccess = { model -> NvidiaModelHealth.update(healthRevision, model.modelId, NvidiaHealth.WORKING, inferenceMode) },
             trace = { model -> me.rerere.ai.provider.NvidiaAttemptHistory.ledger.begin(providerSetting.id, model.modelId) },
         ) { model ->
-            requireCurrentNvidiaConnection(healthRevision, providerSetting)
+            val requestContext = currentCoroutineContext()
+            val guard = {
+                requestContext.ensureActive()
+                requireVerifiedNvidiaDispatch(providerSetting, model, requestMessages, params, healthRevision)
+            }
             val generated = try {
-                chatCompletionsAPI.generateText(providerSetting, requestMessages, params.forNvidiaModel(model, requestMessages, healthRevision, photoAnswerRequired)) {
-                    requireCurrentNvidiaConnection(healthRevision, providerSetting)
-                }
+                guard()
+                chatCompletionsAPI.generateText(providerSetting, requestMessages,
+                    params.forNvidiaModel(model, requestMessages, healthRevision, photoAnswerRequired), guard)
             } catch (e: KeyRequestException) {
                 val health = nvidiaHealthFor(e)
                 if (health == NvidiaHealth.AUTH_ERROR || health == NvidiaHealth.RATE_LIMITED)
@@ -724,12 +741,40 @@ class OpenAIProvider(
 
     }
 
+    /** A different concurrent request or owner scan can revoke account/mode
+     * evidence while an image is being encoded. Check again at each final
+     * hosted transport guard, not just when ranking the candidates. */
+    private fun requireVerifiedNvidiaDispatch(
+        provider: ProviderSetting.OpenAI, model: Model, messages: List<UIMessage>,
+        params: TextGenerationParams, revision: NvidiaModelHealth.Revision?,
+    ) {
+        requireCurrentNvidiaConnection(revision, provider)
+        NvidiaModelHealth.accountStop(revision)?.let { stopped ->
+            throw KeyRequestException(stopped, "NVIDIA account denied this request.")
+        }
+        require(NvidiaModelHealth.capabilityStatus(revision, model.modelId, nvidiaInferenceMode(messages)) ==
+            NvidiaHealth.WORKING &&
+            (!nvidiaRequiresTools(messages, params) ||
+                NvidiaModelHealth.capabilityStatus(revision, model.modelId, NvidiaInferenceMode.TOOL) == NvidiaHealth.WORKING)) {
+            "No verified compatible NVIDIA model for this request. Try again when ready."
+        }
+    }
+
     private suspend fun resolveNvidiaCandidates(
         provider: ProviderSetting.OpenAI,
         messages: List<UIMessage>,
         params: TextGenerationParams,
         revision: NvidiaModelHealth.Revision?,
         deadline: NvidiaRequestDeadline,
+    ): List<Model> = withTimeoutOrNull(deadline.remainingMs()) {
+        nvidiaCapabilityMutex.withLock {
+            resolveNvidiaCandidatesLocked(provider, messages, params, revision, deadline)
+        }
+    } ?: throw NvidiaStreamTimeout("NVIDIA request reached its time limit. Retry when ready.")
+
+    private suspend fun resolveNvidiaCandidatesLocked(
+        provider: ProviderSetting.OpenAI, messages: List<UIMessage>, params: TextGenerationParams,
+        revision: NvidiaModelHealth.Revision?, deadline: NvidiaRequestDeadline,
     ): List<Model> {
         requireCurrentNvidiaConnection(revision, provider)
         require(provider.canReuseNvidiaCatalog()) {
@@ -750,6 +795,13 @@ class OpenAIProvider(
         }
         val compatible = snapshot?.let(::rank)
         if (!compatible.isNullOrEmpty()) return compatible
+        val userRequestedProof = currentCoroutineContext()[NvidiaUserCapabilityRequest.Key] != null
+        // An existing successful authoritative listing is sufficient for a
+        // synthetic probe; its hints can never authorize actual user content.
+        if (snapshot != null && userRequestedProof) {
+            proveNvidiaCandidate(provider, snapshot, messages, params, revision, deadline)
+            return rank(snapshot)
+        }
         // No snapshot (first turn, expired, config edit, explicit refresh, known
         // 404/account error, multi-key pool) or no compatible healthy model:
         // perform one real GET before any inference. Never cache a failed listing.
@@ -779,12 +831,128 @@ class OpenAIProvider(
         }
         if (fresh != null) {
             if (reusable) nvidiaCatalogCache.remember(revision, refresh, fresh)
+            val ready = rank(fresh)
+            if (ready.isNotEmpty() || !userRequestedProof) return ready
+            proveNvidiaCandidate(provider, fresh, messages, params, revision, deadline)
             return rank(fresh)
         }
         // No fresh authoritative listing means no Auto inference: a stale saved
         // or expired catalogue could belong to another account or deployment.
         // Explicit model requests retain their existing direct inference path.
         throw IllegalStateException("NVIDIA model listing could not be confirmed. Retry the connection test.")
+    }
+
+    /** Probe only the actual requested mode(s), at most two compatible catalog
+     * candidates, until one has validated evidence. Existing verified backups remain
+     * eligible. An account denial stops immediately. Do not start unrelated probes or
+     * touch any private photo, prompt, history, tools, or session in a fixture. */
+    private suspend fun proveNvidiaCandidate(
+        provider: ProviderSetting.OpenAI, fresh: List<Model>, messages: List<UIMessage>,
+        params: TextGenerationParams, revision: NvidiaModelHealth.Revision?,
+        deadline: NvidiaRequestDeadline,
+    ) {
+        val ticket = revision ?: return
+        val mode = nvidiaInferenceMode(messages)
+        if (mode != NvidiaInferenceMode.TEXT && mode != NvidiaInferenceMode.IMAGE) return
+        val requiresTools = nvidiaRequiresTools(messages, params)
+        val required = if (requiresTools) listOf(mode, NvidiaInferenceMode.TOOL) else listOf(mode)
+        val hints = nvidiaProbeCandidates(provider.withCurrentNvidiaModels(fresh), messages, params, ticket)
+        // Skip recently failed candidates without counting them as new attempts.
+        val eligible = hints.filter { model ->
+            required.all { m ->
+                NvidiaModelHealth.capabilityStatus(ticket, model.modelId, m) == NvidiaHealth.WORKING ||
+                    NvidiaModelHealth.automaticProbeAllowed(ticket, model.modelId, m)
+            }
+        }.take(2)
+        for (model in eligible) {
+            for (requiredMode in required) {
+                currentCoroutineContext().ensureActive()
+                requireCurrentNvidiaConnection(ticket, provider)
+                NvidiaModelHealth.accountStop(ticket)?.let { throw KeyRequestException(it,
+                    "NVIDIA account requires verification after the previous denial or limit.") }
+                if (NvidiaModelHealth.capabilityStatus(ticket, model.modelId, requiredMode) == NvidiaHealth.WORKING) continue
+                if (!NvidiaModelHealth.automaticProbeAllowed(ticket, model.modelId, requiredMode)) break
+                // Leave time for the actual reply. A cold account with no result
+                // receives honest retry guidance rather than losing the whole deadline.
+                val budget = (deadline.remainingMs() - 24_000L).coerceIn(0L, 10_000L)
+                if (budget < 1_000L) return
+                if (!proveNvidiaMode(provider, model, requiredMode, ticket, budget)) break
+            }
+            if (required.all { NvidiaModelHealth.capabilityStatus(ticket, model.modelId, it) == NvidiaHealth.WORKING })
+                return
+        }
+    }
+
+    private suspend fun proveNvidiaMode(
+        provider: ProviderSetting.OpenAI, model: Model, mode: NvidiaInferenceMode,
+        revision: NvidiaModelHealth.Revision, budgetMs: Long,
+    ): Boolean {
+        val fixture = NvidiaProbeEvidencePending
+        val tool = if (mode == NvidiaInferenceMode.TOOL) listOf(me.rerere.ai.core.Tool(
+            name = fixture.TOOL_NAME, description = fixture.TOOL_DESCRIPTION,
+            parameters = { me.rerere.ai.core.InputSchema.Obj(JsonObject(emptyMap()), emptyList()) },
+            execute = { kotlinx.serialization.json.JsonNull },
+        )) else emptyList()
+        val history = when (mode) {
+            NvidiaInferenceMode.TEXT -> listOf(UIMessage.user(fixture.TEXT_PROMPT))
+            NvidiaInferenceMode.IMAGE -> listOf(UIMessage(role = me.rerere.ai.core.MessageRole.USER,
+                parts = listOf(me.rerere.ai.ui.UIMessagePart.Text(fixture.IMAGE_PROMPT),
+                    me.rerere.ai.ui.UIMessagePart.Image(fixture.RED_PNG))))
+            NvidiaInferenceMode.TOOL -> listOf(UIMessage.user(fixture.TOOL_PROMPT))
+            else -> return false
+        }
+        // Fresh params: never inherit the actual farmer message's callbacks, custom
+        // metadata, history, session, tool schema, or context.
+        val probeParams = TextGenerationParams(
+            model = model.copy(customHeaders = emptyList(), customBodies = emptyList()),
+            maxTokens = minOf(model.maxOutputTokens?.coerceAtLeast(1) ?: 512, 512),
+            tools = tool,
+            thinkingBudget = if (mode == NvidiaInferenceMode.IMAGE && model.modelId.supportsNvidiaFastPhotoMode()) 0 else null,
+        )
+        var retryAfterMs: Long? = null
+        var httpStatus: Int? = null
+        var accountFailure: KeyRequestException? = null
+        val status = try {
+            val response = withTimeoutOrNull(budgetMs) {
+                withContext(revision + NvidiaProbeEvidencePending()) {
+                    generateText(provider, history, probeParams)
+                }
+            }
+            if (response == null) NvidiaHealth.TIMEOUT else {
+                val parts = response.choices.flatMap { it.message?.parts.orEmpty() + it.delta?.parts.orEmpty() }
+                val text = parts.filterIsInstance<me.rerere.ai.ui.UIMessagePart.Text>()
+                    .joinToString("") { it.text }.trim().trimEnd('.', '!')
+                val calls = parts.filterIsInstance<me.rerere.ai.ui.UIMessagePart.ToolCall>()
+                val valid = when (mode) {
+                    NvidiaInferenceMode.TEXT -> calls.isEmpty() && text.equals("OK", true)
+                    NvidiaInferenceMode.IMAGE -> calls.isEmpty() && text.equals("red", true)
+                    NvidiaInferenceMode.TOOL -> calls.size == 1 && text.isBlank() &&
+                        calls.single().toolName == fixture.TOOL_NAME && runCatching {
+                            (json.parseToJsonElement(calls.single().arguments) as? JsonObject)?.isEmpty() == true
+                        }.getOrDefault(false)
+                    else -> false
+                }
+                if (valid) NvidiaHealth.WORKING else NvidiaHealth.INCONCLUSIVE
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            retryAfterMs = (error as? KeyRequestException)?.retryAfterMs
+            httpStatus = (error as? KeyRequestException)?.statusCode
+            nvidiaHealthFor(error).also {
+                if (it == NvidiaHealth.AUTH_ERROR || it == NvidiaHealth.RATE_LIMITED)
+                    accountFailure = error as? KeyRequestException
+            }
+        }
+        currentCoroutineContext().ensureActive()
+        requireCurrentNvidiaConnection(revision, provider)
+        NvidiaModelHealth.update(revision, model.modelId, status, mode,
+            retryAfterMs = retryAfterMs, httpStatus = httpStatus)
+        if (status.invalidatesNvidiaCatalog()) nvidiaCatalogCache.invalidate(revision)
+        if (status == NvidiaHealth.AUTH_ERROR || status == NvidiaHealth.RATE_LIMITED)
+            throw accountFailure ?: KeyRequestException(httpStatus ?: if (status == NvidiaHealth.AUTH_ERROR) 403 else 429,
+                "NVIDIA denied the capability check.")
+        return status == NvidiaHealth.WORKING
     }
 
     // Sequential fallback is the default because a successful endpoint probe

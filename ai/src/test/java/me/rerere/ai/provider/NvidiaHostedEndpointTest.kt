@@ -970,6 +970,198 @@ class NvidiaHostedEndpointTest {
         assertTrue("No blocked request may reach the network", http.requests.isEmpty())
     }
 
+    private val visionPrimary = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    private val visionBackup = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+    private val coldImage = UIMessage(role = me.rerere.ai.core.MessageRole.USER, parts = listOf(
+        me.rerere.ai.ui.UIMessagePart.Text("Private fixture question"),
+        me.rerere.ai.ui.UIMessagePart.Image("data:image/png;base64,AA==")))
+
+    private class ColdPhotoClient(
+        private val proof: suspend (String) -> Pair<Int, String>,
+        private val listing: List<String> = listOf("nvidia/nemotron-3.5-super-vl-120b-a12b",
+            "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"),
+    ) : PlatformHttpClient {
+        val calls = mutableListOf<Triple<String, String, String>>()
+        override suspend fun execute(request: PlatformHttpRequest): PlatformHttpResponse {
+            if (request.method == "GET") {
+                synchronized(calls) { calls += Triple("GET", "", "") }
+                val rows = listing.joinToString(",") { """{"id":"$it"}""" }
+                return PlatformHttpResponse(200, emptyMap(), """{"data":[$rows]}""".encodeToByteArray())
+            }
+            val body = request.body!!.decodeToString()
+            val parsed = Json.parseToJsonElement(body).jsonObject
+            val model = parsed.getValue("model").jsonPrimitive.content
+            val isProof = body.contains(NvidiaProbeEvidencePending.RED_PNG)
+            synchronized(calls) { calls += Triple(if (isProof) "PROBE" else "ACTUAL", model, body) }
+            if (isProof) {
+                assertFalse(body.contains("Private fixture question"))
+                assertFalse(body.contains("data:image/png;base64,AA=="))
+                assertFalse(body.contains("private-session"))
+                assertFalse(body.contains("private-body"))
+                assertTrue(parsed.getValue("messages").toString().contains(NvidiaProbeEvidencePending.IMAGE_PROMPT))
+                val (code, answer) = proof(model)
+                if (code != 200) return PlatformHttpResponse(code, emptyMap(),
+                    """{"error":{"message":"fixture denied"}}""".encodeToByteArray())
+                return PlatformHttpResponse(200, emptyMap(), """{"id":"fixture","model":"$model","choices":[{"index":0,"message":{"role":"assistant","content":${JsonPrimitive(answer)}},"finish_reason":"stop"}]}""".encodeToByteArray())
+            }
+            assertTrue(body.contains("data:image/png;base64,AA=="))
+            assertTrue(body.contains("Private fixture question"))
+            return PlatformHttpResponse(200, emptyMap(), """{"id":"fixture","model":"$model","choices":[{"index":0,"message":{"role":"assistant","content":"actual answer"},"finish_reason":"stop"}]}""".encodeToByteArray())
+        }
+        override fun streamEvents(request: PlatformHttpRequest): Flow<PlatformServerEvent> = kotlinx.coroutines.flow.flow {
+            val body = request.body!!.decodeToString()
+            val model = Json.parseToJsonElement(body).jsonObject.getValue("model").jsonPrimitive.content
+            assertTrue(body.contains("data:image/png;base64,AA=="))
+            assertFalse(body.contains(NvidiaProbeEvidencePending.RED_PNG))
+            synchronized(calls) { calls += Triple("STREAM", model, body) }
+            emit(PlatformServerEvent.Open(200))
+            emit(PlatformServerEvent.Event(data = """{"choices":[{"index":0,"delta":{"role":"assistant","content":"actual answer"},"finish_reason":"stop"}]}"""))
+            emit(PlatformServerEvent.Event(data = "[DONE]"))
+        }
+    }
+
+    @Test fun firstExplicitPhotoSendProbesOnlyNeededModeAndReusesEvidence() = runBlocking {
+        val h = ColdPhotoClient(proof = { 200 to "red" })
+        val api = OpenAIProvider(h, media, strictNvidiaOnly = true)
+        val p = provider()
+        val params = TextGenerationParams(nvidiaAutoModel(), sessionId = "private-session",
+            customBody = listOf(CustomBody("private-body", JsonPrimitive("private-value"))))
+        assertNull(NvidiaModelHealth.capabilityStatus(NvidiaModelHealth.capture(p), visionPrimary, NvidiaInferenceMode.IMAGE))
+        withContext(NvidiaUserCapabilityRequest()) {
+            api.streamText(p, listOf(coldImage), params).toList()
+            api.generateText(p, listOf(coldImage), params)
+        }
+        assertEquals(listOf("GET", "PROBE", "STREAM", "ACTUAL"), h.calls.map { it.first })
+        assertEquals(visionPrimary, h.calls[1].second)
+        assertEquals(visionPrimary, h.calls[2].second)
+        val rev = NvidiaModelHealth.capture(p)
+        assertEquals(NvidiaHealth.WORKING, NvidiaModelHealth.capabilityStatus(rev, visionPrimary, NvidiaInferenceMode.IMAGE))
+        assertNull(NvidiaModelHealth.capabilityStatus(rev, visionPrimary, NvidiaInferenceMode.TEXT))
+        assertNull(NvidiaModelHealth.capabilityStatus(rev, visionPrimary, NvidiaInferenceMode.TOOL))
+    }
+
+    @Test fun wrongFixtureAnswerTriesCompatibleBackupWithoutSendingPhotoToFirstModel() = runBlocking {
+        val h = ColdPhotoClient(proof = { 200 to if (it == visionPrimary) "blue" else "red" })
+        val api = OpenAIProvider(h, media, strictNvidiaOnly = true)
+        val p = provider()
+        withContext(NvidiaUserCapabilityRequest()) {
+            api.generateText(p, listOf(coldImage), TextGenerationParams(nvidiaAutoModel()))
+        }
+        assertEquals(listOf("GET", "PROBE", "PROBE", "ACTUAL"), h.calls.map { it.first })
+        assertEquals(listOf(visionPrimary, visionBackup, visionBackup), h.calls.drop(1).map { it.second })
+        assertNotEquals(NvidiaHealth.WORKING,
+            NvidiaModelHealth.capabilityStatus(NvidiaModelHealth.capture(p), visionPrimary, NvidiaInferenceMode.IMAGE))
+    }
+
+    @Test fun wrongProofCannotSendPhotoAndRepeatedSendDoesNotHammerModels() = runBlocking {
+        val h = ColdPhotoClient(proof = { 200 to "not red" })
+        val api = OpenAIProvider(h, media, strictNvidiaOnly = true)
+        val p = provider()
+        withContext(NvidiaUserCapabilityRequest()) {
+            repeat(2) {
+                assertTrue(runCatching { api.generateText(p, listOf(coldImage), TextGenerationParams(nvidiaAutoModel())) }.isFailure)
+            }
+        }
+        assertEquals(listOf("GET", "PROBE", "PROBE"), h.calls.map { it.first })
+    }
+
+    @Test fun missingKeyOrNoExplicitSendNeverBootstrapsColdPhoto() = runBlocking {
+        val h = ColdPhotoClient(proof = { 200 to "red" })
+        val api = OpenAIProvider(h, media, strictNvidiaOnly = true)
+        withContext(NvidiaUserCapabilityRequest()) {
+            assertTrue(runCatching { api.generateText(provider().copy(apiKey = ""), listOf(coldImage),
+                TextGenerationParams(nvidiaAutoModel())) }.isFailure)
+        }
+        assertTrue(h.calls.isEmpty())
+        assertTrue(runCatching { api.generateText(provider(), listOf(coldImage),
+            TextGenerationParams(nvidiaAutoModel())) }.isFailure)
+        assertEquals(listOf("GET"), h.calls.map { it.first })
+    }
+
+    @Test fun coldPhotoProbe401Or429StopsEntireAccountWithoutOtherProbeOrActual() = runBlocking {
+        for (code in listOf(401, 429)) {
+            val h = ColdPhotoClient(proof = { code to "" })
+            val api = OpenAIProvider(h, media, strictNvidiaOnly = true)
+            val p = provider()
+            withContext(NvidiaUserCapabilityRequest()) {
+                repeat(2) {
+                    val failure = runCatching { api.generateText(p, listOf(coldImage),
+                        TextGenerationParams(nvidiaAutoModel())) }.exceptionOrNull()
+                    assertEquals(code, (failure as KeyRequestException).statusCode)
+                }
+            }
+            assertEquals(listOf("GET", "PROBE"), h.calls.map { it.first })
+        }
+    }
+
+    @Test fun simultaneousExplicitPhotoSendsShareProofButNotTheirAnswers() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val h = ColdPhotoClient(proof = { entered.complete(Unit); release.await(); 200 to "red" })
+        val api = OpenAIProvider(h, media, strictNvidiaOnly = true)
+        val p = provider()
+        val params = TextGenerationParams(nvidiaAutoModel())
+        val one = async(NvidiaUserCapabilityRequest()) { api.generateText(p, listOf(coldImage), params) }
+        withTimeout(2_000) { entered.await() }
+        val two = async(NvidiaUserCapabilityRequest()) { api.generateText(p, listOf(coldImage), params) }
+        release.complete(Unit)
+        one.await(); two.await()
+        assertEquals(listOf("GET", "PROBE", "ACTUAL", "ACTUAL"), h.calls.map { it.first })
+    }
+
+    @Test fun cancellingOrEditingKeyDuringProofNeverSendsPhotoOrKeepsOldEvidence() = runBlocking {
+        for (edit in listOf(false, true)) {
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val h = ColdPhotoClient(proof = { entered.complete(Unit); release.await(); 200 to "red" })
+            val api = OpenAIProvider(h, media, strictNvidiaOnly = true)
+            val p = provider()
+            val rev = NvidiaModelHealth.capture(p)
+            val job = async(NvidiaUserCapabilityRequest()) { runCatching {
+                api.generateText(p, listOf(coldImage), TextGenerationParams(nvidiaAutoModel()))
+            } }
+            withTimeout(2_000L) { entered.await() }
+            if (edit) {
+                NvidiaModelHealth.connectionChanged(p, p.copy(apiKey = "replacement-fixture-key"))
+                release.complete(Unit)
+            } else job.cancel()
+            runCatching { job.await() }
+            assertEquals(listOf("GET", "PROBE"), h.calls.map { it.first })
+            assertNull(NvidiaModelHealth.capabilityStatus(rev, visionPrimary, NvidiaInferenceMode.IMAGE))
+        }
+    }
+
+    @Test fun concurrentAccountDenialDuringAutoImageEncodingStopsPostAndStream() = runBlocking {
+        for (stream in listOf(false, true)) for (code in listOf(401, 429)) {
+            val p = verified()
+            val revision = NvidiaModelHealth.capture(p)
+            val http = ColdPhotoClient(proof = { error("Already verified; do not probe") })
+            val blockingEncoder = object : PlatformMediaEncoder {
+                override fun encodeImage(url: String, withPrefix: Boolean): Result<String> {
+                    NvidiaModelHealth.update(revision, visionPrimary,
+                        if (code == 401) NvidiaHealth.AUTH_ERROR else NvidiaHealth.RATE_LIMITED,
+                        NvidiaInferenceMode.IMAGE, retryAfterMs = 120_000L, httpStatus = code)
+                    return Result.success("data:image/png;base64,AA==")
+                }
+                override fun encodeVideo(url: String, withPrefix: Boolean) = error("Not needed")
+                override fun encodeAudio(url: String, withPrefix: Boolean) = error("Not needed")
+            }
+            val api = OpenAIProvider(http, blockingEncoder, strictNvidiaOnly = true)
+            val image = UIMessage(role = me.rerere.ai.core.MessageRole.USER,
+                parts = listOf(me.rerere.ai.ui.UIMessagePart.Image("synthetic-fixture")))
+            val params = TextGenerationParams(nvidiaAutoModel())
+            val failure = runCatching {
+                withTimeout(3_000) {
+                    if (stream) api.streamText(p, listOf(image), params).toList()
+                    else api.generateText(p, listOf(image), params)
+                }
+            }.exceptionOrNull()
+            assertTrue(failure is KeyRequestException)
+            assertEquals(code, (failure as KeyRequestException).statusCode)
+            assertEquals(listOf("GET"), http.calls.map { it.first })
+        }
+    }
+
     @Test fun catalogueAloneCannotSendUnverifiedFarmerPromptOrUnknownImageModel() = runBlocking {
         val http = RecordingClient()
         val p = provider()
