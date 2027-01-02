@@ -137,7 +137,7 @@ jobs:
                   print(f'Invalid or missing screenshot {route}: {error}', file=sys.stderr)
           actual = {path.stem for path in folder.glob('*.png')}
           assert not invalid and actual == set(routes), f'Need all 21 fresh PNG frames; got {len(actual)}: {invalid}'
-          assert len(hashes) == 19, 'Expected 21 unique PNG content hashes'
+          assert len(hashes) == len(routes), 'Expected 21 unique PNG content hashes'
           print('Verified all 21 genuine instrumented route PNGs with unique SHA-256 hashes.')
           PYPNG
           # am instrument may exit with code 0 despite assertion failures, so

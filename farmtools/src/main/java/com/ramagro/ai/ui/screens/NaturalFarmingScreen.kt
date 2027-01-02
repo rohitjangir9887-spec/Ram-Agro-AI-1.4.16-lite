@@ -67,8 +67,10 @@ fun NaturalFarmingScreen(vm: MainViewModel, lang: String, onBack: () -> Unit,
         NaturalDashboard(prefs, edits, en, { edits = it; search = "" }, { admin = false })
         return
     }
+    var bookmarks by remember(prefs) { mutableStateOf(prefs.getStringSet("bookmarks", null).orEmpty().toSet()) }
+    var savedOnly by rememberSaveable { mutableStateOf(false) }
     val visible = NaturalFarmingData.TOPICS.filter { edits[lessonKey(it, en)]?.hidden != true }
-    val topics = visible.filter { topic ->
+    val topics = visible.filter { !savedOnly || it.en in bookmarks }.filter { topic ->
         search.isBlank() || listOf(en, !en).any { language ->
             val lesson = edits[lessonKey(topic, language)] ?: LessonEdit.original(topic, language)
             !lesson.hidden && lesson.matches(search)
@@ -82,6 +84,11 @@ fun NaturalFarmingScreen(vm: MainViewModel, lang: String, onBack: () -> Unit,
     }
     if (selected != null && !calculatorOnly) {
         NaturalTopicDetailScreen(selected, en, edits[lessonKey(selected, en)],
+            bookmarked = selected.en in bookmarks,
+            onBookmark = {
+                bookmarks = if (selected.en in bookmarks) bookmarks - selected.en else bookmarks + selected.en
+                prefs.edit().putStringSet("bookmarks", bookmarks).apply()
+            },
             onBack = { selectedTopic = null },
             onCalculator = { calculatorOnly = true },
             onAskAi = onAskAi)
@@ -115,14 +122,17 @@ fun NaturalFarmingScreen(vm: MainViewModel, lang: String, onBack: () -> Unit,
                         FilterChipPill("हिंदी", !en, { pageLanguage = "hi" }); FilterChipPill("English", en, { pageLanguage = "en" })
                     }
                     Text(t("स्थानीय परिस्थितियों के लिए मार्गदर्शन लें। ये प्रशिक्षण संदर्भ हैं, कोई प्रमाणित सार्वभौमिक खुराक या लाभ का वादा नहीं।", "Confirm practices for local conditions. These training references do not prescribe a universal dose or guarantee benefits."), fontSize = 12.sp, color = c.text2)
-                    Spacer(Modifier.height(8.dp))
-                    PrimaryButton(text = t("सरकारी प्राकृतिक खेती पोर्टल", "Government natural farming portal"), icon = Icons.AutoMirrored.Filled.OpenInNew, onClick = { IntentHelper.openUrl(context, NaturalFarmingData.PORTAL) })
-                    Spacer(Modifier.height(6.dp))
-                    TextButton(onClick = { IntentHelper.openUrl(context, NaturalFarmingData.TRAINING_TOOLKIT) }) {
-                        Text(t("NITI Aayog प्रशिक्षण गाइड", "NITI Aayog training toolkit"))
+                    TextButton(onClick = { calculatorOnly = true }) {
+                        Icon(Icons.Default.Calculate, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(t("मात्रा की गणना", "Quantity calculator"))
                     }
                 } }
                 item { SearchBar(value = search, onValueChange = { search = it }, placeholder = t("प्रशिक्षण विषय खोजें…", "Search training topics…")) }
+                item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChipPill(t("सभी", "All"), !savedOnly, { savedOnly = false })
+                    FilterChipPill(t("सहेजे गए", "Saved"), savedOnly, { savedOnly = true })
+                } }
                 items(topics, key = { it.en }) { topic ->
                     val edit = edits[lessonKey(topic, en)]
                     val icon = when (topic.kind) {
@@ -147,8 +157,17 @@ fun NaturalFarmingScreen(vm: MainViewModel, lang: String, onBack: () -> Unit,
                     }
                 }
                 if (topics.isEmpty()) item {
-                    Text(if (visible.isEmpty()) t("सभी विषय छिपे हैं। सेटिंग से दिखाएँ।", "All topics hidden. Restore in settings.") else t("कोई मिलान नहीं", "No matching topic"), color = c.textMuted)
+                    Text(if (visible.isEmpty()) t("सभी विषय छिपे हैं। सेटिंग से दिखाएँ।", "All topics hidden. Restore in settings.") else if (savedOnly && search.isBlank()) t("विषय खोलकर बुकमार्क दबाएँ।", "Open a lesson and tap the bookmark.") else t("कोई मिलान नहीं", "No matching topic"), color = c.textMuted)
                 }
+                item { RaCard {
+                    Text(t("प्रशिक्षण स्रोत", "Training resources"), color = c.text)
+                    Spacer(Modifier.height(8.dp))
+                    PrimaryButton(text = t("सरकारी प्राकृतिक खेती पोर्टल", "Government natural farming portal"), icon = Icons.AutoMirrored.Filled.OpenInNew, onClick = { IntentHelper.openUrl(context, NaturalFarmingData.PORTAL) })
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(onClick = { IntentHelper.openUrl(context, NaturalFarmingData.TRAINING_TOOLKIT) }) {
+                        Text(t("NITI Aayog प्रशिक्षण गाइड", "NITI Aayog training toolkit"))
+                    }
+                } }
             }
             item { RaCard {
                 Text(t("आपकी तय मात्रा का हिसाब", "Your chosen quantity calculator"), style = MaterialTheme.typography.titleMedium, color = c.text)
@@ -173,7 +192,7 @@ fun NaturalFarmingScreen(vm: MainViewModel, lang: String, onBack: () -> Unit,
 /** Offline training details; opening this page never fetches images or sends an AI request. */
 @Composable
 internal fun NaturalTopicDetailScreen(
-    topic: NaturalTopic, en: Boolean, edit: LessonEdit?, onBack: () -> Unit, onCalculator: () -> Unit,
+    topic: NaturalTopic, en: Boolean, edit: LessonEdit?, bookmarked: Boolean, onBookmark: () -> Unit, onBack: () -> Unit, onCalculator: () -> Unit,
     onAskAi: ((String, String?) -> Unit)?,
 ) {
     val c = AgroTheme.colors
@@ -182,7 +201,12 @@ internal fun NaturalTopicDetailScreen(
     val detail = NaturalTopicDetails.forTopic(topic)
     Column(Modifier.fillMaxSize().background(c.bg).testTag("natural_topic_detail")) {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-            AppHeader(title = edit?.fields?.get(0) ?: t(topic.hi, topic.en), onBack = onBack)
+            AppHeader(title = edit?.fields?.get(0) ?: t(topic.hi, topic.en), onBack = onBack) {
+                IconButton(onClick = onBookmark) {
+                    Icon(if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                        if (bookmarked) t("सहेजे से हटाएँ", "Remove bookmark") else t("विषय सहेजें", "Bookmark lesson"), tint = c.primary)
+                }
+            }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
