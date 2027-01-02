@@ -468,7 +468,9 @@
 
 
 # Actual reviewed-origin and dispatch guard ART checks in the separate test APK.
--keep,allowoptimization,includedescriptorclasses class me.rerere.rikkahub.data.ai.FarmVisionOrigin {
+-keep,includedescriptorclasses class me.rerere.rikkahub.data.ai.FarmVisionOrigin {
+    java.util.Set localScanOwners(android.content.Context,java.lang.String);
+    java.lang.Object rememberLocalScan(android.content.Context,android.net.Uri,java.lang.String,kotlin.coroutines.Continuation);
     me.rerere.rikkahub.data.ai.FarmVisionOrigin INSTANCE;
     boolean isReviewed(android.content.Context,java.lang.String);
     java.lang.Object remember(android.content.Context,android.net.Uri,kotlin.coroutines.Continuation);

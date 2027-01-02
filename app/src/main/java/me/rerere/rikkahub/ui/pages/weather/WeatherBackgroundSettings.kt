@@ -74,14 +74,14 @@ internal fun weatherBackgroundCanStop(state: WeatherBackgroundState, busy: Boole
         if (!reviewCurrent) Text(stringResource(R.string.wx_bg_review_changed),
             color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         Text(stringResource(R.string.wx_bg_disclosure), style = MaterialTheme.typography.bodySmall)
-        Text(stringResource(R.string.wx_bg_delivery_note), style = MaterialTheme.typography.bodySmall)
-        if (busy || state == WeatherBackgroundState.Pending) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (!hasPublicTown || state == WeatherBackgroundState.NoPublicTown) {
             OutlinedButton(onClick = onChoosePublicTown, enabled = !busy,
                 modifier = Modifier.fillMaxWidth().testTag("weather_background_choose_public_town")) {
                 Text(stringResource(R.string.wx_bg_choose_public))
             }
         }
+        Text(stringResource(R.string.wx_bg_delivery_note), style = MaterialTheme.typography.bodySmall)
+        if (busy || state == WeatherBackgroundState.Pending) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (state != WeatherBackgroundState.Enabled && state != WeatherBackgroundState.Pending &&
             hasPublicTown && state != WeatherBackgroundState.NoPublicTown) {
             Button(onClick = onEnable,

@@ -127,6 +127,9 @@ def find(root,p,labels):
             title=section_titles.get(l)
             if title and all(has(v) for v in ("Weather & Farm Tools","Weather options",title)) and not has("Search places","Enter a town instead"):
                 if l!="@weather_section_radar" or has("Not connected"): return True
+        elif l=="@weather_background_menu":
+            # Compose Popup has its own accessibility window. The toolbar is behind it.
+            if all(has(v) for v in ("Change location", "Background weather & alerts", "Data & sources")) and not has("Close"): return True
         elif l=="@weather_background_off":
             if (all(has(v) for v in ("Background weather & alerts","Unavailable · choose a public town first","Choose public town","Close")) and
                 any("No background GPS" in v and "Open-Meteo" in v for v in vals) and
@@ -323,6 +326,8 @@ if cmd=="self-test":
                 "Ram Agro AI rounds the coordinates before sending them to Open-Meteo."),p,["@weather_device_consent"])
     assert not find(fixture("Use my location","Town or village","Search places","Cancel"),p,["@weather_device_consent"])
     assert find(fixture("Choose a location","Search places","Town or village","Cancel"),p,["@weather_picker"])
+    assert find(fixture("Change location","Background weather & alerts","Data & sources"),p,["@weather_background_menu"])
+    assert not find(fixture("Background weather & alerts","Close"),p,["@weather_background_menu"])
     bgweather=("Background weather & alerts","Unavailable · choose a public town first","Choose public town","Close","Only the selected public town coordinates are sent to Open-Meteo. No background GPS.")
     assert find(fixture(*bgweather),p,["@weather_background_off"])
     assert not find(fixture(*bgweather,"Background forecast schedule registered"),p,["@weather_background_off"])
@@ -560,7 +565,7 @@ tap_here() {
     "Continue") ui find "$LAST" "$app" @final_summary || return 1 ;;
     "Check previous app exit") ui find "$LAST" "$app" "About" || return 1 ;;
     "View forecast") ui find "$LAST" "$app" @farmer_quick || return 1 ;;
-    "Background weather & alerts") ui find "$LAST" "$app" "Weather options" || return 1 ;;
+    "Background weather & alerts") ui find "$LAST" "$app" @weather_background_menu || return 1 ;;
     "Close") ui find "$LAST" "$app" @weather_background_off || return 1 ;;
     "@farmer_notification_row"|"@farmer_connection_row") ui find "$LAST" "$app" @permissions_hub || return 1 ;;
     "English"|"Skip intro"|"@permissions_hub"|"@farmer_ai_entry"|"@farmer_display_entry"|"@farmer_storage_entry"|"@owner_dashboard_entry"|"Manage connection"|"Manage key and diagnostics"|"Set up later"|"Manage key and connection diagnostics"|"Messages"|"Settings"|"Providers"|"NVIDIA NIM"|"@history_count"|"More Options"|"AI Power"|"Cancel"|"App notifications"|\
@@ -1015,7 +1020,7 @@ for row in "Weather"; do
     tap_here Cancel && show weather-home @weather_home || die weather-picker-back "Could not return to native forecast without a location request"
     if [[ "$flavor" == stable ]]; then
       deadline=$((deadline+30))
-      tap_here "Weather options" && expect "Background weather & alerts" && tap_here "Background weather & alerts" &&
+      tap_here "Weather options" && expect @weather_background_menu && tap_here "Background weather & alerts" &&
         show weather-background-off @weather_background_off || die weather-background-off "Default-off consent panel or no-GPS disclosure was not verified"
       tap_here Close && expect @weather_home || die weather-background-return "Could not close background forecast consent without side effects"
     fi

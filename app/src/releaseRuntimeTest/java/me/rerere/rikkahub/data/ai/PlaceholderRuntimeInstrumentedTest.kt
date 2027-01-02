@@ -193,8 +193,10 @@ class PlaceholderRuntimeInstrumentedTest {
             val result = runCatching { speech.transcribe(voice, floatArrayOf(0f)) }
             assertTrue("Local speech must fail explicitly rather than transcribe or load JNI", result.exceptionOrNull() is IllegalStateException)
             assertEquals("preserved legacy model", String(java.nio.file.Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.UTF_8))
-            val permissions = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
-                .requestedPermissions.orEmpty()
+            // The separate test APK cannot depend on unreferenced Kotlin helpers stripped by R8.
+            val permissions = java.util.HashSet<String>()
+            for (permission in context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+                .requestedPermissions.orEmpty()) permissions.add(permission)
             assertTrue("Build59 supports optional foreground dictation", permissions.contains(Manifest.permission.RECORD_AUDIO))
             assertFalse("No microphone foreground service", permissions.contains("android.permission.FOREGROUND_SERVICE_MICROPHONE"))
             assertFalse("No audio output capture", permissions.contains("android.permission.CAPTURE_AUDIO_OUTPUT"))
