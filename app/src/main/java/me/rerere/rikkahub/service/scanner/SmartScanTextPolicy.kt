@@ -17,7 +17,7 @@ internal object SmartScanTextPolicy {
         val labels = job.labels.asSequence().filter { it.name.isNotBlank() && it.score.isFinite() && it.score in 0f..1f }
             .take(5).map { "${quote(clean(it.name, 40))} (${(it.score * 100).toInt()}% general model)" }
             .joinToString(", ").ifBlank { "none" }
-        val ocr = if (includeOcr && job.ocrText.isNotBlank()) quote(clean(job.ocrText, 250)) else "not shared"
+        val ocr = if (includeOcr && job.ocrStatus == "Success" && job.ocrText.isNotBlank()) quote(clean(job.ocrText, 250)) else "not shared"
         val ask = quote(clean(question, 120))
         val prior = reviewedPreviousAnswer?.takeIf { it.isNotBlank() }?.let { quote(clean(it, 180)) }
         return buildString {

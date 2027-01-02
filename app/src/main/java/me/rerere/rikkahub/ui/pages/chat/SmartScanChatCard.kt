@@ -56,6 +56,8 @@ internal fun SmartScanChatCard(conversation: Conversation, settings: Settings, l
     var confirm by remember(id) { mutableStateOf(false) }
     var busy by remember(id) { mutableStateOf(false) }
     var failed by remember(id) { mutableStateOf(false) }
+    var ocrRequestBusy by remember(id, scan.revision) { mutableStateOf(false) }
+    var ocrRequestFailed by remember(id, scan.revision) { mutableStateOf(false) }
     val target = resolveConfirmedFarmPhotoAssistant(settings)
     val canStart = conversation.currentMessages.size == 1 && !loading && target?.id == conversation.assistantId
     Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("smart_scan_result"),
@@ -85,7 +87,7 @@ internal fun SmartScanChatCard(conversation: Conversation, settings: Settings, l
                     onClick = { confirm = true },
                     enabled = scan.phase != SmartScanPhase.WAITING_RECEIPT,
                     modifier = Modifier.fillMaxWidth().testTag("smart_scan_photo_ai_review"),
-                ) { Text(t("फ़ोटो का AI विश्लेषण", "Analyze photo with AI")) }
+                ) { Text(if (FarmVisionContract.wantsOcr(request)) t("AI से पाठ पढ़ें", "Read text with AI") else t("फ़ोटो का AI विश्लेषण", "Analyze photo with AI")) }
                 Text(t("आपकी अलग अनुमति के बाद ही फ़ोटो NVIDIA को जाएगी।",
                     "The photo goes to NVIDIA only after your separate confirmation."),
                     style = MaterialTheme.typography.bodySmall)
@@ -119,7 +121,8 @@ internal fun SmartScanChatCard(conversation: Conversation, settings: Settings, l
                     SmartScanSaveReportAction(scan)
                     HorizontalDivider()
                     Text(t("स्थानीय दृश्य संकेत", "Local visual clues"), style = MaterialTheme.typography.titleSmall)
-                    if (scan.labels.isEmpty()) Text(t("विश्वसनीय सामान्य संकेत नहीं मिले।", "No reliable general visual cues found."))
+                    if (scan.labelsStatus == "NotRequested") Text(t("केवल पाठ पढ़ने का अनुरोध था।", "Only text reading was requested."))
+                    else if (scan.labels.isEmpty()) Text(t("विश्वसनीय सामान्य संकेत नहीं मिले।", "No reliable general visual cues found."))
                     var showAllLabels by remember(scan.id, scan.revision) { mutableStateOf(false) }
                     val visibleLabels = if (showAllLabels) scan.labels else scan.labels.take(3)
                     visibleLabels.forEach { label ->
@@ -135,7 +138,27 @@ internal fun SmartScanChatCard(conversation: Conversation, settings: Settings, l
                         "These are general model cues, not a confirmed species, disease or treatment."),
                         style = MaterialTheme.typography.bodySmall)
                     key(scan.id, scan.revision) {
-                        SmartScanOcrEvidence(scan.ocrText, en)
+                        if (scan.ocrText.isNotBlank() || scan.ocrStatus == "NoEvidence") {
+                            SmartScanOcrEvidence(scan.ocrText, en)
+                        }
+                        SmartScanOcrAction(scan.ocrStatus, en, !ocrRequestBusy,
+                            onRequest = {
+                                ocrRequestBusy = true; ocrRequestFailed = false
+                                scope.launch {
+                                    try { ocrRequestFailed = !jobs.requestOcr(id, scan.revision) }
+                                    catch (c: kotlinx.coroutines.CancellationException) { throw c }
+                                    catch (_: Exception) { ocrRequestFailed = true }
+                                    finally { ocrRequestBusy = false }
+                                }
+                            },
+                            onCancel = {
+                                scope.launch {
+                                    try { jobs.cancelOcr(id, scan.revision, scan.ocrToken) }
+                                    catch (c: kotlinx.coroutines.CancellationException) { throw c }
+                                    catch (_: Exception) { ocrRequestFailed = true }
+                                }
+                            })
+                        if (ocrRequestFailed) Text(t("स्थानीय OCR नहीं शुरू हुआ। फिर कोशिश करें।", "Local OCR could not start. Try again."))
                     }
                 }
                 SmartScanPhase.FAILED, SmartScanPhase.CANCELLED -> {
@@ -151,8 +174,8 @@ internal fun SmartScanChatCard(conversation: Conversation, settings: Settings, l
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text(t("इस फ़ोटो को NVIDIA भेजें?", "Send this photo to NVIDIA?")) },
-        text = { Text(t("केवल इस चैट की समीक्षा की गई फ़ोटो (GPS/EXIF हटाकर) भेजी जाएगी। अनुमति वापस ले सकते हैं।",
-            "Only the reviewed image in this chat, stripped of GPS/EXIF, will be sent. This permits photo context in this chat until revoked.")) },
+        text = { Text(t("केवल इस चैट की समीक्षा की गई फ़ोटो (GPS/EXIF हटाकर) NVIDIA को जाएगी। पहचान योग्य व्यक्ति, निजी दस्तावेज़ या गोपनीय जानकारी वाली फ़ोटो न भेजें। खाते की सेवा-शर्तें, उपलब्धता और ट्रायल पात्रता अलग हो सकती हैं। अनुमति वापस ले सकते हैं।",
+            "Only the reviewed image in this chat, stripped of GPS/EXIF, will be sent to NVIDIA. Do not send identifiable people, personal documents or confidential information. Account terms, availability and trial eligibility may vary. This permits photo context in this chat until revoked.")) },
         confirmButton = { TextButton(enabled = canStart && !busy, onClick = {
             confirm = false; busy = true
             scope.launch {
@@ -199,4 +222,31 @@ internal fun SmartScanOcrEvidence(rawText: String, english: Boolean) {
             }
         },
     )
+}
+
+/** Separate action; displaying or reopening a normal scan never starts OCR. */
+@Composable
+internal fun SmartScanOcrAction(status: String, english: Boolean, enabled: Boolean,
+    onRequest: () -> Unit, onCancel: () -> Unit) {
+    fun t(hi: String, en: String) = if (english) en else hi
+    when (status) {
+        "Queued", "Running" -> {
+            Text(t("आपके अनुरोध पर पाठ पढ़ा जा रहा है…", "Reading text on your request…"),
+                style = MaterialTheme.typography.bodySmall)
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("smart_scan_ocr_cancel")) { Text(t("रोकें", "Stop")) }
+        }
+        "", "NotRequested", "Failed", "NoEvidence" -> {
+            if (status == "Failed") Text(t("OCR नहीं चला। दुबारा कोशिश करें।", "OCR did not complete. Try again."))
+            else if (status != "NoEvidence") Text(t("सामान्य फ़ोटो जाँच में OCR नहीं चलता। पाठ पढ़ना अलग विकल्प है।",
+                "Normal photo recognition does not run OCR. Reading text is a separate option."),
+                style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = onRequest, enabled = enabled,
+                modifier = Modifier.fillMaxWidth().testTag("smart_scan_ocr_request")) {
+                Text(if (status == "NoEvidence" || status == "Failed") t("OCR फिर चलाएँ", "Retry OCR")
+                    else t("फ़ोटो का पाठ पढ़ें (OCR)", "Read photo text (OCR)"))
+            }
+        }
+        else -> Unit
+    }
 }

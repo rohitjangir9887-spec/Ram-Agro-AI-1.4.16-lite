@@ -137,15 +137,20 @@ import me.rerere.ai.provider.NvidiaKeyInputException
 import me.rerere.ai.provider.buildEffectiveApiKeyPool
 import me.rerere.ai.provider.legacyApiKey
 import me.rerere.ai.provider.NvidiaModelHealth
+import me.rerere.ai.provider.NvidiaInferenceMode
+import me.rerere.ai.provider.NvidiaCapabilityRegistry
+import me.rerere.ai.provider.NvidiaHealth
 import me.rerere.ai.provider.isNvidiaNim
 import me.rerere.ai.util.KeyRequestException
 import me.rerere.ai.provider.hasNvidiaContent
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
+import me.rerere.rikkahub.FarmerEditionPolicy
 import me.rerere.ai.provider.isNvidiaAuto
 import me.rerere.ai.provider.supportsNvidiaOmniAudio
 import me.rerere.ai.provider.supportsNvidiaVideo
 import me.rerere.rikkahub.service.nvidia.ProbeRow
 import me.rerere.rikkahub.service.nvidia.ProbeStatus
+import me.rerere.rikkahub.service.nvidia.NvidiaModelHealthService
 import me.rerere.ai.provider.isNvidiaTextCandidate
 import me.rerere.ai.provider.nvidiaAutoModel
 import me.rerere.ai.provider.ModelAbility
@@ -448,9 +453,19 @@ fun SettingProviderDetailPage(id: Uuid, recoveryAssistantId: Uuid? = null, vm: S
     val settings by vm.settings.collectAsStateWithLifecycle()
     val navController = LocalNavController.current
     val pendingEdit by vm.pendingProviderEdit.collectAsStateWithLifecycle()
-    val storedProvider = settings.providers.find { it.id == id } ?: return
+    val storedProvider = settings.providers.find { it.id == id }
+    // Saved/deep-linked legacy routes must not expose other providers or their secrets.
+    if (storedProvider == null || (!FarmerEditionPolicy.legacyIntegrationEnabled &&
+            preferredNvidiaManagementProvider(settings)?.id != id)) {
+        SettingProviderPage(vm = vm)
+        return
+    }
     // Show the unsaved edit while its debounced save is pending, so both tabs build on it.
-    val provider = pendingEdit?.takeIf { it.id == id } ?: storedProvider
+    val provider = if (FarmerEditionPolicy.legacyIntegrationEnabled) {
+        pendingEdit?.takeIf { it.id == id } ?: storedProvider
+    } else {
+        allowedPendingNvidiaManagementEdit(settings, pendingEdit) ?: storedProvider
+    }
     val providerLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(id, providerLifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -463,7 +478,7 @@ fun SettingProviderDetailPage(id: Uuid, recoveryAssistantId: Uuid? = null, vm: S
             vm.flushProviderEditNow()
         }
     }
-    val pager = rememberPagerState { 2 }
+    val pager = rememberPagerState { if (FarmerEditionPolicy.legacyIntegrationEnabled) 2 else 1 }
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
     val context = LocalContext.current
@@ -483,7 +498,9 @@ fun SettingProviderDetailPage(id: Uuid, recoveryAssistantId: Uuid? = null, vm: S
             providerManager.getProviderByType(savedProvider).listModels(savedProvider)
         }
     }
-    val onEdit = { newProvider: ProviderSetting ->
+    val onEdit = edit@{ newProvider: ProviderSetting ->
+        if (!FarmerEditionPolicy.legacyIntegrationEnabled &&
+            !isAllowedNvidiaConnectionEdit(storedProvider, newProvider)) return@edit
         isSaving = true
         savingResetJob?.cancel()
         val savedKey = newProvider.hasNewNvidiaSecretComparedWith(provider)
@@ -530,6 +547,11 @@ fun SettingProviderDetailPage(id: Uuid, recoveryAssistantId: Uuid? = null, vm: S
                     }
                 },
                 actions = {
+                    if (FarmerEditionPolicy.legacyIntegrationEnabled) {
+                        ConnectionTesterButton(provider, activeModelId, autoIsActive, useAutomatic)
+                    }
+                    // This explicit farmer connection screen is not a credential export surface.
+                    if (FarmerEditionPolicy.legacyIntegrationEnabled) {
                     val shareSheetState = rememberShareSheetState()
                     ShareSheet(shareSheetState)
 
@@ -561,8 +583,6 @@ fun SettingProviderDetailPage(id: Uuid, recoveryAssistantId: Uuid? = null, vm: S
                         )
                     }
 
-                    ConnectionTesterButton(provider, activeModelId, autoIsActive, useAutomatic)
-
                     IconButton(
                         onClick = {
                             if (provider.apiKeyPool.isNotEmpty()) {
@@ -573,6 +593,7 @@ fun SettingProviderDetailPage(id: Uuid, recoveryAssistantId: Uuid? = null, vm: S
                         }
                     ) {
                         Icon(Icons.Rounded.Share, null)
+                    }
                     }
                 }
             )
@@ -620,7 +641,7 @@ fun SettingProviderDetailPage(id: Uuid, recoveryAssistantId: Uuid? = null, vm: S
                                 )
                             }
 
-                            Box(
+                            if (FarmerEditionPolicy.legacyIntegrationEnabled) Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .then(
@@ -666,10 +687,18 @@ fun SettingProviderDetailPage(id: Uuid, recoveryAssistantId: Uuid? = null, vm: S
                             },
                             onUseNvidiaAuto = useAutomatic,
                             autoIsActive = autoIsActive,
+                            needsTransportRepair = !FarmerEditionPolicy.legacyIntegrationEnabled &&
+                                needsNvidiaTransportRepair(storedProvider),
+                            onRepairTransport = {
+                                vm.flushProviderEditNow()
+                                vm.updateSettings { latest -> repairPreferredNvidiaTransport(latest, id) ?: latest }
+                            },
                             onEdit = {
                                 onEdit(it)
                             },
-                            onUpdateTags = { providerWithNewTags, updatedTags ->
+                            onUpdateTags = tags@{ providerWithNewTags, updatedTags ->
+                                if (!FarmerEditionPolicy.legacyIntegrationEnabled &&
+                                    allowedPendingNvidiaManagementEdit(settings, providerWithNewTags) == null) return@tags
                                 // Update the provider first
                                 val updatedProviders = settings.providers.map {
                                     if (it.id == providerWithNewTags.id) providerWithNewTags else it
@@ -684,14 +713,19 @@ fun SettingProviderDetailPage(id: Uuid, recoveryAssistantId: Uuid? = null, vm: S
                                     providerTags = cleanedTags
                                 )
                                 vm.supersedeProviderEdit()
-                                vm.updateSettings(newSettings, base = settings)
+                                vm.updateSettings { latest ->
+                                    val merged = me.rerere.rikkahub.data.datastore.mergeSettingsEdit(settings, newSettings, latest)
+                                    if (FarmerEditionPolicy.legacyIntegrationEnabled ||
+                                        allowedPendingNvidiaManagementEdit(latest, merged.providers.find { it.id == id }) != null) merged
+                                    else latest
+                                }
                             },
                             contentPadding = contentPadding,
                             isSaving = isSaving
                         )
                     }
 
-                    page == 1 -> {
+                    FarmerEditionPolicy.legacyIntegrationEnabled && page == 1 -> {
                         SettingProviderModelPage(
                             provider = provider, autoIsActive = autoIsActive, useAutomatic = useAutomatic,
                             onEdit = onEdit,
@@ -715,6 +749,8 @@ private fun SettingProviderConfigPage(
     onNvidiaSetup: () -> Unit,
     onUseNvidiaAuto: () -> Unit,
     autoIsActive: Boolean,
+    needsTransportRepair: Boolean,
+    onRepairTransport: () -> Unit,
     onEdit: (ProviderSetting) -> Unit,
     onUpdateTags: (ProviderSetting, List<DataTag>) -> Unit,
     contentPadding: PaddingValues = PaddingValues(0.dp),
@@ -722,6 +758,17 @@ private fun SettingProviderConfigPage(
 ) {
     // The parent owns the pending draft and its save handoff. A second local copy
     // synchronized by LaunchedEffect could replay an older provider after a tap.
+    var reviewRepair by remember(provider.id) { mutableStateOf(false) }
+    val english = me.rerere.rikkahub.utils.currentAppLocale().language != "hi"
+    fun t(en: String, hi: String) = if (english) en else hi
+    if (reviewRepair && needsTransportRepair) AlertDialog(
+        onDismissRequest = { reviewRepair = false },
+        title = { Text(t("Repair secure AI connection?", "सुरक्षित AI कनेक्शन ठीक करें?")) },
+        text = { Text(t("Restore the official NVIDIA endpoint. Remove only this account's custom proxy, request headers, request bodies, and provider overrides. Keep model entries, saved API keys, chats, and other settings.",
+            "आधिकारिक NVIDIA एंडपॉइंट बहाल करें। केवल इस खाते के कस्टम प्रॉक्सी, अनुरोध हेडर, बॉडी और प्रदाता ओवरराइड हटेंगे। मॉडल, सेव की गई API कुंजियाँ, चैट और बाकी सेटिंग सुरक्षित रहेंगी।")) },
+        confirmButton = { TextButton(onClick = { reviewRepair = false; onRepairTransport() }) { Text(t("Repair connection", "कनेक्शन ठीक करें")) } },
+        dismissButton = { TextButton(onClick = { reviewRepair = false }) { Text(stringResource(R.string.cancel)) } },
+    )
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -732,6 +779,15 @@ private fun SettingProviderConfigPage(
                 .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 80.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (needsTransportRepair) Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(t("Imported connection needs repair", "पुराने AI कनेक्शन को ठीक करना होगा"),
+                        color = MaterialTheme.colorScheme.error)
+                    Text(t("Unsupported custom network settings block safe AI requests and key editing.",
+                        "असंगत कस्टम नेटवर्क सेटिंग से सुरक्षित AI अनुरोध और कुंजी संपादन रुकते हैं।"))
+                    OutlinedButton(onClick = { reviewRepair = true }) { Text(t("Review repair", "सुधार देखें")) }
+                }
+            }
             Card(
                 shape = me.rerere.rikkahub.ui.theme.AppShapes.CardLarge,
                 colors = CardDefaults.cardColors(
@@ -743,6 +799,8 @@ private fun SettingProviderConfigPage(
                     modifier = Modifier.padding(16.dp),
                     showSavingIndicator = isSaving,
                     showSubscriptionAccount = false,
+                    showProviderTypeSelector = FarmerEditionPolicy.legacyIntegrationEnabled,
+                    lockOpenAiEndpoint = !FarmerEditionPolicy.legacyIntegrationEnabled,
                     onEdit = {
                         onEdit(it)
                     }
@@ -767,7 +825,12 @@ private fun SettingProviderConfigPage(
                     onSetup = onNvidiaSetup,
                     onUseAuto = onUseNvidiaAuto,
                 )
-                NvidiaHistorySettings(provider.id)
+                // Ordinary farmers can establish fresh account/capability evidence without
+                // unlocking the technical admin screen or sending a user message/photo.
+                if (!FarmerEditionPolicy.legacyIntegrationEnabled && provider is ProviderSetting.OpenAI) {
+                    NvidiaFarmerConnectionCheck(provider)
+                }
+                NvidiaHistorySettings(provider.id, showModelIds = FarmerEditionPolicy.legacyIntegrationEnabled)
                 if (!me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) TechnicalToolHistorySettings()
             }
 
@@ -901,6 +964,81 @@ private fun SettingProviderModelPage(
     )
 }
 
+
+/** The virtual Auto route requires real capability evidence. This explicit, bounded
+ * synthetic check is intentionally reachable through the one-key farmer connection
+ * screen; advanced model names/details remain in the device-confirmed admin screen. */
+@Composable
+private fun NvidiaFarmerConnectionCheck(provider: ProviderSetting.OpenAI) {
+    val service = koinInject<NvidiaModelHealthService>()
+    val scans by service.scans.collectAsStateWithLifecycle()
+    val evidence by NvidiaModelHealth.capabilityResults.collectAsStateWithLifecycle()
+    val changes by NvidiaModelHealth.connectionChanges.collectAsStateWithLifecycle()
+    val revision = remember(provider, changes) { NvidiaModelHealth.capture(provider) }
+    val scan = scans[provider.id.toString()]
+    val summary = farmerConnectionSummary(scan)
+    val modelsWithEvidence = evidence.keys.filter { it.first == provider.id }.map { it.second }.toSet()
+    fun available(mode: NvidiaInferenceMode) = modelsWithEvidence.count { modelId ->
+        NvidiaModelHealth.capabilityStatus(revision, modelId, mode) == NvidiaHealth.WORKING
+    }
+    val textReady = available(NvidiaInferenceMode.TEXT)
+    val photoReady = available(NvidiaInferenceMode.IMAGE)
+    val hasKey = provider.hasSetupKey()
+    val repairNeeded = needsNvidiaTransportRepair(provider)
+    val busyElsewhere = scans.any { (id, other) -> id != provider.id.toString() && other.running }
+    var couldntStart by remember(provider.id, changes) { mutableStateOf(false) }
+    val english = me.rerere.rikkahub.utils.currentAppLocale().language != "hi"
+    fun t(en: String, hi: String) = if (english) en else hi
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(t("AI connection status", "AI कनेक्शन की स्थिति"), style = MaterialTheme.typography.titleMedium)
+            Text(t("Checks use only small test messages and test images, never your chats or crop photos. Trial limits may apply.",
+                "जाँच में केवल छोटे टेस्ट संदेश व टेस्ट फोटो जाते हैं, आपकी चैट या फसल की फोटो नहीं। ट्रायल सीमा लागू हो सकती है।"),
+                style = MaterialTheme.typography.bodySmall)
+            Text(t("Text ready: $textReady · Photo ready: $photoReady",
+                "टेक्स्ट तैयार: $textReady · फोटो तैयार: $photoReady"))
+            Text(t("These counts reflect verified current connection capability only, not a list of all available models. Recheck after a restart if required.",
+                "यह गिनती वर्तमान कनेक्शन की पुष्ट क्षमता है, सभी मॉडलों की सूची नहीं। ऐप दोबारा खुलने पर जरूरत हो तो जाँचें।"),
+                style = MaterialTheme.typography.bodySmall)
+            val status = when (summary.phase) {
+                FarmerConnectionPhase.NOT_CHECKED -> t("Not checked in this session", "इस सत्र में जाँच नहीं हुई")
+                FarmerConnectionPhase.DISCOVERING -> t("Checking account access…", "खाते की अनुमति जाँच रहे हैं…")
+                FarmerConnectionPhase.RUNNING -> t("Checking AI: ${summary.completed}/${summary.total}",
+                    "AI की जाँच: ${summary.completed}/${summary.total}")
+                FarmerConnectionPhase.AUTH_DENIED -> t("Account access was denied. Check your NVIDIA key and permissions.",
+                    "खाते की अनुमति नहीं मिली। NVIDIA API कुंजी और अनुमति जाँचें।")
+                FarmerConnectionPhase.RATE_LIMITED -> t("Request limit reached. Please try again later.", "अनुरोध सीमा पूरी हुई। बाद में फिर कोशिश करें।")
+                FarmerConnectionPhase.CANCELLED -> t("Check stopped.", "जाँच रोकी गई।")
+                FarmerConnectionPhase.DISCOVERY_FAILED -> t("Could not finish account discovery. Previously verified modes may remain available.",
+                    "खाते की पूरी जाँच नहीं हो सकी। पहले पुष्ट क्षमताएँ उपलब्ध रह सकती हैं।")
+                FarmerConnectionPhase.FINISHED -> t("Check finished: ${summary.completed}/${summary.total} checked.",
+                    "जाँच पूरी: ${summary.completed}/${summary.total} जाँचे गए।")
+            }
+            Text(status, style = MaterialTheme.typography.bodySmall)
+            if (scan?.running == true) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                OutlinedButton(onClick = { service.cancel(provider.id.toString(), scan.runId) },
+                    modifier = Modifier.fillMaxWidth()) { Text(t("Stop check", "जाँच रोकें")) }
+            } else {
+                if (!hasKey || !provider.enabled) Text(t("Save and enable your NVIDIA connection first.", "पहले NVIDIA कनेक्शन सेव और चालू करें।"))
+                if (repairNeeded) Text(t("Review the connection repair above first.", "पहले ऊपर दिया कनेक्शन सुधार देखें।"))
+                if (busyElsewhere) Text(t("Another connection check is running.", "दूसरी कनेक्शन जाँच चल रही है।"))
+                Button(
+                    enabled = provider.enabled && hasKey && !repairNeeded && !busyElsewhere,
+                    onClick = {
+                        couldntStart = try { !service.start(provider) }
+                        catch (_: Exception) { true }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(t("Check AI connection", "AI कनेक्शन जाँचें")) }
+                if (couldntStart) Text(t("The check could not start. Verify the connection or retry later.",
+                    "जाँच शुरू नहीं हो सकी। कनेक्शन की पुष्टि करें या बाद में फिर कोशिश करें।"),
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
 @Composable
 private fun ConnectionTesterButton(provider: ProviderSetting, activeModelId: Uuid?, autoIsActive: Boolean, useAutomatic: () -> Unit) {
     var showTestDialog by remember { mutableStateOf(false) }
@@ -915,7 +1053,8 @@ private fun ConnectionTesterButton(provider: ProviderSetting, activeModelId: Uui
     }
     if (showTestDialog) {
         var model by remember(provider, activeModelId) {
-            mutableStateOf(provider.connectionTestSelection(activeModelId))
+            mutableStateOf(if (FarmerEditionPolicy.legacyIntegrationEnabled) provider.connectionTestSelection(activeModelId)
+                else provider.models.firstOrNull { it.isNvidiaAuto() })
         }
         val hostedNvidia = provider.isNvidiaNim()
         val mode = connectionTestMode(
@@ -967,7 +1106,7 @@ private fun ConnectionTesterButton(provider: ProviderSetting, activeModelId: Uui
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    ModelSelector(
+                    if (FarmerEditionPolicy.legacyIntegrationEnabled) ModelSelector(
                         modelId = model?.id,
                         providers = listOf(provider),
                         type = ModelType.CHAT,
@@ -983,7 +1122,7 @@ private fun ConnectionTesterButton(provider: ProviderSetting, activeModelId: Uui
                                 modifier = Modifier.fillMaxWidth(),
                             ) { Text(stringResource(R.string.nim_check_catalog_button)) }
                         }
-                        OutlinedButton(
+                        if (FarmerEditionPolicy.legacyIntegrationEnabled) OutlinedButton(
                             enabled = mode != ConnectionTestMode.NEED_KEY && testState !is UiState.Loading,
                             onClick = {
                                 showTestDialog = false
@@ -1056,7 +1195,7 @@ private fun ConnectionTesterButton(provider: ProviderSetting, activeModelId: Uui
             }
         )
     }
-    if (showAllTests && provider is ProviderSetting.OpenAI && provider.isNvidiaNim()) {
+    if (FarmerEditionPolicy.legacyIntegrationEnabled && showAllTests && provider is ProviderSetting.OpenAI && provider.isNvidiaNim()) {
         NvidiaModelHealthDialog(provider = provider, onDismiss = { showAllTests = false })
     }
 }
@@ -1082,7 +1221,7 @@ private fun nvidiaCheckErrorText(error: Throwable, mode: ConnectionTestMode): In
 }
 
 @Composable
-private fun NvidiaModelHealthDialog(
+internal fun NvidiaModelHealthDialog(
     provider: ProviderSetting.OpenAI,
     onDismiss: () -> Unit,
 ) {
@@ -1094,10 +1233,16 @@ private fun NvidiaModelHealthDialog(
     val scan = scans[id]
     val running = scan?.running == true
     val busyElsewhere = scans.any { (other, state) -> other != id && state.running }
-    val rows = scan?.rows ?: run {
-        (provider.models + provider.nvidiaAutoCandidates).filter { it.isNvidiaTextCandidate() }
-            .distinctBy { it.modelId }.sortedBy { it.modelId }.map { ProbeRow(it) }
+    val advertised = NvidiaCapabilityRegistry.entries.filter { it.ordinaryChatCandidate }
+    val configured = provider.models + provider.nvidiaAutoCandidates
+    val eligibleRows = scan?.rows.orEmpty().filter { it.model.modelId.lowercase() in NvidiaCapabilityRegistry.automaticChatIds }
+    val rows = advertised.map { entry ->
+        eligibleRows.firstOrNull { it.model.modelId.equals(entry.modelId, true) }
+            ?: ProbeRow(configured.firstOrNull { it.modelId.equals(entry.modelId, true) } ?: Model(modelId = entry.modelId))
     }
+    val capabilityResults by NvidiaModelHealth.capabilityResults.collectAsStateWithLifecycle()
+    val connectionChanges by NvidiaModelHealth.connectionChanges.collectAsStateWithLifecycle()
+    val revision = remember(provider, connectionChanges) { NvidiaModelHealth.capture(provider) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -1111,11 +1256,11 @@ private fun NvidiaModelHealthDialog(
         title = { Text("NVIDIA model health") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Tests real API text replies, two models at a time. Image/audio/video and tools are listed from metadata, not tested. Uses your NVIDIA API allowance.",
+                Text("Checks only the five registered chat deployments, one model at a time: synthetic text, eligible test image, and a no-op tool request (never executed). Video/audio are not tested. Uses your NVIDIA trial/account allowance; no chats or crop photos are used. Capability evidence expires after 24 hours or process restart.",
                     style = MaterialTheme.typography.bodySmall)
                 if (running) {
                     LinearProgressIndicator(progress = {
-                        if (rows.isEmpty()) 0f else (scan?.completed ?: 0).toFloat() / rows.size
+                        if (eligibleRows.isEmpty()) 0f else ((scan?.completed ?: 0).toFloat() / eligibleRows.size).coerceIn(0f, 1f)
                     }, modifier = Modifier.fillMaxWidth())
                     Text(if (foregroundId == (id to scan?.runId)) "Running in background • Close without canceling"
                         else "Running • Closing the window does not cancel. Android may interrupt the app.",
@@ -1138,22 +1283,24 @@ private fun NvidiaModelHealthDialog(
                 }
                 if (scan?.cancelled == true) Text("Stopped. Completed checks are kept; remaining models were not tested.",
                     style = MaterialTheme.typography.bodySmall)
-                if (!running && scan != null && !scan.discoveryFailed && scan.stopReason == null && rows.isEmpty()) {
+                if (!running && scan != null && !scan.discoveryFailed && scan.stopReason == null && eligibleRows.isEmpty()) {
                     Text(stringResource(R.string.nim_no_chat_deployments))
                 }
-                if (rows.isNotEmpty()) Text("${scan?.completed ?: 0} / ${rows.size} tested", style = MaterialTheme.typography.labelLarge)
-                if (!running && rows.isNotEmpty() && rows.all { it.status == ProbeStatus.UNAVAILABLE }) Text(
+                if (eligibleRows.isNotEmpty()) Text("${scan?.completed ?: 0} / ${eligibleRows.size} discovered eligible models checked", style = MaterialTheme.typography.labelLarge)
+                if (!running && eligibleRows.isNotEmpty() && eligibleRows.all { it.status == ProbeStatus.UNAVAILABLE }) Text(
                     "Every tested model returned Not Found (404/410). Check exact API model IDs and the hosted /v1/chat/completions endpoint. These are not timeout failures.",
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     items(rows, key = { it.model.modelId }) { row ->
-                        val stale = row.checkedAt?.let { now - it >= 5 * 60_000 } == true
+                        val stale = row.checkedAt?.let { now < it || now - it >= 24 * 60 * 60_000L } == true
+                        val inScan = eligibleRows.any { it.model.modelId.equals(row.model.modelId, true) }
                         val label = when (row.status) {
-                            ProbeStatus.WAITING -> if (running) "Queued" else "Not tested"
+                            ProbeStatus.WAITING -> if (scan != null && !scan.discovering && !scan.discoveryFailed && !inScan)
+                                "Not in discovered eligible list" else if (running) "Queued" else "Not tested"
                             ProbeStatus.TESTING -> "Testing…"
                             ProbeStatus.RETRYING -> "Retrying once…"
-                            ProbeStatus.WORKING -> "Working — text replied"
+                            ProbeStatus.WORKING -> "Text fixture verified — check capability rows below"
                             ProbeStatus.REASONING_ONLY -> "Responded — reasoning only"
                             ProbeStatus.EMPTY_RESPONSE -> "Replied without visible text"
                             ProbeStatus.AUTH_ERROR -> "Access denied / key error"
@@ -1166,17 +1313,20 @@ private fun NvidiaModelHealthDialog(
                             ProbeStatus.STOPPED -> "Not completed"
                         }
                         val model = row.model
-                        val caps = buildList {
-                            add("Text")
-                            if (Modality.IMAGE in model.inputModalities) add("Image")
-                            if (Modality.AUDIO in model.inputModalities || model.modelId.supportsNvidiaOmniAudio()) add("Audio")
-                            if (model.supportsNvidiaVideo()) add("Video")
-                            if (ModelAbility.TOOL in model.abilities) add("Tools")
-                        }.joinToString(" · ")
+                        val advertisedModel = advertised.firstOrNull { it.modelId.equals(model.modelId, true) }
+                        val caps = advertisedModel?.inputMedia?.joinToString(" · ") { it.name } ?: "Unknown"
+                        val actual = listOf(NvidiaInferenceMode.TEXT, NvidiaInferenceMode.IMAGE, NvidiaInferenceMode.TOOL)
+                            .joinToString(" · ") { mode ->
+                                val current = NvidiaModelHealth.capabilityStatus(revision, model.modelId, mode)
+                                val checked = capabilityResults[Triple(provider.id, model.modelId.lowercase(), mode)]
+                                val status = if (checked != null && current != null) current.name else "NOT VERIFIED"
+                                "${mode.name}: $status"
+                            }
                         Column(Modifier.fillMaxWidth()) {
                             Text(model.modelId, style = MaterialTheme.typography.bodySmall)
-                            Text(caps, style = MaterialTheme.typography.labelSmall,
+                            Text("Listed modalities: $caps; video/audio not checked", style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(actual, style = MaterialTheme.typography.labelSmall)
                             Text(buildString {
                                 append(if (stale) "Stale • $label" else label)
                                 row.latencyMs?.let { append(" · "); append(it / 1000); append("s") }
@@ -1199,7 +1349,7 @@ private fun NvidiaModelHealthDialog(
                         me.rerere.rikkahub.service.nvidia.NvidiaProbeForegroundService.keepRunning(context, id, started.runId)
                     }
                 }
-            }, enabled = !running && !busyElsewhere) { Text("Test all") }
+            }, enabled = !running && !busyElsewhere && provider.enabled && provider.hasSetupKey() && !needsNvidiaTransportRepair(provider)) { Text("Check eligible models") }
         },
         dismissButton = {
             Row {

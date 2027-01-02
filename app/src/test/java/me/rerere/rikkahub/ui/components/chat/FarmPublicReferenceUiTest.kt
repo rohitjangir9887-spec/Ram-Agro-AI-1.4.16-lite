@@ -78,6 +78,8 @@ class FarmPublicReferenceUiTest {
         assertEquals("Cynodon dactylon", pictureTopic("यह दूब घास हो सकती है।"))
         assertNull(pictureTopic("घास"))
         assertNull(pictureTopic("Bermuda grass and rice"))
+        assertEquals(listOf("Cynodon dactylon", "Oryza sativa"), pictureTopics("Bermuda grass and rice"))
+        assertTrue(pictureTopics("private chat GPS 27.123 and grass").isEmpty())
         assertTrue(referenceLabel("Cynodon dactylon", true).contains("दूब"))
         assertEquals("Unknown", referenceLabel("Unknown", true))
     }

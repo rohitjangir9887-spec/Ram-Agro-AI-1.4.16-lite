@@ -48,6 +48,7 @@ class IosPlatformHttpClient(
                             message = "HTTP ${response.status.value}",
                             statusCode = response.status.value,
                             body = body,
+                            retryAfter = response.headers["Retry-After"]?.take(128),
                         ),
                     )
                     return@execute

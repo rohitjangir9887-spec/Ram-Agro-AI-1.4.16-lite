@@ -221,6 +221,8 @@ class SettingVM internal constructor(
      * saved after a short pause, applied to the latest settings so other changes aren't lost.
      */
     fun editProvider(provider: me.rerere.ai.provider.ProviderSetting) {
+        if (!me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled &&
+            allowedPendingNvidiaManagementEdit(settingsStore.settingsFlow.value, provider) == null) return
         val old = _pendingProviderEdit.value?.takeIf { it.id == provider.id }
             ?: settings.value.providers.firstOrNull { it.id == provider.id }
         nvidiaHealth.connectionEdited(old, provider)
@@ -247,10 +249,22 @@ class SettingVM internal constructor(
     private fun enqueueProviderFlush(): kotlinx.coroutines.Deferred<Pair<Settings, Settings>>? {
         val pending = _pendingProviderEdit.value ?: return null
         providerSaveJob?.cancel()
+        if (!me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled &&
+            allowedPendingNvidiaManagementEdit(settingsStore.settingsFlow.value, pending) == null) {
+            _pendingProviderEdit.compareAndSet(pending, null)
+            pendingProviderBase = null
+            return null
+        }
         val base = pendingProviderBase ?: pending
         val result = settingsStore.enqueueUpdate { latest ->
-            latest.copy(providers = latest.providers.map {
-                if (it.id == pending.id) me.rerere.rikkahub.data.datastore.mergeProviderEdit(base, pending, it) else it
+            if (!me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled &&
+                allowedPendingNvidiaManagementEdit(latest, pending) == null) latest
+            else latest.copy(providers = latest.providers.map { current ->
+                if (current.id != pending.id) current else {
+                    val merged = me.rerere.rikkahub.data.datastore.mergeProviderEdit(base, pending, current)
+                    if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled ||
+                        allowedPendingNvidiaManagementEdit(latest, merged) != null) merged else current
+                }
             })
         }
         _pendingProviderEdit.compareAndSet(pending, null)

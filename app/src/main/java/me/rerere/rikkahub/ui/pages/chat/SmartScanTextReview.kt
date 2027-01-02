@@ -118,7 +118,7 @@ import kotlin.uuid.Uuid
                         modifier = Modifier.testTag("smart_scan_text_include_prior"))
                     Text(t("पिछले AI उत्तर का छोटा अंश शामिल करें (पहले समीक्षा करें)", "Include a short excerpt of the prior AI answer (review first)"))
                 }
-                if (scan.ocrText.isNotBlank()) Row {
+                if (scan.ocrStatus == "Success" && scan.ocrText.isNotBlank()) Row {
                     Checkbox(checked = includeOcr, onCheckedChange = { includeOcr = it }, enabled = !busy,
                         modifier = Modifier.testTag("smart_scan_text_include_ocr"))
                     Text(t("OCR अंश शामिल करें (नीचे पढ़कर निजी जानकारी जाँचें)", "Include OCR excerpt (check the preview for private information)"))

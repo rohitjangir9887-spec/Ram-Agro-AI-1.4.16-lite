@@ -27,13 +27,21 @@ class FarmLocalVisionInstrumentedTest {
             canvas.drawText("नमस्ते",75f,420f,paint)
             image.outputStream().use { assertTrue(bmp.compress(Bitmap.CompressFormat.JPEG,95,it)) }
             val started = SystemClock.elapsedRealtime()
-            val result = FarmLocalVision.analyze(ctx,android.net.Uri.fromFile(image).toString(),"hi")
-            Log.i("RamAgroVisionTest", "Synthetic bundled OCR/label elapsedMs=${SystemClock.elapsedRealtime()-started}")
+            val uri = android.net.Uri.fromFile(image).toString()
+            val visual = FarmLocalVision.analyze(ctx, uri, "hi")
+            assertEquals(FarmLocalVisionStatus.NotRequested,visual.ocrStatus)
+            assertTrue(visual.ocrText.isEmpty())
+            assertTrue(visual.labels.all { it.score in 0.6f..1f }); assertNotEquals(FarmLocalVisionStatus.Failed,visual.labelsStatus)
+            val result = FarmLocalVision.analyze(ctx, uri, "hi", FarmLocalVisionMode.OcrOnly)
+            Log.i("RamAgroVisionTest", "Synthetic visual then explicit bundled OCR elapsedMs=${SystemClock.elapsedRealtime()-started}")
             assertEquals(FarmLocalVisionStatus.Success,result.ocrStatus)
             assertTrue(result.ocrText.uppercase().contains("WHEAT")); assertTrue(result.ocrText.any { it in '\u0900'..'\u097f' })
-            assertTrue(result.labels.all { it.score in 0.6f..1f }); assertNotEquals(FarmLocalVisionStatus.Failed,result.labelsStatus)
+            assertEquals(FarmLocalVisionStatus.NotRequested,result.labelsStatus)
+            assertTrue(result.labels.isEmpty())
             val blocked = FarmLocalVision.analyze(ctx,"https://invalid.example/image.jpg","en")
-            assertEquals(FarmLocalVisionStatus.Failed,blocked.ocrStatus); assertEquals(FarmLocalVisionStatus.Failed,blocked.labelsStatus)
+            assertEquals(FarmLocalVisionStatus.NotRequested,blocked.ocrStatus); assertEquals(FarmLocalVisionStatus.Failed,blocked.labelsStatus)
+            val blockedOcr = FarmLocalVision.analyze(ctx,"https://invalid.example/image.jpg","en",FarmLocalVisionMode.OcrOnly)
+            assertEquals(FarmLocalVisionStatus.Failed,blockedOcr.ocrStatus); assertEquals(FarmLocalVisionStatus.NotRequested,blockedOcr.labelsStatus)
         } finally { bmp.recycle(); image.delete() }
     }
 }

@@ -115,6 +115,7 @@ fun ProviderConfigure(
     showSubscriptionAccount: Boolean = true,
     enabledToggleEnabled: Boolean = true,
     enabledSupportingText: String? = null,
+    lockOpenAiEndpoint: Boolean = false,
     onEdit: (provider: ProviderSetting) -> Unit
 ) {
     val context = LocalContext.current
@@ -242,7 +243,7 @@ fun ProviderConfigure(
                 if (provider.subscriptionAccount != null) {
                     if (showSubscriptionAccount) SubscriptionAccountCard(provider, onEdit)
                 } else {
-                    ProviderConfigureOpenAI(provider, onEdit)
+                    ProviderConfigureOpenAI(provider, lockOpenAiEndpoint, onEdit)
                 }
             }
 
@@ -694,6 +695,7 @@ private fun ColumnScope.ProviderConfigureComfyUI(
 @Composable
 private fun ColumnScope.ProviderConfigureOpenAI(
     provider: ProviderSetting.OpenAI,
+    lockOpenAiEndpoint: Boolean,
     onEdit: (provider: ProviderSetting.OpenAI) -> Unit
 ) {
     val latestProvider by rememberUpdatedState(provider)
@@ -705,6 +707,10 @@ private fun ColumnScope.ProviderConfigureOpenAI(
         modifier = Modifier.fillMaxWidth()
     )
 
+    if (lockOpenAiEndpoint) {
+        Text("https://integrate.api.nvidia.com/v1", style = MaterialTheme.typography.bodySmall)
+        return
+    }
     val openCode = me.rerere.ai.provider.providers.opencode.OpenCodeEndpoint.from(provider.baseUrl)
     if (openCode == null) DebouncedTextField(
         value = provider.baseUrl,

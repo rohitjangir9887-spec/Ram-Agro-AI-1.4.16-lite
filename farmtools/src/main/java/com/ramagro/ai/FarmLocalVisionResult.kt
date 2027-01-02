@@ -3,7 +3,9 @@ package com.ramagro.ai
 import java.util.Locale
 import kotlin.math.roundToInt
 
-enum class FarmLocalVisionStatus { Success, NoEvidence, Partial, Failed }
+enum class FarmLocalVisionStatus { Success, NoEvidence, Partial, Failed, NotRequested }
+/** Ordinary picture recognition never starts the text recognizer. */
+enum class FarmLocalVisionMode { VisualOnly, OcrOnly }
 data class FarmLocalVisionLabel(val name: String, val score: Float)
 data class FarmLocalVisionResult(
     val ocrText: String,
@@ -12,7 +14,9 @@ data class FarmLocalVisionResult(
     val labelsStatus: FarmLocalVisionStatus,
     val summary: String,
 ) {
-    val isPartial: Boolean get() = ocrStatus == FarmLocalVisionStatus.Partial || labelsStatus == FarmLocalVisionStatus.Partial || ((ocrStatus == FarmLocalVisionStatus.Failed) != (labelsStatus == FarmLocalVisionStatus.Failed))
+    val isPartial: Boolean get() = ocrStatus == FarmLocalVisionStatus.Partial || labelsStatus == FarmLocalVisionStatus.Partial ||
+        (ocrStatus != FarmLocalVisionStatus.NotRequested && labelsStatus != FarmLocalVisionStatus.NotRequested &&
+            ((ocrStatus == FarmLocalVisionStatus.Failed) != (labelsStatus == FarmLocalVisionStatus.Failed)))
 }
 internal object FarmLocalVisionFormat {
     const val MAX_OCR = 6000
@@ -31,23 +35,26 @@ internal object FarmLocalVisionFormat {
             append(ch)
         }
     }
-    fun result(rawText: String?, rawLabels: List<FarmLocalVisionLabel>?, language: String): FarmLocalVisionResult {
+    fun result(rawText: String?, rawLabels: List<FarmLocalVisionLabel>?, language: String,
+        readText: Boolean = true, labelImage: Boolean = true): FarmLocalVisionResult {
         val hi = language.lowercase(Locale.ROOT).startsWith("hi")
-        val text = rawText.orEmpty().trim().take(MAX_OCR)
-        val labels = rawLabels.orEmpty().asSequence().filter { it.name.isNotBlank() && it.name.length <= 100 && it.score.isFinite() && it.score in 0.60f..1f }
+        val text = if (readText) rawText.orEmpty().trim().take(MAX_OCR) else ""
+        val labels = (if (labelImage) rawLabels.orEmpty() else emptyList()).asSequence().filter { it.name.isNotBlank() && it.name.length <= 100 && it.score.isFinite() && it.score in 0.60f..1f }
             .sortedByDescending { it.score }.distinctBy { it.name.lowercase(Locale.ROOT) }.take(5).toList()
-        val os = if (rawText == null) FarmLocalVisionStatus.Failed else if (text.isEmpty()) FarmLocalVisionStatus.NoEvidence else FarmLocalVisionStatus.Success
-        val ls = if (rawLabels == null) FarmLocalVisionStatus.Failed else if (labels.isEmpty()) FarmLocalVisionStatus.NoEvidence else FarmLocalVisionStatus.Success
+        val os = if (!readText) FarmLocalVisionStatus.NotRequested else if (rawText == null) FarmLocalVisionStatus.Failed else if (text.isEmpty()) FarmLocalVisionStatus.NoEvidence else FarmLocalVisionStatus.Success
+        val ls = if (!labelImage) FarmLocalVisionStatus.NotRequested else if (rawLabels == null) FarmLocalVisionStatus.Failed else if (labels.isEmpty()) FarmLocalVisionStatus.NoEvidence else FarmLocalVisionStatus.Success
         val summary = buildString {
             appendLine(if (hi) "**फ़ोन पर हुई प्रारंभिक फ़ोटो जाँच**" else "**Initial on-device photo scan**")
             appendLine(if (hi) "**चित्र में पढ़ा गया पाठ**" else "**Text read from image**")
             appendLine(when (os) {
+                FarmLocalVisionStatus.NotRequested -> if (hi) "OCR अलग विकल्प है; अभी नहीं चलाया गया।" else "OCR is a separate option and was not run."
                 FarmLocalVisionStatus.Failed -> if (hi) "अभी पाठ नहीं पढ़ सके। दोबारा कोशिश करें।" else "Could not read text now. Try again."
                 FarmLocalVisionStatus.NoEvidence -> if (hi) "पढ़ने योग्य पाठ नहीं मिला।" else "No readable text found."
                 else -> text.lines().joinToString("\n") { "> " + literal(it) } + if (rawText.orEmpty().trim().length > MAX_OCR) (if (hi) "\n[लंबा पाठ सीमित किया गया]" else "\n[Long text truncated]") else ""
             })
             appendLine(if (hi) "**सामान्य चित्र संकेत**" else "**General image clues**")
             appendLine(when(ls) {
+                FarmLocalVisionStatus.NotRequested -> if (hi) "केवल OCR अनुरोध था।" else "Only OCR was requested."
                 FarmLocalVisionStatus.Failed -> if (hi) "चित्र पहचान अभी उपलब्ध नहीं।" else "Image labeling unavailable now."
                 FarmLocalVisionStatus.NoEvidence -> if (hi) "पर्याप्त स्पष्ट संकेत नहीं मिले।" else "No sufficiently clear labels found."
                 else -> labels.joinToString(", ") { literal(it.name) }

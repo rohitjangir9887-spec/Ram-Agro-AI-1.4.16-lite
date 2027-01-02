@@ -2,6 +2,7 @@ package me.rerere.rikkahub.data.ai
 
 import org.junit.Assert.*
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 class FarmPublicReferenceTest {
     @Test fun onlyExactStaticPublicBinomialAndNoPrivateTextLeavesDevice() {
@@ -96,4 +97,67 @@ class FarmPublicReferenceTest {
         assertFalse(FarmPublicReference.validImageHeader(ByteArray(1_048_577), "image/png"))
         assertFalse(FarmPublicReference.validImageHeader(byteArrayOf(1,2,3), "image/png"))
     }
+    @Test fun categoryEndpointIsAnExactAllowlistedPublicNameAndBounded() {
+        val category = checkNotNull(FarmPublicReference.commonsCategoryEndpoint("Triticum aestivum"))
+        assertTrue(category.contains("gcmtitle=Category%3ATriticum+aestivum"))
+        assertTrue(category.contains("gcmnamespace=6"))
+        assertTrue(category.contains("gcmtype=file"))
+        assertTrue(category.contains("gcmlimit=18"))
+        assertTrue(category.contains("maxlag=5"))
+        assertNull(FarmPublicReference.commonsCategoryEndpoint("Triticum aestivum private GPS"))
+        val busy = FarmPublicReference.commonsBatch("Triticum aestivum", """{"error":{"code":"maxlag"}}""")
+        assertFalse(busy.allowSecondRequest)
+        assertTrue(busy.photos.isEmpty())
+        assertFalse(FarmPublicReference.commonsBatch("Triticum aestivum", "malformed").allowSecondRequest)
+        listOf(
+            """{"foo":"bar"}""",
+            """{"query":{"pages":[]}}""",
+            """{"query":{"pages":{"1":"bad"}}}""",
+            """{"batchcomplete":"","query":{"pages":null}}""",
+            """{"batchcomplete":"","foo":"bar"}""",
+            """{"error":{"code":"ratelimited"},"query":{"pages":{}}}""",
+        ).forEach { malformed ->
+            assertFalse(FarmPublicReference.commonsBatch("Triticum aestivum", malformed).allowSecondRequest)
+        }
+        assertTrue(FarmPublicReference.commonsBatch("Triticum aestivum", """{"query":{"pages":{}}}""").allowSecondRequest)
+        assertTrue(FarmPublicReference.commonsBatch("Triticum aestivum", """{"batchcomplete":""}""").allowSecondRequest)
+        assertTrue(FarmPublicReference.commonsBatch("Triticum aestivum", """{"batchcomplete":"","servedby":"mw"}""").allowSecondRequest)
+    }
+
+    @Test fun categoryFirstSearchFallbackDeduplicatesAndNeverRetriesRateLimit() = runBlocking {
+        val name = "Triticum aestivum"
+        val one = FarmPublicReference.PublicPhoto("https://upload.wikimedia.org/one", "https://commons.wikimedia.org/wiki/File:one", "A", "CC BY 4.0")
+        val two = FarmPublicReference.PublicPhoto("https://upload.wikimedia.org/two", "https://commons.wikimedia.org/wiki/File:two", "B", "CC BY 4.0")
+        val calls = mutableListOf<String>()
+        val photos = FarmPublicReference.lookupPhotos(name, 3) { n, url ->
+            assertEquals(name, n)
+            calls += url
+            if (url.contains("categorymembers")) FarmPublicReference.CommonsBatch(listOf(one), true)
+            else FarmPublicReference.CommonsBatch(listOf(one, two), true)
+        }
+        assertEquals(listOf(one, two), photos)
+        assertEquals(2, calls.size)
+        assertTrue(calls.first().contains("categorymembers"))
+        assertTrue(calls.last().contains("generator=search"))
+        calls.clear()
+        val noRetry = FarmPublicReference.lookupPhotos(name, 3) { _, url ->
+            calls += url
+            FarmPublicReference.CommonsBatch(emptyList(), false)
+        }
+        assertTrue(noRetry.isEmpty())
+        assertEquals(1, calls.size)
+        calls.clear()
+        assertEquals(listOf(one), FarmPublicReference.lookupPhotos(name, 1) { _, url ->
+            calls += url
+            FarmPublicReference.CommonsBatch(listOf(one), true)
+        })
+        assertEquals(1, calls.size)
+        calls.clear()
+        assertTrue(FarmPublicReference.lookupPhotos("private location", 3) { _, url ->
+            calls += url
+            error("Private query reached a public endpoint")
+        }.isEmpty())
+        assertTrue(calls.isEmpty())
+    }
+
 }

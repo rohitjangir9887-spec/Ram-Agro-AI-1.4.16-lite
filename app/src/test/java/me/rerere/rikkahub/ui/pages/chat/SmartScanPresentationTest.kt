@@ -38,4 +38,16 @@ class SmartScanPresentationTest {
         compose.onNodeWithText("No readable text found.").assertExists()
         compose.onNodeWithTag("smart_scan_ocr_expand").assertDoesNotExist()
     }
+
+    @Test fun normalScanShowsSeparateOcrActionAndNeverStartsItOnComposition() {
+        var requests = 0
+        compose.setContent { MaterialTheme { Column {
+            SmartScanOcrAction("NotRequested", true, true, onRequest = { requests++ }, onCancel = {})
+        } } }
+        compose.waitForIdle()
+        compose.runOnIdle { org.junit.Assert.assertEquals(0, requests) }
+        compose.onNodeWithTag("smart_scan_ocr_plain").assertDoesNotExist()
+        compose.onNodeWithTag("smart_scan_ocr_request").performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals(1, requests) }
+    }
 }

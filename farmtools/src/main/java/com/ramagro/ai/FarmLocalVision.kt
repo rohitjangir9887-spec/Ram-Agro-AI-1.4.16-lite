@@ -64,17 +64,21 @@ object FarmLocalVision {
         catch (_: LinkageError) { null }
         catch (_: OutOfMemoryError) { null }
 
-    suspend fun analyze(context: Context, raw: String, language: String): FarmLocalVisionResult = withContext(Dispatchers.IO) {
+    suspend fun analyze(context: Context, raw: String, language: String,
+        mode: FarmLocalVisionMode = FarmLocalVisionMode.VisualOnly): FarmLocalVisionResult = withContext(Dispatchers.IO) {
         if (!busy.compareAndSet(false, true)) throw FarmLocalVisionBusyException()
         var bitmap: Bitmap? = null
         var pending: Task<*>? = null
         try {
-            val decoded = safe { decode(context.applicationContext, raw) } ?: return@withContext FarmLocalVisionFormat.result(null, null, language)
+            val readText = mode == FarmLocalVisionMode.OcrOnly
+            val labelImage = mode == FarmLocalVisionMode.VisualOnly
+            val decoded = safe { decode(context.applicationContext, raw) } ?: return@withContext FarmLocalVisionFormat.result(null, null, language, readText, labelImage)
             bitmap = decoded
             currentCoroutineContext().ensureActive()
             // ImageDecoder applies EXIF orientation. InputImage receives only decoded pixels, not EXIF/GPS or original file bytes.
             val input = InputImage.fromBitmap(decoded, 0)
-            val ocr = safe {
+            // The recognizer is never created or invoked for an ordinary visual scan.
+            val ocr = if (!readText) null else safe {
                 val client = TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
                 val task = try { client.process(input) } catch (t: Throwable) { client.close(); throw t }
                 pending = task
@@ -82,7 +86,7 @@ object FarmLocalVision {
                 task.awaitResult()?.text
             }
             currentCoroutineContext().ensureActive()
-            val labels = if (pending?.isComplete == false) null else safe {
+            val labels = if (!labelImage || pending?.isComplete == false) null else safe {
                 val client = ImageLabeling.getClient(ImageLabelerOptions.Builder().setConfidenceThreshold(0.60f).build())
                 val task = try { client.process(input) } catch (t: Throwable) { client.close(); throw t }
                 pending = task
@@ -90,7 +94,7 @@ object FarmLocalVision {
                 task.awaitResult()?.map { FarmLocalVisionLabel(it.text, it.confidence) }
             }
             currentCoroutineContext().ensureActive()
-            FarmLocalVisionFormat.result(ocr, labels, language)
+            FarmLocalVisionFormat.result(ocr, labels, language, readText, labelImage)
         } finally {
             val held = bitmap
             val task = pending

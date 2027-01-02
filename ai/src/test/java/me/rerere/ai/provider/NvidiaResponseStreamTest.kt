@@ -58,10 +58,10 @@ class NvidiaResponseStreamTest {
         }.toList())
     }
 
-    @Test fun stopsAtFourAndCallerCancellationIsNotFailure() = runBlocking {
+    @Test fun stopsAtPrimaryPlusFourAndCallerCancellationIsNotFailure() = runBlocking {
         val failed = mutableListOf<Int>()
         runCatching { stream((1..9).toList(), failed, mutableListOf()) { flow { error("offline") } }.toList() }
-        assertEquals(listOf(1,2,3,4), failed)
+        assertEquals(listOf(1,2,3,4,5), failed)
         failed.clear()
         val job = launch { stream(listOf(1,2), failed, mutableListOf()) { flow { awaitCancellation() } }.toList() }
         job.cancel(CancellationException("stop")); job.join()

@@ -30,4 +30,14 @@ assert positions == sorted(positions), "AI and public reference controls must pr
 assert 'else Text(scan.ocrText' not in card
 assert 'if (expanded) AlertDialog(' in card
 assert 'mutableStateOf(false)' in card[card.index("internal fun SmartScanOcrEvidence"):card.index("if (expanded) AlertDialog(")]
-print("Retired scanner upload path absent; AI/reference controls precede collapsed OCR")
+vision = (ROOT / "farmtools/src/main/java/com/ramagro/ai/FarmLocalVision.kt").read_text(encoding="utf-8")
+worker = (ROOT / "app/src/main/java/me/rerere/rikkahub/service/scanner/SmartScanWorker.kt").read_text(encoding="utf-8")
+assert "mode: FarmLocalVisionMode = FarmLocalVisionMode.VisualOnly" in vision
+assert "if (!readText) null else safe" in vision
+assert "if (ocrOnly) FarmLocalVisionMode.OcrOnly else FarmLocalVisionMode.VisualOnly" in worker
+assert "smart_scan_ocr_request" in card
+assert "store.ocrInput(job)" in worker and "currentCoroutineContext().ensureActive()" in worker
+jobs = (ROOT / "app/src/main/java/me/rerere/rikkahub/service/scanner/SmartScanJobs.kt").read_text(encoding="utf-8")
+ocr_input = jobs[jobs.index("internal suspend fun ocrInput"):jobs.index("internal suspend fun finish(job")]
+assert ocr_input.count("SmartScanPolicy.currentOcrClaim") == 2 and "receipt(current)" in ocr_input
+print("Retired provider absent; visual-only default, separate explicit OCR, AI/references precede OCR")

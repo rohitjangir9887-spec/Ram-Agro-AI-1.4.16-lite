@@ -2,13 +2,25 @@ package me.rerere.rikkahub.service.nvidia
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.ModelAbility
 import me.rerere.ai.provider.NvidiaHealth
+import me.rerere.ai.provider.NvidiaCapabilityRegistry
+import me.rerere.ai.provider.NVIDIA_AUTO_MODEL_ID
+import me.rerere.ai.provider.ProviderProxy
+import me.rerere.ai.provider.NvidiaInferenceMode
+import me.rerere.ai.provider.NvidiaProbeEvidencePending
+import me.rerere.ai.provider.hasSingleNvidiaAccount
+import me.rerere.ai.core.Tool
+import me.rerere.ai.core.InputSchema
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import me.rerere.ai.core.MessageRole
+import me.rerere.ai.provider.Modality
 import me.rerere.ai.provider.NvidiaModelHealth
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.provider.ProviderSetting
@@ -27,7 +39,7 @@ internal class NvidiaModelHealthService(
     private val resolver: ModelMetadataResolver,
 ) {
     private val runner = NvidiaProbeRunner<Model>(
-        scope = appScope, authoritativeDiscovery = true, key = { it.modelId }, classify = { error -> classifyProbeFailure(error, (error as? KeyRequestException)?.statusCode) },
+        scope = appScope, authoritativeDiscovery = true, maxWorkers = 1, key = { it.modelId }, classify = { error -> classifyProbeFailure(error, (error as? KeyRequestException)?.statusCode) },
         timeoutMs = { model, attempt ->
             val reasoning = ModelAbility.REASONING in model.abilities ||
                 model.reasoningConfig != null || model.modelId.contains("reason", ignoreCase = true)
@@ -65,69 +77,110 @@ internal class NvidiaModelHealthService(
     fun cancel(provider: ProviderSetting.OpenAI) = runner.cancel(provider.id.toString())
 
     fun start(provider: ProviderSetting.OpenAI): Boolean = synchronized(lock) {
-        if (!provider.isNvidiaNim()) return@synchronized false
+        if (!provider.isNvidiaNim() || !provider.enabled || provider.subscriptionAccount != null ||
+            provider.proxy != ProviderProxy.None) return@synchronized false
         // Snapshot the settings; no key or file is persisted by the scan.
         val snapshot = snapshotNvidiaHealthProvider(provider)
+        if (!snapshot.hasSingleNvidiaAccount()) return@synchronized false
         val revision = NvidiaModelHealth.capture(snapshot) ?: return@synchronized false
+        if (!NvidiaModelHealth.probeRetryAllowed(revision)) return@synchronized false
         fun checkCurrent() {
             if (!NvidiaModelHealth.isCurrent(revision)) throw CancellationException("NVIDIA connection changed")
         }
-        val instance = manager.getProviderByType(snapshot)
+        val instance = try { manager.getProviderByType(snapshot) }
+            catch (_: IllegalArgumentException) { return@synchronized false }
         val saved = (snapshot.models + snapshot.nvidiaAutoCandidates)
-            .filter { it.isNvidiaTextCandidate() }
+            .filter { it.isNvidiaTextCandidate() && it.modelId.lowercase() in NvidiaCapabilityRegistry.automaticChatIds }
         val started = runner.start(
             id = snapshot.id.toString(), saved = saved,
             discover = {
                 withContext(revision) {
                     checkCurrent()
-                    resolver.applyToModels(instance.listModels(snapshot), providerHint = snapshot)
-                        .filter { it.isNvidiaTextCandidate() }.also { checkCurrent() }
+                    val listed = try { instance.listModels(snapshot) } catch (error: KeyRequestException) {
+                        val status = classifyProbeFailure(error, error.statusCode)
+                        if (status.isAccountStop) NvidiaModelHealth.update(revision, NVIDIA_AUTO_MODEL_ID,
+                            healthForProbe(status), retryAfterMs = error.retryAfterMs, httpStatus = error.statusCode)
+                        throw error
+                    }
+                    resolver.applyToModels(listed, providerHint = snapshot)
+                        .filter { it.isNvidiaTextCandidate() && it.modelId.lowercase() in NvidiaCapabilityRegistry.automaticChatIds }.also { checkCurrent() }
                 }
             },
             test = { model, timeout ->
                 checkCurrent()
-                var sawReasoning = false
-                // A real streamed answer proves text inference. Stop before generating unnecessary tokens.
-                // Leave the provider's native reasoning defaults intact instead of sending unsupported fields.
-                val result = withTimeoutOrNull((timeout - 500L).coerceAtLeast(1L)) {
-                    val reply = withContext(revision) { instance.streamText(
-                        snapshot, listOf(UIMessage.user("Reply with the word OK.")),
-                        TextGenerationParams(
-                            model = model,
-                            maxTokens = minOf(model.maxOutputTokens?.coerceAtLeast(1) ?: 1024,
-                                if (ModelAbility.REASONING in model.abilities) 1024 else 512),
-                            customHeaders = model.customHeaders,
-                            // Only reasoning controls relevant to model-specific protocols, not arbitrary overrides.
-                            customBody = model.customBodies.filter { it.key in setOf(
-                                "reasoning_effort", "thinking", "thinking_budget", "chat_template_kwargs"
-                            ) },
-                        ),
-                    ).firstOrNull { chunk ->
-                        val parts = chunk.choices.flatMap { it.delta?.parts.orEmpty() + it.message?.parts.orEmpty() }
-                        if (parts.any {
-                            (it is UIMessagePart.Reasoning && it.reasoning.isNotBlank()) ||
-                                (it is UIMessagePart.Thinking && it.thinking.isNotBlank())
-                        }) sawReasoning = true
-                        parts.filterIsInstance<UIMessagePart.Text>().any { it.text.isNotBlank() }
-                    } }
-                    when {
-                        reply != null -> ProbeStatus.WORKING
-                        sawReasoning -> ProbeStatus.REASONING_ONLY
-                        else -> ProbeStatus.EMPTY_RESPONSE
+                val isVision = Modality.IMAGE in model.inputModalities
+                val supportsTools = ModelAbility.TOOL in model.abilities
+                val probeCount = 1 + (if (isVision) 1 else 0) + (if (supportsTools) 1 else 0)
+                val budget = ((timeout - 1_500L) / probeCount).coerceAtLeast(1L)
+                val modelParams = TextGenerationParams(
+                    model = model.copy(customHeaders = emptyList(), customBodies = emptyList()),
+                    maxTokens = minOf(model.maxOutputTokens?.coerceAtLeast(1) ?: 1024,
+                        if (ModelAbility.REASONING in model.abilities) 1024 else 512),
+                    // Health tests must not reuse any saved custom messages, headers or private content.
+                )
+                suspend fun probe(mode: NvidiaInferenceMode, history: List<UIMessage>,
+                    params: TextGenerationParams, valid: (List<UIMessagePart>) -> Boolean): ProbeStatus {
+                    checkCurrent()
+                    var retryAfter: Long? = null
+                    var httpStatus: Int? = null
+                    val status = try {
+                        withTimeoutOrNull(budget) {
+                            val response = withContext(revision + NvidiaProbeEvidencePending()) { instance.generateText(snapshot, history, params) }
+                            val parts = response.choices.flatMap { it.delta?.parts.orEmpty() + it.message?.parts.orEmpty() }
+                            when {
+                                valid(parts) -> ProbeStatus.WORKING
+                                parts.any { it is UIMessagePart.Text && it.text.isNotBlank() } -> ProbeStatus.REQUEST_REJECTED
+                                parts.any { it is UIMessagePart.Reasoning || it is UIMessagePart.Thinking } -> ProbeStatus.REASONING_ONLY
+                                else -> ProbeStatus.EMPTY_RESPONSE
+                            }
+                        } ?: ProbeStatus.TIMEOUT
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        retryAfter = (error as? KeyRequestException)?.retryAfterMs
+                        httpStatus = (error as? KeyRequestException)?.statusCode
+                        classifyProbeFailure(error, httpStatus)
+                    }
+                    checkCurrent()
+                    NvidiaModelHealth.update(revision, model.modelId, healthForProbe(status), mode,
+                        retryAfterMs = retryAfter, allowAccountRecovery = true, httpStatus = httpStatus)
+                    return status
+                }
+                fun answerText(parts: List<UIMessagePart>) =
+                    parts.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text }.trim().trimEnd('.', '!')
+                val textStatus = probe(NvidiaInferenceMode.TEXT,
+                    listOf(UIMessage.user(NvidiaProbeEvidencePending.TEXT_PROMPT)), modelParams) {
+                    answerText(it).equals("OK", true)
+                }
+                if (textStatus.isAccountStop) textStatus else {
+                    // The fixture is a generated 64x64 red PNG, never a farmer photo or external URL.
+                    val imageStatus = if (isVision) probe(NvidiaInferenceMode.IMAGE,
+                        listOf(UIMessage(role = MessageRole.USER, parts = listOf(
+                            UIMessagePart.Text(NvidiaProbeEvidencePending.IMAGE_PROMPT),
+                            UIMessagePart.Image(NvidiaProbeEvidencePending.RED_PNG),
+                        ))), modelParams) { answerText(it).equals("red", true) } else null
+                    if (imageStatus?.isAccountStop == true) imageStatus else {
+                        val toolStatus = if (supportsTools) {
+                            val tool = Tool(name = NvidiaProbeEvidencePending.TOOL_NAME, description = NvidiaProbeEvidencePending.TOOL_DESCRIPTION,
+                                parameters = { InputSchema.Obj(JsonObject(emptyMap()), emptyList()) }, execute = { JsonNull })
+                            probe(NvidiaInferenceMode.TOOL,
+                                listOf(UIMessage.user(NvidiaProbeEvidencePending.TOOL_PROMPT)),
+                                modelParams.copy(tools = listOf(tool))) { parts ->
+                                val calls = parts.filterIsInstance<UIMessagePart.ToolCall>()
+                                calls.size == 1 && calls.single().toolName == NvidiaProbeEvidencePending.TOOL_NAME &&
+                                    runCatching {
+                                        (Json.parseToJsonElement(calls.single().arguments) as? JsonObject)?.isEmpty() == true
+                                    }.getOrDefault(false)
+                            }
+                        } else null
+                        if (toolStatus?.isAccountStop == true) toolStatus else textStatus
                     }
                 }
-                result ?: if (sawReasoning) ProbeStatus.REASONING_ONLY else ProbeStatus.TIMEOUT
             },
             onResult = { model, status ->
-                val health = when (status) {
-                    ProbeStatus.WORKING -> NvidiaHealth.WORKING
-                    ProbeStatus.UNAVAILABLE -> NvidiaHealth.UNAVAILABLE
-                    ProbeStatus.AUTH_ERROR -> NvidiaHealth.AUTH_ERROR
-                    ProbeStatus.RATE_LIMITED -> NvidiaHealth.RATE_LIMITED
-                    ProbeStatus.TIMEOUT -> NvidiaHealth.TIMEOUT
-                    else -> NvidiaHealth.INCONCLUSIVE
-                }
-                NvidiaModelHealth.update(revision, model.modelId, health)
+                // An outer timeout may interrupt the probe before it can record a result.
+                if (!status.isAccountStop && status != ProbeStatus.WORKING)
+                    NvidiaModelHealth.update(revision, model.modelId, healthForProbe(status), NvidiaInferenceMode.TEXT)
             },
         )
         if (started) {
@@ -143,3 +196,13 @@ internal class NvidiaModelHealthService(
 /** Provider copy() drops transient secure-store keys; retain them only in memory for the probe. */
 internal fun snapshotNvidiaHealthProvider(provider: ProviderSetting.OpenAI): ProviderSetting.OpenAI =
     provider.copy().also { it.resolvedApiKeyPool = provider.resolvedApiKeyPool.toList() }
+
+/** An unsuccessful synthetic test cannot enable the route merely because HTTP returned 200. */
+private fun healthForProbe(status: ProbeStatus): NvidiaHealth = when (status) {
+    ProbeStatus.WORKING -> NvidiaHealth.WORKING
+    ProbeStatus.UNAVAILABLE -> NvidiaHealth.UNAVAILABLE
+    ProbeStatus.AUTH_ERROR -> NvidiaHealth.AUTH_ERROR
+    ProbeStatus.RATE_LIMITED -> NvidiaHealth.RATE_LIMITED
+    ProbeStatus.TIMEOUT -> NvidiaHealth.TIMEOUT
+    else -> NvidiaHealth.INCONCLUSIVE
+}

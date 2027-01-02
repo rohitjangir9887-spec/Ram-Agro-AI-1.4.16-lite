@@ -4,7 +4,11 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
@@ -64,13 +68,14 @@ internal object FarmPublicReference {
         usage.getValue("key").jsonPrimitive.content.takeIf { it.matches(Regex("[0-9]{1,20}")) }
     }.getOrNull()
 
+    private const val USER_AGENT = "RamAgroAI/1.4 (https://github.com/rohitjangir9887-spec/Ram-Agro-AI-1.4.16-lite; public-name-reference)"
     private val client by lazy { OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).callTimeout(6, TimeUnit.SECONDS).build() }
     private suspend fun lookup(name: String): String? = suspendCancellableCoroutine { continuation ->
         val url = endpoint(name)
         if (url == null) { continuation.resume(null); return@suspendCancellableCoroutine }
         val call = client.newCall(Request.Builder().url(url).header("Accept", "application/json")
-            .header("User-Agent", "RamAgroAI/1.4 public-name-reference").build())
+            .header("User-Agent", USER_AGENT).build())
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) { if (continuation.isActive) continuation.resume(null) }
@@ -86,8 +91,17 @@ internal object FarmPublicReference {
     internal data class PublicPhoto(val thumbnail: String, val source: String, val author: String, val license: String, val credit: String? = null, val title: String = "")
     internal fun commonsEndpoint(name: String): String? = name.takeIf { it in names }?.let {
         "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=18&gsrsearch=" +
-            encoded("$it filetype:bitmap") + "&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiextmetadatafilter=LicenseShortName%7CArtist%7CCredit&iiurlwidth=640&format=json"
+            encoded("$it filetype:bitmap") + COMMONS_IMAGE_PROPERTIES
     }
+    // Search may be busy; query the public taxon's exact Commons category first.
+    // Keep the same strict title, license, author, source and MIME validation for both routes.
+    internal fun commonsCategoryEndpoint(name: String): String? = name.takeIf { it in names }?.let {
+        "https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=" +
+            encoded("Category:$it") + "&gcmnamespace=6&gcmtype=file&gcmlimit=18" + COMMONS_IMAGE_PROPERTIES
+    }
+    private const val COMMONS_IMAGE_PROPERTIES =
+        "&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiextmetadatafilter=LicenseShortName%7CArtist%7CCredit&iiurlwidth=640&format=json&maxlag=5"
+
     private fun safePhotoUrl(raw: String, source: Boolean): String? {
         val url = raw.toHttpUrlOrNull() ?: return null
         if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty()) return null
@@ -147,36 +161,68 @@ internal object FarmPublicReference {
 
     internal fun exactCommonsPhoto(name: String, raw: String): PublicPhoto? = exactCommonsPhotos(name, raw).firstOrNull()
 
-    private suspend fun lookupPhotos(name: String): List<PublicPhoto> = suspendCancellableCoroutine { continuation ->
-        val url = commonsEndpoint(name)
-        if (url == null) { continuation.resume(emptyList()); return@suspendCancellableCoroutine }
+    internal data class CommonsBatch(val photos: List<PublicPhoto>, val allowSecondRequest: Boolean)
+    /** API errors can arrive as HTTP 200. Never fall through to another query on throttling or parsing failure. */
+    internal fun commonsBatch(name: String, raw: String): CommonsBatch = runCatching {
+        val root = Json.parseToJsonElement(raw).jsonObject
+        val pages = (root["query"] as? JsonObject)?.get("pages") as? JsonObject
+        val validPages = pages != null && pages.values.all { it is JsonObject }
+        // MediaWiki format=json returns {"batchcomplete":""} when this category/generator has no members.
+        val recognizedEmpty = root["query"] == null && root["batchcomplete"] == JsonPrimitive("") &&
+            root.keys.all { it == "batchcomplete" || it == "servedby" }
+        if ("error" in root || (!validPages && !recognizedEmpty)) CommonsBatch(emptyList(), false)
+        else CommonsBatch(exactCommonsPhotos(name, raw), true)
+    }.getOrDefault(CommonsBatch(emptyList(), false))
+
+    internal suspend fun lookupPhotos(
+        name: String,
+        limit: Int,
+        request: suspend (String, String) -> CommonsBatch = ::requestCommonsMetadata,
+    ): List<PublicPhoto> {
+        val category = commonsCategoryEndpoint(name) ?: return emptyList()
+        val cap = limit.coerceIn(1, 6)
+        val first = request(name, category)
+        if (first.photos.size >= cap || !first.allowSecondRequest) return first.photos.take(cap)
+        val search = commonsEndpoint(name) ?: return first.photos.take(cap)
+        return (first.photos + request(name, search).photos).distinctBy { it.source }
+            .distinctBy { it.thumbnail }.take(cap)
+    }
+
+    private suspend fun requestCommonsMetadata(name: String, url: String): CommonsBatch =
+        suspendCancellableCoroutine { continuation ->
         val call = client.newCall(Request.Builder().url(url).header("Accept", "application/json")
-            .header("User-Agent", "RamAgroAI/1.4 public-name-reference").build())
+            .header("User-Agent", USER_AGENT).build())
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) { if (continuation.isActive) continuation.resume(emptyList()) }
+            override fun onFailure(call: Call, e: IOException) {
+                if (continuation.isActive) continuation.resume(CommonsBatch(emptyList(), false))
+            }
             override fun onResponse(call: Call, response: Response) {
-                val photo = runCatching { response.use {
-                    if (!it.isSuccessful || it.body.contentLength() > 262144L || it.body.source().request(262145L)) emptyList()
-                    else exactCommonsPhotos(name, it.body.source().readUtf8())
-                } }.getOrDefault(emptyList())
-                if (continuation.isActive) continuation.resume(photo)
+                val batch = runCatching { response.use {
+                    if (!it.isSuccessful || it.body.contentLength() > 262144L || it.body.source().request(262145L))
+                        CommonsBatch(emptyList(), false)
+                    else commonsBatch(name, it.body.source().readUtf8())
+                } }.getOrDefault(CommonsBatch(emptyList(), false))
+                if (continuation.isActive) continuation.resume(batch)
             }
         })
     }
+
     internal data class LoadedPhoto(val photo: PublicPhoto, val bytes: ByteArray)
-    internal data class Overview(val name: String, val key: String?, val photos: List<LoadedPhoto>)
+    internal data class Overview(val name: String, val key: String?, val photos: List<LoadedPhoto>, val checkedAtMillis: Long = 0L)
     private data class CachedOverview(val value: Overview, val cap: Int, val createdNanos: Long)
     private var cachedOverview: CachedOverview? = null
+    private val overviewMutex = Mutex() // One in-flight public request; repeated clicks share bounded cache.
     private const val MAX_THUMB_BYTES = 1_048_576L
     private const val CACHE_NANOS = 600_000_000_000L
+    private const val EMPTY_CACHE_NANOS = 30_000_000_000L
 
     /** A bounded image GET prevents Coil redirects/unbounded remote loads. Only vetted URL paths. */
     private suspend fun loadThumbnail(photo: PublicPhoto): LoadedPhoto? = suspendCancellableCoroutine { continuation ->
         val url = safePhotoUrl(photo.thumbnail, false)
         if (url == null) { continuation.resume(null); return@suspendCancellableCoroutine }
         val call = client.newCall(Request.Builder().url(url).header("Accept", "image/jpeg,image/png")
-            .header("User-Agent", "RamAgroAI/1.4 public-name-reference").build())
+            .header("User-Agent", USER_AGENT).build())
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) { if (continuation.isActive) continuation.resume(null) }
@@ -204,29 +250,28 @@ internal object FarmPublicReference {
 
     /** Explicit selected exact public name only. One successful overview, max six 1 MiB previews,
      * in process memory for ten minutes; no private photo data or disk writes. */
-    suspend fun lookupOverview(name: String, limit: Int = 6): Overview? {
+    suspend fun lookupOverview(name: String, limit: Int = 6): Overview? = overviewMutex.withLock {
         val cap = limit.coerceIn(3, 6)
-        if (endpoint(name) == null) return null
-        synchronized(this) {
-            val entry = cachedOverview
-            if (entry != null && System.nanoTime() - entry.createdNanos in 0..CACHE_NANOS && entry.value.name == name && entry.cap == cap)
-                return entry.value
-        }
+        if (endpoint(name) == null) return@withLock null
+        val entry = cachedOverview
+        val ttl = if (entry?.value?.photos?.isNotEmpty() == true) CACHE_NANOS else EMPTY_CACHE_NANOS
+        if (entry != null && System.nanoTime() - entry.createdNanos in 0..ttl && entry.value.name == name && entry.cap == cap)
+            return@withLock entry.value
         val key = lookup(name)
-        val metadata = if (key != null) lookupPhotos(name).take(cap) else emptyList()
+        val metadata = if (key != null) lookupPhotos(name, cap) else emptyList()
         val loaded = coroutineScope {
             metadata.chunked(3).flatMap { batch -> batch.map { item -> async { loadThumbnail(item) } }.awaitAll().filterNotNull() }
         }
-        val result = Overview(name, key, loaded)
-        if (loaded.isNotEmpty()) synchronized(this) { cachedOverview = CachedOverview(result, cap, System.nanoTime()) }
-        return result
+        val result = Overview(name, key, loaded, System.currentTimeMillis())
+        cachedOverview = CachedOverview(result, cap, System.nanoTime())
+        result
     }
 
     /** Call only from a separate, deliberate reference action; no photo or answer prose is sent. */
     suspend fun fromAnswer(answer: String, hindi: Boolean): String? {
         val name = publicNameInAnswer(answer) ?: return null
         val key = lookup(name)
-        return render(name, key, hindi, if (key != null) lookupPhotos(name).firstOrNull() else null)
+        return render(name, key, hindi, if (key != null) lookupPhotos(name, 1).firstOrNull() else null)
     }
     internal fun render(name: String, key: String?, hindi: Boolean, photo: PublicPhoto? = null): String? {
         if (endpoint(name) == null) return null

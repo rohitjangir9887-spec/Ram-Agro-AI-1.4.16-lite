@@ -41,6 +41,7 @@ internal class SmartScanJobs private constructor(private val app: Context) : Koi
             instance ?: SmartScanJobs(context.applicationContext).also { instance = it }
         }
         fun workName(id: String, revision: Long) = "ramagro.local-scan.$id.$revision"
+        fun ocrWorkName(id: String, revision: Long, token: String) = "${workName(id, revision)}.ocr.$token"
     }
     private val conversations: ConversationRepository by inject()
     private val json = Json { ignoreUnknownKeys = true }
@@ -89,7 +90,7 @@ internal class SmartScanJobs private constructor(private val app: Context) : Koi
         return requireNotNull(result)
     }
     /** Resolves original durable photo every time. No path can be provided by a worker input. */
-    private data class Receipt(val attachmentId: String, val uri: String)
+    private data class Receipt(val attachmentId: String, val uri: String, val ocrOnly: Boolean)
     private suspend fun receipt(job: SmartScanJob): Receipt? = withContext(Dispatchers.IO) {
         val id = Uuid.parse(job.id)
         val conversation = conversations.getConversationById(id) ?: return@withContext null
@@ -104,7 +105,7 @@ internal class SmartScanJobs private constructor(private val app: Context) : Koi
         if (parsed.scheme != "file" || !parsed.authority.isNullOrEmpty()) return@withContext null
         val file = File(parsed.path ?: return@withContext null).canonicalFile
         if (file.parentFile != File(app.filesDir, "upload").canonicalFile || !file.isFile || file.length() !in 1..FarmVisionContract.MAX_PHOTO_BYTES) return@withContext null
-        Receipt(attachment, Uri.fromFile(file).toString())
+        Receipt(attachment, Uri.fromFile(file).toString(), FarmVisionContract.wantsOcr(text))
     }
     /** Does not infer local consent from a legacy online receipt. Only prepared jobs can run. */
     suspend fun enqueueAccepted(id: Uuid, language: String): SmartScanJob? {
@@ -140,6 +141,17 @@ internal class SmartScanJobs private constructor(private val app: Context) : Koi
                 val queued = change(old.id) { it.takeIf { row -> row == old }?.copy(phase = SmartScanPhase.QUEUED) }
                 queued?.let { enqueue(it) }
             }
+        } else if (SmartScanPolicy.ocrActive(old)) {
+            if (old.ocrStatus == "Queued") enqueueOcr(old)
+            else {
+                val wm = app.workManagerOrNull() ?: run { failOcr(old); return }
+                val existing = wm.getWorkInfosForUniqueWorkFlow(ocrWorkName(old.id, old.revision, old.ocrToken))
+                    .first().any { !it.state.isFinished }
+                if (!existing && synchronized(running) { old.id !in running }) {
+                    val queued = change(old.id) { row -> row.takeIf { it == old }?.copy(ocrStatus = "Queued") }
+                    queued?.let { enqueueOcr(it) }
+                }
+            }
         }
     }
     suspend fun reconcileAll(skipOrphan: (Uuid) -> Boolean = { false }) {
@@ -155,7 +167,7 @@ internal class SmartScanJobs private constructor(private val app: Context) : Koi
             val list = decode(prefs[key]); val repaired = list.map { SmartScanPolicy.recoverOverview(it, overviewSession) }
             if (repaired != list) prefs[key] = json.encodeToString(repaired)
         }
-        rows.first().filter { SmartScanPolicy.active(it.phase) }.forEach { reconcile(Uuid.parse(it.id)) }
+        rows.first().filter(SmartScanPolicy::localWorkActive).forEach { reconcile(Uuid.parse(it.id)) }
         val limits = SmartScanAdminPrefs.read(app)
         if (limits.retentionDays > 0) store.edit { prefs ->
             val list = decode(prefs[key]); val now = System.currentTimeMillis()
@@ -178,7 +190,11 @@ internal class SmartScanJobs private constructor(private val app: Context) : Koi
     private suspend fun stop(id: Uuid, delete: Boolean) {
         val old = find(id) ?: return
         val changed = change(old.id) { it.takeIf { row -> row.phase != SmartScanPhase.DELETED }?.let { row -> SmartScanPolicy.cancel(row, delete) } }
-        if (changed != null) runCatching { app.workManagerOrNull()?.cancelUniqueWork(workName(old.id, changed.revision - 1)) }
+        if (changed != null) {
+            runCatching { app.workManagerOrNull()?.cancelUniqueWork(workName(old.id, changed.revision - 1)) }
+            if (SmartScanPolicy.ocrActive(old))
+                runCatching { app.workManagerOrNull()?.cancelUniqueWork(ocrWorkName(old.id, old.revision, old.ocrToken)) }
+        }
     }
     suspend fun retry(id: Uuid) {
         val old = find(id) ?: return
@@ -186,7 +202,7 @@ internal class SmartScanJobs private constructor(private val app: Context) : Koi
         var changed: SmartScanJob? = null
         store.edit { prefs ->
             val list = decode(prefs[key])
-            if (list.count { SmartScanPolicy.active(it.phase) } >= SmartScanPolicy.MAX_ACTIVE) return@edit
+            if (list.count(SmartScanPolicy::localWorkActive) >= SmartScanPolicy.MAX_ACTIVE) return@edit
             val current = list.singleOrNull { it.id == old.id && it.revision == old.revision } ?: return@edit
             val next = SmartScanPolicy.retry(current) ?: return@edit
             prefs[key] = json.encodeToString(list.map { if (it.id == old.id) next else it }); changed = next
@@ -234,7 +250,10 @@ internal class SmartScanJobs private constructor(private val app: Context) : Koi
         val current = find(id)?.takeIf { it.phase == SmartScanPhase.COMPLETED && it.revision == revision &&
             it.overviewToken == token && it.overviewSession == overviewSession } ?: return false
         val ownsReceipt = receipt(current) != null
-        val finished = change(current.id) { row -> row.takeIf { it == current }
+        // OCR and text explanation may update independent fields on this same receipt.
+        // The overview token/session is still verified by finishOverview; the other local field
+        // updates cannot divert a response or cause the validated answer to be discarded.
+        val finished = change(current.id) { row -> row.takeIf { it.attachmentDigest == current.attachmentDigest }
             ?.let { SmartScanPolicy.finishOverview(it, revision, token, overviewSession, text.takeIf { ownsReceipt }) } }
         return ownsReceipt && finished != null && finished.overviewPhase == SmartScanOverviewPhase.COMPLETED
     }
@@ -242,6 +261,59 @@ internal class SmartScanJobs private constructor(private val app: Context) : Koi
     /** Invalidate this exact claim even if its receipt was removed. Late provider work cannot be stored. */
     suspend fun cancelTextOverview(id: Uuid, revision: Long, token: String) {
         change(id.toString()) { SmartScanPolicy.finishOverview(it, revision, token, overviewSession, null) }
+    }
+
+    /** Explicit OCR action from the existing completed scan. Never creates another row or turns
+     * generic visual recognition into a text-recognition task without the farmer tapping OCR. */
+    suspend fun requestOcr(id: Uuid, revision: Long): Boolean {
+        val checked = checkedLocalResult(id, revision) ?: return false
+        val token = UUID.randomUUID().toString()
+        var queued: SmartScanJob? = null
+        store.edit { prefs ->
+            val list = decode(prefs[key])
+            if (list.count(SmartScanPolicy::localWorkActive) >= SmartScanPolicy.MAX_ACTIVE) return@edit
+            val current = list.singleOrNull { it == checked } ?: return@edit
+            val next = SmartScanPolicy.requestOcr(current, revision, token) ?: return@edit
+            prefs[key] = json.encodeToString(list.map { if (it.id == next.id) next else it })
+            queued = next
+        }
+        val next = queued ?: return false
+        enqueueOcr(next)
+        return true
+    }
+
+    private suspend fun enqueueOcr(job: SmartScanJob) {
+        if (!SmartScanPolicy.ocrActive(job) || job.ocrStatus != "Queued") return
+        try {
+            val manager = app.workManagerOrNull() ?: error("Local OCR scheduler unavailable")
+            val work = OneTimeWorkRequestBuilder<SmartScanWorker>()
+                .setInputData(workDataOf("id" to job.id, "revision" to job.revision, "ocr_token" to job.ocrToken)).build()
+            manager.enqueueUniqueWork(ocrWorkName(job.id, job.revision, job.ocrToken), ExistingWorkPolicy.KEEP, work).await()
+        } catch (c: CancellationException) { throw c }
+        catch (_: Exception) { failOcr(job) }
+    }
+
+    suspend fun cancelOcr(id: Uuid, revision: Long, token: String) {
+        val stopped = change(id.toString()) { SmartScanPolicy.stopOcr(it, revision, token, false) }
+        if (stopped != null) runCatching { app.workManagerOrNull()?.cancelUniqueWork(ocrWorkName(id.toString(), revision, token)) }
+    }
+
+    internal suspend fun claimOcr(id: String, revision: Long, token: String): SmartScanJob? =
+        change(id) { SmartScanPolicy.claimOcr(it, revision, token) }
+
+    internal suspend fun finishOcr(job: SmartScanJob, text: String, status: String): Boolean {
+        if (receipt(job) == null) { failOcr(job); return false }
+        return change(job.id) { row -> row.takeIf { it.attachmentDigest == job.attachmentDigest }
+            ?.let { SmartScanPolicy.finishOcr(it, job.revision, job.ocrToken, text, status) } } != null
+    }
+
+    internal suspend fun failOcr(job: SmartScanJob) {
+        change(job.id) { SmartScanPolicy.stopOcr(it, job.revision, job.ocrToken, true) }
+    }
+
+    internal suspend fun busyOcr(job: SmartScanJob) {
+        change(job.id) { row -> row.takeIf { SmartScanPolicy.ocrActive(it) && it.ocrToken == job.ocrToken &&
+            it.revision == job.revision && it.ocrStatus == "Running" }?.copy(ocrStatus = "Queued") }
     }
 
     /** Local report review may obtain only the current owned image and completed scan revision.
@@ -272,7 +344,20 @@ internal class SmartScanJobs private constructor(private val app: Context) : Koi
     internal fun acquire(id: String): Boolean = synchronized(running) { running.add(id) }
     internal fun release(id: String) { synchronized(running) { running.remove(id) } }
     internal suspend fun claim(id: String, revision: Long): SmartScanJob? = change(id) { SmartScanPolicy.claim(it, revision) }
-    internal suspend fun photo(job: SmartScanJob): String? = receipt(job)?.uri
+    /** Initial mode is derived from the exact original reviewed message, including old queued scans. */
+    internal suspend fun primaryInput(job: SmartScanJob): Pair<String, Boolean>? = receipt(job)?.let { it.uri to it.ocrOnly }
+    /** Revalidate the exact running OCR claim before supplying any pixels to the local recognizer.
+     * The worker checks again after decoding/analysis before committing text. */
+    internal suspend fun ocrInput(job: SmartScanJob): String? {
+        val id = Uuid.parse(job.id)
+        val current = find(id)?.takeIf {
+            SmartScanPolicy.currentOcrClaim(it, job.revision, job.ocrToken, job.attachmentDigest)
+        } ?: return null
+        val image = receipt(current)?.uri ?: return null
+        return image.takeIf { find(id)?.let { row ->
+            SmartScanPolicy.currentOcrClaim(row, job.revision, job.ocrToken, job.attachmentDigest)
+        } == true }
+    }
     internal suspend fun finish(job: SmartScanJob, summary: String, text: String, labels: List<SmartScanLabel>, ocrStatus: String, labelsStatus: String): Boolean {
         if (receipt(job) == null) { failure(job, "photo_unavailable"); return false }
         return change(job.id) { SmartScanPolicy.complete(it, job.revision, summary, text, labels, ocrStatus, labelsStatus) } != null

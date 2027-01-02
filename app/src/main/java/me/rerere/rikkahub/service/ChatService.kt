@@ -2457,6 +2457,10 @@ class ChatService(
     }
 
     private fun createSearchTool(settings: Settings, providerIndex: Int? = null, model: Model? = null): Set<Tool> {
+        // The farmer route keeps only documented public-data integrations. Imported legacy
+        // search providers and unverified keyless/scraping backends must not become tools
+        // just because Automatic NVIDIA is selected. Preserve their saved configuration.
+        if (!me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) return emptySet()
         // Use the provided providerIndex (from assistant's searchMode) or fall back to global selection
         val effectiveIndex = providerIndex ?: settings.searchServiceSelected
         return buildSet {

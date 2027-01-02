@@ -26,7 +26,7 @@ class ProviderManager(
 
     init {
         // 注册默认Provider
-        registerProvider("openai", OpenAIProvider(platformHttpClient, platformMediaEncoder))
+        registerProvider("openai", OpenAIProvider(platformHttpClient, platformMediaEncoder, strictNvidiaOnly = nvidiaOnly))
         if (!nvidiaOnly) {
         registerProvider("opencode", OpenCodeProvider(platformHttpClient, platformMediaEncoder, platformJwtSigner))
         registerProvider("venice", VeniceProvider(platformHttpClient, platformMediaEncoder))
@@ -43,7 +43,7 @@ class ProviderManager(
      * @param provider Provider实例
      */
     fun registerProvider(name: String, provider: Provider<*>) {
-        if (!nvidiaOnly || name == "openai") providers[name] = provider
+        if (!nvidiaOnly || (name == "openai" && provider is OpenAIProvider && name !in providers)) providers[name] = provider
     }
 
     /**
@@ -64,7 +64,7 @@ class ProviderManager(
      */
     fun <T : ProviderSetting> getProviderByType(setting: T): Provider<T> {
         if (nvidiaOnly) {
-            require(setting is ProviderSetting.OpenAI && setting.isNvidiaNim() && setting.subscriptionAccount == null && setting.enabled) {
+            require(setting is ProviderSetting.OpenAI && setting.isNvidiaNim() && setting.subscriptionAccount == null && setting.enabled && setting.proxy == ProviderProxy.None) {
                 "Ram Agro AI supports only the configured NVIDIA NIM provider."
             }
             @Suppress("UNCHECKED_CAST")

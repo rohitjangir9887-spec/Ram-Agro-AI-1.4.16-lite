@@ -62,6 +62,7 @@ internal class NvidiaProbeRunner<M>(
     private val retryDelayMs: Long = 1_500L,
     private val discoveryTimeoutMs: Long = 45_000L,
     private val authoritativeDiscovery: Boolean = false,
+    private val maxWorkers: Int = WORKERS,
 ) {
     private val lock = Any()
     private var current: Pair<String, Job>? = null
@@ -114,7 +115,7 @@ internal class NvidiaProbeRunner<M>(
                 val next = AtomicInteger(0)
                 val accountBlocked = AtomicBoolean(false)
                 coroutineScope {
-                    repeat(minOf(WORKERS, all.size)) {
+                    repeat(minOf(maxWorkers.coerceIn(1, WORKERS), all.size)) {
                         launch {
                             while (!accountBlocked.get()) {
                                 val index = next.getAndIncrement()

@@ -30,7 +30,16 @@ import me.rerere.ai.provider.nvidiaCandidates
 import me.rerere.ai.provider.nvidiaAutoRequestMessages
 import me.rerere.ai.provider.nvidiaReadOnlyPhoto
 import me.rerere.ai.provider.supportsNvidiaFastPhotoMode
+import me.rerere.ai.provider.NVIDIA_AUTO_MODEL_ID
 import me.rerere.ai.provider.NvidiaModelHealth
+import me.rerere.ai.provider.nvidiaInferenceMode
+import me.rerere.ai.provider.nvidiaRequiresTools
+import me.rerere.ai.provider.NvidiaCapabilityRegistry
+import me.rerere.ai.provider.NvidiaInputMedia
+import me.rerere.ai.provider.NvidiaProbeEvidencePending
+import me.rerere.ai.provider.supportsNvidiaVideo
+import me.rerere.ai.provider.NvidiaInferenceMode
+import me.rerere.ai.util.retryAfterMillis
 import me.rerere.ai.provider.NvidiaCatalogCache
 import me.rerere.ai.provider.canReuseNvidiaCatalog
 import me.rerere.ai.provider.invalidatesNvidiaCatalog
@@ -89,8 +98,9 @@ import kotlin.uuid.Uuid
 class OpenAIProvider(
     private val platformHttpClient: PlatformHttpClient,
     private val platformMediaEncoder: PlatformMediaEncoder,
+    private val strictNvidiaOnly: Boolean = false,
 ) : Provider<ProviderSetting.OpenAI> {
-    override val supportsEmbeddings: Boolean = true
+    override val supportsEmbeddings: Boolean get() = !strictNvidiaOnly
     private val keyRoulette = KeyRoulette.default()
     private var nvidiaCatalogCache = NvidiaCatalogCache()
     internal constructor(
@@ -113,11 +123,99 @@ class OpenAIProvider(
         keyRoulette = keyRoulette,
     )
 
+    private fun requireStableNvidia(provider: ProviderSetting.OpenAI, params: TextGenerationParams? = null) {
+        if (!strictNvidiaOnly) return
+        require(provider.enabled && provider.isNvidiaNim() && provider.subscriptionAccount == null &&
+            provider.proxy == ProviderProxy.None) {
+            "Ram Agro AI accepts only the direct configured NVIDIA NIM endpoint."
+        }
+        require(provider.canReuseNvidiaCatalog()) { "Select one NVIDIA API key in AI settings." }
+        if (params != null) {
+            require(params.model.providerOverwrite == null) { "A custom provider override is not supported." }
+            // Auto strips all imported headers/bodies in forNvidiaModel. Direct
+            // stable calls must not import arbitrary request overrides at all.
+            if (!params.model.isNvidiaAuto()) require(params.customHeaders.isEmpty() &&
+                params.customBody.isEmpty() && params.model.customHeaders.isEmpty() &&
+                params.model.customBodies.isEmpty()) { "Custom NVIDIA request overrides are not supported." }
+        }
+    }
+
+    private fun verifiedOptionalTools(
+        params: TextGenerationParams, candidate: Model, messages: List<UIMessage>,
+        revision: NvidiaModelHealth.Revision?, readOnlyPhoto: Boolean,
+    ): TextGenerationParams {
+        val verifiedTools = ModelAbility.TOOL in candidate.abilities &&
+            NvidiaModelHealth.capabilityStatus(revision, candidate.modelId, NvidiaInferenceMode.TOOL) == NvidiaHealth.WORKING
+        require(!nvidiaRequiresTools(messages, params) || verifiedTools) {
+            "No verified NVIDIA tool capability. Check AI connection."
+        }
+        return if (verifiedTools && !readOnlyPhoto) params else params.copy(tools = emptyList(), builtInTools = emptySet())
+    }
+
+    private suspend fun stableDirectParams(
+        params: TextGenerationParams, messages: List<UIMessage>,
+        revision: NvidiaModelHealth.Revision?,
+    ): TextGenerationParams {
+        if (!strictNvidiaOnly) return params
+        val model = params.model
+        val entry = requireNotNull(NvidiaCapabilityRegistry.find(model.modelId)) { "Unknown NVIDIA deployment." }
+        require(entry.ordinaryChatCandidate) { "Only requested NVIDIA chat deployments are supported." }
+        val mode = nvidiaInferenceMode(messages)
+        val media = when (mode) {
+            NvidiaInferenceMode.TEXT -> NvidiaInputMedia.TEXT
+            NvidiaInferenceMode.IMAGE -> NvidiaInputMedia.IMAGE
+            NvidiaInferenceMode.VIDEO -> NvidiaInputMedia.VIDEO
+            NvidiaInferenceMode.AUDIO -> NvidiaInputMedia.AUDIO
+            else -> null
+        }
+        require(media != null && media in entry.inputMedia) { "This NVIDIA model does not support the requested media." }
+        require(mode != NvidiaInferenceMode.IMAGE || Modality.IMAGE in model.inputModalities)
+        require(mode != NvidiaInferenceMode.VIDEO || model.supportsNvidiaVideo())
+        // Only the explicitly requested synthetic connection health path can
+        // test an unproven model; it creates its own public fixtures, not user data.
+        if (kotlinx.coroutines.currentCoroutineContext()[NvidiaProbeEvidencePending.Key] != null) {
+            val single = messages.singleOrNull()
+            val parts = single?.parts.orEmpty()
+            val text = parts.filterIsInstance<me.rerere.ai.ui.UIMessagePart.Text>().singleOrNull()?.text
+            val fixtureImage = parts.filterIsInstance<me.rerere.ai.ui.UIMessagePart.Image>().singleOrNull()?.url
+            require(single?.role == me.rerere.ai.core.MessageRole.USER &&
+                params.sessionId == null && params.builtInTools.isEmpty() &&
+                (params.maxTokens ?: 512) in 1..1024) { "Invalid synthetic NVIDIA health request." }
+            return when (text) {
+                NvidiaProbeEvidencePending.TEXT_PROMPT -> {
+                    require(parts.size == 1 && params.tools.isEmpty())
+                    params
+                }
+                NvidiaProbeEvidencePending.IMAGE_PROMPT -> {
+                    require(parts.size == 2 && fixtureImage == NvidiaProbeEvidencePending.RED_PNG && params.tools.isEmpty())
+                    params
+                }
+                NvidiaProbeEvidencePending.TOOL_PROMPT -> {
+                    require(parts.size == 1 && params.tools.singleOrNull()?.name == NvidiaProbeEvidencePending.TOOL_NAME)
+                    // Ignore caller-supplied schema, description or execute function.
+                    params.copy(tools = listOf(me.rerere.ai.core.Tool(
+                        name = NvidiaProbeEvidencePending.TOOL_NAME, description = NvidiaProbeEvidencePending.TOOL_DESCRIPTION,
+                        parameters = { me.rerere.ai.core.InputSchema.Obj(JsonObject(emptyMap()), emptyList()) },
+                        execute = { kotlinx.serialization.json.JsonNull },
+                    )))
+                }
+                else -> throw IllegalArgumentException("Only built-in synthetic health fixtures may use the probe path.")
+            }
+        }
+        NvidiaModelHealth.accountStop(revision)?.let { throw KeyRequestException(it,
+            "NVIDIA account needs verification. Check AI connection.") }
+        require(NvidiaModelHealth.capabilityStatus(revision, model.modelId, mode) == NvidiaHealth.WORKING) {
+            "No verified NVIDIA capability for this input. Check AI connection."
+        }
+        return verifiedOptionalTools(params, model, messages, revision, nvidiaReadOnlyPhoto(messages, params))
+    }
+
     private fun selectKey(providerSetting: ProviderSetting.OpenAI): PooledKey {
         return keyRoulette.selectProviderKey(providerSetting)
     }
 
     override suspend fun listModels(providerSetting: ProviderSetting.OpenAI): List<Model> {
+        requireStableNvidia(providerSetting)
         // Explicit model-list/health refresh always goes to the network. Never let
         // an older Auto snapshot override that request or its failure.
         val hostedNvidia = providerSetting.isNvidiaNim()
@@ -283,6 +381,7 @@ class OpenAIProvider(
                 throw KeyRequestException(
                     statusCode = response.statusCode,
                     message = "NVIDIA model listing failed (HTTP ${response.statusCode}) for /v1/models.",
+                    retryAfterMs = retryAfterMillis(response.headers),
                 )
             }
             error("Failed to get models: ${response.statusCode} ${response.body.decodeToString()}")
@@ -381,6 +480,7 @@ class OpenAIProvider(
     }
 
     override suspend fun getBalance(providerSetting: ProviderSetting.OpenAI): String = withContext(me.rerere.ai.util.providerIoDispatcher) {
+        requireStableNvidia(providerSetting)
         val hostedBase = providerSetting.nvidiaHostedBaseUrl()
         val url = if (hostedBase != null) {
             nvidiaBalanceEndpoint(hostedBase, providerSetting.balanceOption.apiPath)
@@ -454,7 +554,9 @@ class OpenAIProvider(
         providerSetting: ProviderSetting.OpenAI,
         messages: List<UIMessage>,
         params: TextGenerationParams
-    ): Flow<MessageChunk> = if (params.model.isNvidiaAuto()) {
+    ): Flow<MessageChunk> {
+        requireStableNvidia(providerSetting, params)
+        return if (params.model.isNvidiaAuto()) {
         require(providerSetting.nvidiaHostedBaseUrl() != null) {
             "NVIDIA Auto requires the hosted NVIDIA NIM provider (https://integrate.api.nvidia.com/v1)."
         }
@@ -465,6 +567,7 @@ class OpenAIProvider(
         flow {
             val deadline = NvidiaRequestDeadline(NVIDIA_STREAM_TOTAL_MS)
             val requestMessages = nvidiaAutoRequestMessages(messages)
+            val inferenceMode = nvidiaInferenceMode(requestMessages)
             val candidates = resolveNvidiaCandidates(providerSetting, requestMessages, params, healthRevision, deadline)
             // An answer-producing photo pass must not spend the deadline on hidden reasoning.
             val photoAnswerRequired = nvidiaReadOnlyPhoto(requestMessages, params)
@@ -485,14 +588,16 @@ class OpenAIProvider(
                 isTerminal = { nvidiaHealthFor(it) in setOf(NvidiaHealth.RATE_LIMITED, NvidiaHealth.AUTH_ERROR) },
                 onFailure = { model, e ->
                     val status = nvidiaHealthFor(e)
-                    NvidiaModelHealth.update(healthRevision, model.modelId, status)
+                    NvidiaModelHealth.update(healthRevision, model.modelId, status, inferenceMode,
+                        retryAfterMs = (e as? KeyRequestException)?.retryAfterMs,
+                        httpStatus = (e as? KeyRequestException)?.statusCode)
                     if (status.invalidatesNvidiaCatalog()) nvidiaCatalogCache.invalidate(healthRevision)
                 },
-                onSuccess = { model -> NvidiaModelHealth.update(healthRevision, model.modelId, NvidiaHealth.WORKING) },
+                onSuccess = { model -> NvidiaModelHealth.update(healthRevision, model.modelId, NvidiaHealth.WORKING, inferenceMode) },
                 trace = { model -> me.rerere.ai.provider.NvidiaAttemptHistory.ledger.begin(providerSetting.id, model.modelId) },
             ) { model ->
                 requireCurrentNvidiaConnection(healthRevision, providerSetting)
-                chatCompletionsAPI.streamText(providerSetting, requestMessages, params.forNvidiaModel(model, photoAnswerRequired)) {
+                chatCompletionsAPI.streamText(providerSetting, requestMessages, params.forNvidiaModel(model, requestMessages, healthRevision, photoAnswerRequired)) {
                     requireCurrentNvidiaConnection(healthRevision, providerSetting)
                 }
             })
@@ -502,10 +607,14 @@ class OpenAIProvider(
         require(Modality.IMAGE !in params.model.outputModalities) {
             "Hosted NVIDIA NIM image/video inputs are for analysis; use a configured image-generation provider."
         }
+        require(params.model.isNvidiaTextCandidate()) {
+            "This NVIDIA model requires its specialist endpoint, not chat completions."
+        }
         val revision = NvidiaModelHealth.captureForRequest(providerSetting)
-        me.rerere.ai.provider.recordNvidiaDirectStream(providerSetting.id, params.model.modelId, revision) {
+        val guardedParams = stableDirectParams(params, messages, revision)
+        me.rerere.ai.provider.recordNvidiaDirectStream(providerSetting.id, params.model.modelId, revision, if (guardedParams.tools.isNotEmpty() && nvidiaRequiresTools(messages, guardedParams)) NvidiaInferenceMode.TOOL else nvidiaInferenceMode(messages)) {
             requireCurrentNvidiaConnection(revision, providerSetting)
-            chatCompletionsAPI.streamText(providerSetting, messages, params) {
+            chatCompletionsAPI.streamText(providerSetting, messages, guardedParams) {
                 requireCurrentNvidiaConnection(revision, providerSetting)
             }
         }.catch { e ->
@@ -526,11 +635,15 @@ class OpenAIProvider(
         )
     }
 
+    }
+
     override suspend fun generateText(
         providerSetting: ProviderSetting.OpenAI,
         messages: List<UIMessage>,
         params: TextGenerationParams
-    ): MessageChunk = if (params.model.isNvidiaAuto()) {
+    ): MessageChunk {
+        requireStableNvidia(providerSetting, params)
+        return if (params.model.isNvidiaAuto()) {
         require(providerSetting.nvidiaHostedBaseUrl() != null) {
             "NVIDIA Auto requires the hosted NVIDIA NIM provider (https://integrate.api.nvidia.com/v1)."
         }
@@ -540,22 +653,33 @@ class OpenAIProvider(
         val deadline = NvidiaRequestDeadline(NVIDIA_GENERATE_TOTAL_MS)
         val healthRevision = NvidiaModelHealth.captureForRequest(providerSetting)
         val requestMessages = nvidiaAutoRequestMessages(messages)
+        val inferenceMode = nvidiaInferenceMode(requestMessages)
         val photoAnswerRequired = nvidiaReadOnlyPhoto(requestMessages, params)
         raceNvidiaModels(
             resolveNvidiaCandidates(providerSetting, requestMessages, params, healthRevision, deadline),
-            nvidiaParallelism(requestMessages, params),
+            nvidiaParallelism(),
             deadline = deadline,
             onFailure = { model, status ->
-                NvidiaModelHealth.update(healthRevision, model.modelId, status)
+                if (NvidiaModelHealth.accountStop(healthRevision) == null)
+                    NvidiaModelHealth.update(healthRevision, model.modelId, status, inferenceMode)
                 if (status.invalidatesNvidiaCatalog()) nvidiaCatalogCache.invalidate(healthRevision)
             },
-            onSuccess = { model -> NvidiaModelHealth.update(healthRevision, model.modelId, NvidiaHealth.WORKING) },
+            onSuccess = { model -> NvidiaModelHealth.update(healthRevision, model.modelId, NvidiaHealth.WORKING, inferenceMode) },
             trace = { model -> me.rerere.ai.provider.NvidiaAttemptHistory.ledger.begin(providerSetting.id, model.modelId) },
         ) { model ->
             requireCurrentNvidiaConnection(healthRevision, providerSetting)
-            chatCompletionsAPI.generateText(providerSetting, requestMessages, params.forNvidiaModel(model, photoAnswerRequired)) {
-                requireCurrentNvidiaConnection(healthRevision, providerSetting)
-            }.also { reply ->
+            val generated = try {
+                chatCompletionsAPI.generateText(providerSetting, requestMessages, params.forNvidiaModel(model, requestMessages, healthRevision, photoAnswerRequired)) {
+                    requireCurrentNvidiaConnection(healthRevision, providerSetting)
+                }
+            } catch (e: KeyRequestException) {
+                val health = nvidiaHealthFor(e)
+                if (health == NvidiaHealth.AUTH_ERROR || health == NvidiaHealth.RATE_LIMITED)
+                    NvidiaModelHealth.update(healthRevision, model.modelId, health, inferenceMode,
+                        retryAfterMs = e.retryAfterMs, httpStatus = e.statusCode)
+                throw e
+            }
+            generated.also { reply ->
                 val parts = reply.choices.flatMap { it.message?.parts.orEmpty() + it.delta?.parts.orEmpty() }
                 check(if (photoAnswerRequired)
                     parts.any { it is me.rerere.ai.ui.UIMessagePart.Text && it.text.isNotBlank() } &&
@@ -567,11 +691,15 @@ class OpenAIProvider(
         require(Modality.IMAGE !in params.model.outputModalities) {
             "Hosted NVIDIA NIM image/video inputs are for analysis; use a configured image-generation provider."
         }
+        require(params.model.isNvidiaTextCandidate()) {
+            "This NVIDIA model requires its specialist endpoint, not chat completions."
+        }
         val revision = NvidiaModelHealth.captureForRequest(providerSetting)
+        val guardedParams = stableDirectParams(params, messages, revision)
         try {
-            me.rerere.ai.provider.recordNvidiaDirectResponse(providerSetting.id, params.model.modelId, revision) {
+            me.rerere.ai.provider.recordNvidiaDirectResponse(providerSetting.id, params.model.modelId, revision, if (params.tools.isNotEmpty()) NvidiaInferenceMode.TOOL else nvidiaInferenceMode(messages)) {
                 requireCurrentNvidiaConnection(revision, providerSetting)
-                chatCompletionsAPI.generateText(providerSetting, messages, params) {
+                chatCompletionsAPI.generateText(providerSetting, messages, guardedParams) {
                     requireCurrentNvidiaConnection(revision, providerSetting)
                 }
             }
@@ -593,6 +721,8 @@ class OpenAIProvider(
         )
     }
 
+    }
+
     private suspend fun resolveNvidiaCandidates(
         provider: ProviderSetting.OpenAI,
         messages: List<UIMessage>,
@@ -601,6 +731,15 @@ class OpenAIProvider(
         deadline: NvidiaRequestDeadline,
     ): List<Model> {
         requireCurrentNvidiaConnection(revision, provider)
+        require(provider.canReuseNvidiaCatalog()) {
+            "NVIDIA Automatic uses one API key. Select one key in AI settings."
+        }
+        // An account denial/rate limit is not a model-specific error, so a fresh
+        // catalog GET must not silently retry the blocked account.
+        NvidiaModelHealth.accountStop(revision)?.let { stopped ->
+            throw KeyRequestException(stopped,
+                "NVIDIA account requires verification after the previous denial or limit. Open AI settings.")
+        }
         val reusable = provider.canReuseNvidiaCatalog()
         val snapshot = if (reusable) nvidiaCatalogCache.get(revision) else null
         fun rank(fresh: List<Model>): List<Model> {
@@ -623,6 +762,10 @@ class OpenAIProvider(
         } catch (e: KeyRequestException) {
             if (e.statusCode in setOf(401, 402, 403, 404, 410, 429)) {
                 nvidiaCatalogCache.invalidate(revision)
+                val health = nvidiaHealthFor(e)
+                if (health == NvidiaHealth.AUTH_ERROR || health == NvidiaHealth.RATE_LIMITED)
+                    NvidiaModelHealth.update(revision, NVIDIA_AUTO_MODEL_ID, health,
+                        retryAfterMs = e.retryAfterMs, httpStatus = e.statusCode)
                 throw e
             }
             null
@@ -643,17 +786,13 @@ class OpenAIProvider(
         throw IllegalStateException("NVIDIA model listing could not be confirmed. Retry the connection test.")
     }
 
-    private fun nvidiaParallelism(messages: List<UIMessage>, params: TextGenerationParams): Int =
-        if (params.tools.any { it.name == "phone_use" } || messages.any { msg ->
-                msg.parts.any { it is me.rerere.ai.ui.UIMessagePart.Image ||
-                    it is me.rerere.ai.ui.UIMessagePart.Video ||
-                    it is me.rerere.ai.ui.UIMessagePart.Audio ||
-                    it is me.rerere.ai.ui.UIMessagePart.Document ||
-                    it is me.rerere.ai.ui.UIMessagePart.ToolCall ||
-                    it is me.rerere.ai.ui.UIMessagePart.ToolResult }
-            }) 1 else 2
+    // Sequential fallback is the default because a successful endpoint probe
+    // does not establish a quota for racing two cloud requests.
+    private fun nvidiaParallelism(): Int = 1
 
-    private fun TextGenerationParams.forNvidiaModel(candidate: Model, fastPhoto: Boolean = false): TextGenerationParams = copy(
+    private fun TextGenerationParams.forNvidiaModel(candidate: Model, messages: List<UIMessage>,
+        revision: NvidiaModelHealth.Revision?, fastPhoto: Boolean = false): TextGenerationParams =
+        verifiedOptionalTools(this, candidate, messages, revision, fastPhoto).copy(
         thinkingBudget = if (fastPhoto && candidate.modelId.supportsNvidiaFastPhotoMode()) 0 else thinkingBudget,
         // Automatic hosted routing is not a custom endpoint/body editor. Do not let
         // legacy model/assistant overrides replace messages or add private fields.
@@ -667,6 +806,7 @@ class OpenAIProvider(
         providerSetting: ProviderSetting,
         params: ImageGenerationParams
     ): ImageGenerationResult = withContext(me.rerere.ai.util.providerIoDispatcher) {
+        require(!strictNvidiaOnly) { "No verified permitted NVIDIA image-generation endpoint." }
         require(providerSetting is ProviderSetting.OpenAI) {
             "Expected OpenAI provider setting"
         }
@@ -737,6 +877,7 @@ class OpenAIProvider(
         input: List<String>,
         model: Model
     ): List<List<Float>> = withContext(me.rerere.ai.util.providerIoDispatcher) {
+        require(!strictNvidiaOnly) { "NVIDIA remote embeddings are disabled until a dedicated permitted capability is verified." }
         val key = selectKey(providerSetting).value
         val requestBody = json.encodeToString(
             buildJsonObject {

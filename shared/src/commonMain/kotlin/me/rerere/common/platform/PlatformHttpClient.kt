@@ -41,7 +41,9 @@ sealed class PlatformServerEvent {
     data class Failure(
         val message: String? = null,
         val statusCode: Int? = null,
-        val body: String? = null
+        val body: String? = null,
+        /** Bounded Retry-After only, never other private HTTP headers. */
+        val retryAfter: String? = null,
     ) : PlatformServerEvent()
 }
 

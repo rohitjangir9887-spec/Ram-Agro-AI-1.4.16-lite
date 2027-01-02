@@ -41,4 +41,21 @@ class FarmLocalVisionFormatTest {
         assertTrue(runCatching { FarmLocalVisionFormat.targetSize(32768,32768) }.isFailure)
         assertTrue(runCatching { FarmLocalVisionFormat.targetSize(0,200) }.isFailure)
     }
+
+    @Test fun modeSeparatesEvidenceAndDoesNotReportSkippedStageAsFailure() {
+        val visual = FarmLocalVisionFormat.result("private text not requested", listOf(FarmLocalVisionLabel("Plant", .82f)), "en",
+            readText = false, labelImage = true)
+        assertEquals(FarmLocalVisionStatus.NotRequested, visual.ocrStatus)
+        assertTrue(visual.ocrText.isEmpty())
+        assertFalse(visual.summary.contains("private text"))
+        assertFalse(visual.isPartial)
+        assertEquals(listOf("Plant"), visual.labels.map { it.name })
+        val ocr = FarmLocalVisionFormat.result("WHEAT 123", listOf(FarmLocalVisionLabel("Plant", .82f)), "en",
+            readText = true, labelImage = false)
+        assertEquals(FarmLocalVisionStatus.Success, ocr.ocrStatus)
+        assertEquals("WHEAT 123", ocr.ocrText)
+        assertEquals(FarmLocalVisionStatus.NotRequested, ocr.labelsStatus)
+        assertTrue(ocr.labels.isEmpty())
+        assertFalse(ocr.isPartial)
+    }
 }

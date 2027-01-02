@@ -129,4 +129,44 @@ class SmartScanPolicyTest {
         assertEquals("New answer",third.overviewPreviousText)
         assertEquals("",SmartScanPolicy.cancel(third,true).overviewPreviousText)
     }
+
+    @Test fun explicitOcrSameScanRevisionAndTokenCannotOverwriteVisualOrAiEvidence() {
+        val visual = job.copy(phase = SmartScanPhase.COMPLETED, labels = listOf(SmartScanLabel("Plant", .8f)),
+            ocrStatus = "NotRequested", overviewText = "AI answer", onlineAuthorized = false)
+        assertFalse(SmartScanPolicy.ocrActive(visual))
+        assertNull(SmartScanPolicy.requestOcr(job,0,token))
+        assertNull(SmartScanPolicy.requestOcr(visual,1,token))
+        val queued = requireNotNull(SmartScanPolicy.requestOcr(visual,0,token))
+        assertTrue(SmartScanPolicy.localWorkActive(queued))
+        assertEquals(visual.id,queued.id); assertEquals(visual.revision,queued.revision)
+        assertNull(SmartScanPolicy.requestOcr(queued,0,nextToken))
+        assertNull(SmartScanPolicy.claimOcr(queued,0,nextToken))
+        val running = requireNotNull(SmartScanPolicy.claimOcr(queued,0,token))
+        assertNull(SmartScanPolicy.finishOcr(running,1,token,"late","Success"))
+        val done = requireNotNull(SmartScanPolicy.finishOcr(running,0,token,"WHEAT 123","Success"))
+        assertEquals("WHEAT 123",done.ocrText)
+        assertEquals("Success",done.ocrStatus); assertEquals("",done.ocrToken)
+        assertEquals(visual.labels,done.labels); assertEquals(visual.overviewText,done.overviewText)
+        assertFalse(done.onlineAuthorized); assertEquals(SmartScanPhase.COMPLETED,done.phase)
+        assertNull(SmartScanPolicy.requestOcr(done,0,nextToken))
+    }
+    @Test fun explicitOcrCancelAndDeleteRejectLateNativeCallbackAndReleaseOnlyOcr() {
+        val visual = job.copy(phase = SmartScanPhase.COMPLETED, ocrStatus = "NotRequested")
+        val queued = requireNotNull(SmartScanPolicy.requestOcr(visual,0,token))
+        val running = requireNotNull(SmartScanPolicy.claimOcr(queued,0,token))
+        assertTrue(SmartScanPolicy.currentOcrClaim(running,0,token,visual.attachmentDigest))
+        assertFalse(SmartScanPolicy.currentOcrClaim(queued,0,token,visual.attachmentDigest))
+        assertFalse(SmartScanPolicy.currentOcrClaim(running,1,token,visual.attachmentDigest))
+        assertFalse(SmartScanPolicy.currentOcrClaim(running,0,nextToken,visual.attachmentDigest))
+        assertFalse(SmartScanPolicy.currentOcrClaim(running,0,token,"different-attachment"))
+        val stopped = requireNotNull(SmartScanPolicy.stopOcr(running,0,token,false))
+        assertFalse(SmartScanPolicy.currentOcrClaim(stopped,0,token,visual.attachmentDigest))
+        assertEquals("NotRequested",stopped.ocrStatus); assertEquals(visual.phase,stopped.phase)
+        assertNull(SmartScanPolicy.finishOcr(stopped,0,token,"late","Success"))
+        val deleted = SmartScanPolicy.cancel(running,true)
+        assertEquals("",deleted.ocrToken)
+        assertFalse(SmartScanPolicy.currentOcrClaim(deleted,0,token,visual.attachmentDigest))
+        assertNull(SmartScanPolicy.finishOcr(deleted,0,token,"late","Success"))
+        assertFalse(SmartScanPolicy.canPrepare(List(SmartScanPolicy.MAX_ACTIVE){queued}))
+    }
 }

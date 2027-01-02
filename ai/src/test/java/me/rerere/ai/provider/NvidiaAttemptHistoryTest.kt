@@ -169,4 +169,24 @@ class NvidiaAttemptHistoryTest {
         assertEquals(listOf("other/model"), reopened.entries.value.map { it.modelId })
         assertEquals(1, Json.decodeFromString<List<NvidiaAttemptEntry>>(snapshot).size)
     }
+    @Test fun measuredLatencyUsesOnlyActualSuccessfulSamplesAndNoInventedValues() {
+        val ledger = NvidiaAttemptLedger()
+        val id = provider.toString()
+        fun entry(name: String, outcome: NvidiaAttemptOutcome, ms: Long?, first: Long?) =
+            NvidiaAttemptEntry(name, id, "fixture/model", 1, 2, outcome, true, elapsedMs = ms, firstUsableMs = first)
+        ledger.install(listOf(
+            entry("a", NvidiaAttemptOutcome.SUCCEEDED, 100, 20),
+            entry("b", NvidiaAttemptOutcome.SUCCEEDED, 200, 40),
+            entry("old", NvidiaAttemptOutcome.SUCCEEDED, null, null),
+            entry("cancelled", NvidiaAttemptOutcome.CANCELLED, 8_000, 7_000),
+        )) {}
+        val measured = ledger.measuredLatency(provider, "fixture/model")
+        assertEquals(2, measured.samples)
+        assertEquals(150L, measured.averageMs)
+        assertEquals(100L, measured.p50Ms)
+        assertEquals(200L, measured.p95Ms)
+        assertEquals(40L, measured.firstUsableP95Ms)
+        assertNull(ledger.measuredLatency(provider, "missing").p95Ms)
+    }
+
 }

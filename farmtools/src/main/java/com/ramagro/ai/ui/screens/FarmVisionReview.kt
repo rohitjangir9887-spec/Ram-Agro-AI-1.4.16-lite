@@ -13,14 +13,14 @@ import androidx.compose.ui.unit.dp
     enabled: Boolean, onOcrChanged: (Boolean) -> Unit) {
     fun t(hi: String, en: String) = if (english) en else hi
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(t("AI स्कैन फ़ोटो की स्थानीय जाँच शुरू करता है। ऑनलाइन भेजने से पहले अलग अनुमति ज़रूरी है। रोग की पक्की पुष्टि नहीं।",
-            "AI scan starts local photo analysis. Online analysis needs separate permission. Not a confirmed diagnosis."),
+        Text(t("फ़ोटो की सामान्य जाँच फ़ोन पर होती है। OCR अलग विकल्प है। ऑनलाइन फ़ोटो भेजने के लिए अलग अनुमति ज़रूरी है।",
+            "Normal scan recognizes the photo on your phone. OCR is a separate option. Online photo analysis needs separate permission."),
             style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("scanner_ai_disclosure"))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FilterChip(modifier = Modifier.heightIn(min = 48.dp), selected = !ocrOnly, enabled = enabled, onClick = { onOcrChanged(false) },
-                label = { Text(t("स्वचालित", "Automatic")) })
+                label = { Text(t("फ़ोटो पहचान", "Photo recognition")) })
             FilterChip(modifier = Modifier.heightIn(min = 48.dp), selected = ocrOnly, enabled = enabled, onClick = { onOcrChanged(true) },
-                label = { Text("OCR") })
+                label = { Text(t("पाठ पढ़ें (OCR)", "Read text (OCR)")) })
         }
     }
 }

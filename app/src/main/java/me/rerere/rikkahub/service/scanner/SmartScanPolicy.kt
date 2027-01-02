@@ -35,6 +35,8 @@ internal data class SmartScanJob(
     val overviewToken: String = "",
     val overviewSession: String = "",
     val overviewError: String = "",
+    // Separate explicit OCR work uses the same local scan row and revision.
+    val ocrToken: String = "",
 )
 internal object SmartScanPolicy {
     const val MAX_ROWS = 128
@@ -46,7 +48,9 @@ internal object SmartScanPolicy {
     fun digest(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
         .joinToString("") { "%02x".format(it) }
     fun active(phase: SmartScanPhase) = phase in setOf(SmartScanPhase.WAITING_RECEIPT, SmartScanPhase.QUEUED, SmartScanPhase.RUNNING)
-    fun canPrepare(rows: List<SmartScanJob>) = rows.size < MAX_ROWS && rows.count { active(it.phase) } < MAX_ACTIVE
+    fun ocrActive(job: SmartScanJob) = job.phase == SmartScanPhase.COMPLETED && validId(job.ocrToken) && job.ocrStatus in setOf("Queued", "Running")
+    fun localWorkActive(job: SmartScanJob) = active(job.phase) || ocrActive(job)
+    fun canPrepare(rows: List<SmartScanJob>) = rows.size < MAX_ROWS && rows.count(::localWorkActive) < MAX_ACTIVE
     fun sameReceipt(job: SmartScanJob, request: String, attachmentId: String): Boolean =
         attachmentId.isNotBlank() && job.requestDigest == digest(request) &&
             (job.attachmentDigest.isBlank() || job.attachmentDigest == digest(attachmentId))
@@ -55,14 +59,44 @@ internal object SmartScanPolicy {
     }?.copy(phase = SmartScanPhase.RUNNING, error = "")
     fun complete(job: SmartScanJob, revision: Long, summary: String, text: String, labels: List<SmartScanLabel>, ocrStatus: String, labelsStatus: String, now: Long = System.currentTimeMillis()): SmartScanJob? =
         job.takeIf { it.revision == revision && it.phase == SmartScanPhase.RUNNING }?.copy(
-            phase = SmartScanPhase.COMPLETED, completedAtMs = now, summary = summary.take(4000), ocrText = text.take(16000),
-            labels = labels.filter { it.score.isFinite() && it.score in 0f..1f && it.name.isNotBlank() }
+            phase = SmartScanPhase.COMPLETED, completedAtMs = now, summary = summary.take(4000), ocrText = if (ocrStatus == "NotRequested") "" else text.take(16000),
+            labels = (if (labelsStatus == "NotRequested") emptyList() else labels).filter { it.score.isFinite() && it.score in 0f..1f && it.name.isNotBlank() }
                 .take(24).map { it.copy(name = it.name.take(200)) }, ocrStatus = ocrStatus.take(40), labelsStatus = labelsStatus.take(40), error = "",
         )
+    /** An OCR request is created only by an explicit action on this current completed receipt. */
+    fun requestOcr(job: SmartScanJob, revision: Long, token: String): SmartScanJob? = job.takeIf {
+        it.phase == SmartScanPhase.COMPLETED && it.revision == revision && it.attachmentDigest.isNotBlank() &&
+            validId(token) && it.ocrToken.isEmpty() && it.ocrStatus in setOf("", "NotRequested", "Failed", "NoEvidence")
+    }?.copy(ocrText = "", ocrStatus = "Queued", ocrToken = token)
+
+    fun claimOcr(job: SmartScanJob, revision: Long, token: String): SmartScanJob? = job.takeIf {
+        ocrActive(it) && it.revision == revision && it.ocrToken == token && it.attachmentDigest.isNotBlank()
+    }?.copy(ocrStatus = "Running")
+
+    /** A cancelled/deleted or replaced local claim is not permission to start native OCR. */
+    fun currentOcrClaim(job: SmartScanJob, revision: Long, token: String, attachmentDigest: String): Boolean =
+        ocrActive(job) && job.ocrStatus == "Running" && job.revision == revision &&
+            job.ocrToken == token && attachmentDigest.isNotBlank() && job.attachmentDigest == attachmentDigest
+
+    fun finishOcr(job: SmartScanJob, revision: Long, token: String, text: String, status: String): SmartScanJob? {
+        if (!currentOcrClaim(job, revision, token, job.attachmentDigest)) return null
+        val bounded = text.trim().take(16000)
+        val outcome = when {
+            status == "Success" && bounded.isNotBlank() -> "Success"
+            status == "NoEvidence" -> "NoEvidence"
+            else -> "Failed"
+        }
+        return job.copy(ocrText = if (outcome == "Success") bounded else "", ocrStatus = outcome, ocrToken = "")
+    }
+
+    fun stopOcr(job: SmartScanJob, revision: Long, token: String, failed: Boolean): SmartScanJob? = job.takeIf {
+        ocrActive(it) && it.revision == revision && it.ocrToken == token
+    }?.copy(ocrText = "", ocrStatus = if (failed) "Failed" else "NotRequested", ocrToken = "")
+
     fun cancel(job: SmartScanJob, delete: Boolean): SmartScanJob = job.copy(
         phase = if (delete) SmartScanPhase.DELETED else SmartScanPhase.CANCELLED,
         revision = job.revision + 1, summary = "", ocrText = "", labels = emptyList(),
-        ocrStatus = "", labelsStatus = "", error = "", onlineAuthorized = false,
+        ocrStatus = "", labelsStatus = "", error = "", onlineAuthorized = false, ocrToken = "",
         overviewPhase = SmartScanOverviewPhase.NONE, overviewText = "", overviewPreviousText = "", overviewToken = "", overviewSession = "", overviewError = "",
     )
     fun retry(job: SmartScanJob): SmartScanJob? = job.takeIf {

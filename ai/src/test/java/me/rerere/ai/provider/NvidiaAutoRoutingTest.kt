@@ -19,9 +19,9 @@ import kotlin.time.TestTimeSource
 
 class NvidiaAutoRoutingTest {
     private val automatic = nvidiaAutoModel()
-    private val text = Model(modelId = "meta/llama-test")
+    private val text = Model(modelId = "nvidia/nemotron-3.5-lightning-30b-a3b")
     private val omni = Model(modelId = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", inputModalities = listOf(Modality.TEXT, Modality.IMAGE))
-    private val kimi = Model(modelId = "moonshotai/kimi-k2.6")
+    private val kimi = Model(modelId = "nvidia/nemotron-3.5-super-vl-120b-a12b", inputModalities = listOf(Modality.TEXT, Modality.IMAGE))
     private val vision = Model(modelId = "vision-test", inputModalities = listOf(Modality.TEXT, Modality.IMAGE))
     private val embedding = Model(modelId = "embedding-test", type = ModelType.EMBEDDING)
     private val provider = ProviderSetting.OpenAI(
@@ -29,6 +29,11 @@ class NvidiaAutoRoutingTest {
         models = listOf(automatic, text, omni, kimi, vision, embedding),
     )
     private val params = TextGenerationParams(model = automatic)
+    private fun verify(p: ProviderSetting.OpenAI, vararg models: Model, mode: NvidiaInferenceMode = NvidiaInferenceMode.TEXT) {
+        val rev = NvidiaModelHealth.capture(p)
+        models.forEach { NvidiaModelHealth.update(rev, it.modelId, NvidiaHealth.WORKING, mode) }
+    }
+    init { verify(provider, text, omni, kimi, vision); verify(provider, omni, kimi, vision, mode = NvidiaInferenceMode.IMAGE) }
 
     @Test
     fun providerTimeoutHealthMatchesAttemptHistory() {
@@ -90,7 +95,7 @@ class NvidiaAutoRoutingTest {
     @Test
     fun prefersNemotronAndNeverSendsVirtualOrEmbeddingModel() {
         val candidates = nvidiaCandidates(provider, listOf(UIMessage.user("Hello")), params)
-        assertEquals(omni, candidates.first())
+        assertEquals(text, candidates.first())
         assertFalse(candidates.contains(automatic))
         assertFalse(candidates.contains(embedding))
         assertTrue(provider.isNvidiaNim())
@@ -101,7 +106,9 @@ class NvidiaAutoRoutingTest {
     fun photoAndVideoOnlyUseCompatibleModels() {
         val photo = UIMessage(role = MessageRole.USER, parts = listOf(UIMessagePart.Image("test")))
         val video = UIMessage(role = MessageRole.USER, parts = listOf(UIMessagePart.Video("test")))
-        assertEquals(setOf(omni, vision), nvidiaCandidates(provider, listOf(photo), params).toSet())
+        assertEquals(listOf(kimi, omni), nvidiaCandidates(provider, listOf(photo), params))
+        assertTrue(nvidiaCandidates(provider, listOf(video), params).isEmpty())
+        verify(provider, omni, kimi, mode = NvidiaInferenceMode.VIDEO)
         assertEquals(listOf(omni, kimi), nvidiaCandidates(provider, listOf(video), params))
     }
 
@@ -126,8 +133,9 @@ class NvidiaAutoRoutingTest {
     @Test
     fun phoneAgentPrefersVisionAndRequiresTools() {
         val textTools = text.copy(abilities = listOf(ModelAbility.TOOL))
-        val visionTools = vision.copy(abilities = listOf(ModelAbility.TOOL))
+        val visionTools = kimi.copy(abilities = listOf(ModelAbility.TOOL))
         val phoneProvider = provider.copy(models = listOf(textTools, visionTools, omni.copy(abilities = emptyList())))
+        verify(phoneProvider, textTools, visionTools, mode = NvidiaInferenceMode.TOOL)
         val tool = Tool(name = "phone_use", description = "Phone control", execute = { JsonNull })
         val candidates = nvidiaCandidates(phoneProvider, listOf(UIMessage.user("Open settings")), params.copy(tools = listOf(tool)))
         assertEquals(listOf(visionTools, textTools), candidates)
@@ -142,10 +150,10 @@ class NvidiaAutoRoutingTest {
 
     @Test fun quickPlainTextPrefersLightweightOnlyAmongEqualHealth() {
         val large = Model(modelId = "nvidia/nemotron-3-ultra-550b-a55b")
-        val light = Model(modelId = "example/model-lightning")
+        val light = text
         val p = provider.copy(id = kotlin.uuid.Uuid.random(), models = listOf(large, light))
         val rev = NvidiaModelHealth.capture(p)
-        assertEquals(light, nvidiaCandidates(p, listOf(UIMessage.user("Hi")), params).first())
+        assertTrue(nvidiaCandidates(p, listOf(UIMessage.user("Hi")), params).isEmpty())
         NvidiaModelHealth.update(rev, large.modelId, NvidiaHealth.WORKING)
         assertEquals(large, nvidiaCandidates(p, listOf(UIMessage.user("Hi")), params).first())
         NvidiaModelHealth.update(rev, light.modelId, NvidiaHealth.WORKING)
@@ -159,6 +167,7 @@ class NvidiaAutoRoutingTest {
         val bolt = Model(modelId = "nvidia/nemotron-3.5-bolt-e4b")
         val ultra = Model(modelId = "nvidia/nemotron-3-ultra-550b-a55b")
         val p = provider.copy(id = kotlin.uuid.Uuid.random(), models = listOf(ultra, bolt))
+        verify(p, ultra, bolt)
         assertEquals(bolt, nvidiaCandidates(p, listOf(UIMessage.user("Hi")), params).first())
         val photo = UIMessage(role = MessageRole.USER, parts = listOf(UIMessagePart.Image("test")))
         assertTrue(nvidiaCandidates(p, listOf(photo), params).isEmpty())
@@ -167,11 +176,13 @@ class NvidiaAutoRoutingTest {
     }
 
     @Test
-    fun photoPrefersNanoOmniBeforeUnprovenLargerVision() {
+    fun visualPhotoPrefersSuperVlAndOcrExplicitlyPrefersNanoOmni() {
         val big = omni.copy(modelId = "nvidia/nemotron-3.5-super-vl-120b-a12b")
         val photo = UIMessage(role = MessageRole.USER, parts = listOf(UIMessagePart.Image("test")))
         val ranked = nvidiaCandidates(provider.copy(models = listOf(text, big, omni)), listOf(photo), params)
-        assertEquals(listOf(omni, big), ranked)
+        assertEquals(listOf(big, omni), ranked)
+        val ocr = photo.copy(parts = listOf(UIMessagePart.Text("OCR this label")) + photo.parts)
+        assertEquals(listOf(omni, big), nvidiaCandidates(provider.copy(models = listOf(text, big, omni)), listOf(ocr), params))
     }
 
     @Test
@@ -217,10 +228,11 @@ class NvidiaAutoRoutingTest {
 
     @Test fun inconclusiveAndUnavailablePublicCatalogModelsMoveBelowUntriedAlternative() {
         val qwen = Model(modelId = "qwen/qwen4-35b-a3b")
-        val rapid = Model(modelId = "minimaxai/minimax-m3.1-flash")
+        val rapid = text
         val p = provider.copy(id = kotlin.uuid.Uuid.random(), models = listOf(omni, qwen, rapid))
         val rev = NvidiaModelHealth.capture(p)
         NvidiaModelHealth.update(rev, omni.modelId, NvidiaHealth.INCONCLUSIVE)
+        verify(p, rapid)
         assertEquals(rapid, nvidiaCandidates(p, listOf(UIMessage.user("Hi")), params).first())
         assertTrue("nvidia/nemotron-3.5-super-vl-120b-a12b".supportsNvidiaVideo())
         assertTrue("minimaxai/minimax-m3.1-flash".supportsNvidiaVideo())
@@ -239,24 +251,24 @@ class NvidiaAutoRoutingTest {
         val normalized = nvidiaAutoRequestMessages(listOf(previous, request))
         assertEquals(1, normalized.size)
         assertEquals(listOf(photo), normalized.single().parts.filterIsInstance<UIMessagePart.Image>())
-        assertTrue(normalized.single().parts.filterIsInstance<UIMessagePart.Text>().single().text.contains("Analyze the attached image"))
+        assertTrue(normalized.single().parts.filterIsInstance<UIMessagePart.Text>().single().text.contains("Do not transcribe"))
         assertEquals(blank, request.parts)
     }
 
     @Test
-    fun fallbackReachesSixthCandidateOnTransientFailures() = runBlocking {
+    fun fallbackNeverExceedsFiveAttemptsOnTransientFailures() = runBlocking {
         val models = (1..7).map { Model(modelId = "vendor$it/model-$it") }
         val attempted = mutableListOf<String>()
-        val answer = raceNvidiaModels(models, parallelism = 1, attemptMs = 2000, totalMs = 10_000) { model ->
+        val failure = runCatching { raceNvidiaModels(models, parallelism = 1, attemptMs = 2000, totalMs = 10_000) { model ->
             attempted.add(model.modelId)
             if (model.modelId != "vendor6/model-6") {
                 throw me.rerere.ai.util.KeyRequestException(503, "HTTP 503 temporary")
             }
             "OK-6"
-        }
-        assertEquals("OK-6", answer)
-        assertEquals(6, attempted.size)
-        assertEquals("vendor6/model-6", attempted.last())
+        } }.exceptionOrNull()
+        assertTrue(failure is me.rerere.ai.util.KeyRequestException)
+        assertEquals(5, attempted.size)
+        assertEquals("vendor5/model-5", attempted.last())
     }
 
     @Test fun unrelatedTextAfterMediaUsesTextHistoryButVisualFollowupsRetainActualBytes() {
@@ -283,6 +295,27 @@ class NvidiaAutoRoutingTest {
         val greeting = nvidiaAutoRequestMessages(listOf(earlier, answer, UIMessage.user("hi")))
         assertEquals(1, greeting.size)
         assertFalse(greeting.flatMap { it.parts }.any { it is UIMessagePart.Image })
+    }
+
+    @Test fun oldAccountTextProbeNeverEnablesImageOrUnlistedModel() {
+        val p = provider.copy(id = kotlin.uuid.Uuid.random())
+        verify(p, omni, vision)
+        val photo = UIMessage(role = MessageRole.USER, parts = listOf(UIMessagePart.Image("fixture")))
+        assertTrue(nvidiaCandidates(p, listOf(photo), params).isEmpty())
+        verify(p, omni, vision, mode = NvidiaInferenceMode.IMAGE)
+        assertEquals(listOf(omni), nvidiaCandidates(p, listOf(photo), params))
+        val rev = NvidiaModelHealth.capture(p)
+        NvidiaModelHealth.update(rev, omni.modelId, NvidiaHealth.RATE_LIMITED, NvidiaInferenceMode.IMAGE, retryAfterMs = 120_000)
+        assertTrue(nvidiaCandidates(p, listOf(photo), params).isEmpty())
+        assertTrue(nvidiaCandidates(p, listOf(UIMessage.user("Hello")), params).isEmpty())
+        assertFalse(NvidiaModelHealth.probeRetryAllowed(rev))
+    }
+
+    @Test fun specialistSafetyDecisionEmbedAndParseCannotBecomeChat() {
+        listOf("nvidia/nemotron-3.5-content-safety", "nvidia/nemotron-3.5-decision-8b",
+            "nvidia/nemotron-3.5-embed-1b", "nvidia/nemotron-3.5-rerank-8b",
+            "nvidia/nemotron-3.5-parse", "nvidia/llama-3.1-nemotron-safety-guard-8b-v3")
+            .forEach { assertFalse(Model(modelId = it).isNvidiaTextCandidate()) }
     }
 
 }

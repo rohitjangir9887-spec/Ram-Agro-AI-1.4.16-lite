@@ -43,8 +43,8 @@ internal fun SmartScanSettingsSection() {
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(t("Smart Photo Scanner", "स्मार्ट फोटो स्कैनर"), style = MaterialTheme.typography.titleMedium)
-        Text(t("On-device analysis is the default. OCR reads Hindi and English scripts; the app language controls the result summary. Online analysis requires reviewing each photo separately. No automatic cloud switch.",
-            "फ़ोन पर विश्लेषण डिफ़ॉल्ट है। OCR हिंदी और अंग्रेज़ी लिपि पढ़ता है; ऐप की भाषा से सारांश बदलता है। ऑनलाइन विश्लेषण के लिए हर फोटो की अलग समीक्षा ज़रूरी है। अपने आप क्लाउड चालू नहीं होता।"), style = MaterialTheme.typography.bodySmall)
+        Text(t("Normal photo recognition runs on-device without OCR. Read text separately to use Hindi and English OCR. Online photo analysis needs separate review and permission; no automatic cloud switch.",
+            "सामान्य फ़ोटो जाँच फ़ोन पर बिना OCR के होती है। हिंदी और अंग्रेज़ी पाठ पढ़ने के लिए अलग OCR विकल्प चुनें। ऑनलाइन फ़ोटो भेजने से पहले अलग अनुमति ज़रूरी है।"), style = MaterialTheme.typography.bodySmall)
         TextButton(onClick = { open = true }, modifier = Modifier.testTag("smart_scan_history_settings")) {
             Text(t("Manage local scan history", "स्थानीय स्कैन इतिहास प्रबंधित करें"))
         }

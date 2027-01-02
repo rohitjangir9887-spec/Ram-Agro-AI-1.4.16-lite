@@ -258,7 +258,7 @@ jobs:
           LASTCHAT_QEMU_ARM: /usr/bin/qemu-arm
         run: |
           chmod +x gradlew
-          ./gradlew --no-build-cache :ai:testDebugUnitTest --tests '*NvidiaAutoRoutingTest' --tests '*NvidiaHealthRevisionTest' --tests '*NvidiaCatalogCacheTest' --tests '*ProviderMultimodalToolSerializationTest' --tests '*AiPowerEffortTest' --tests '*OpenAIReasoningRequestTest' --tests '*NvidiaResponseStreamTest' --tests '*NvidiaHostedEndpointTest' --tests '*NvidiaKeyInputTest' --tests '*NvidiaAttemptHistoryTest' --tests '*ApiKeyResolutionTest' \
+          ./gradlew --no-build-cache :ai:testDebugUnitTest --tests '*NvidiaCapabilityRegistryTest' --tests '*NvidiaAutoRoutingTest' --tests '*NvidiaHealthRevisionTest' --tests '*NvidiaCatalogCacheTest' --tests '*ProviderMultimodalToolSerializationTest' --tests '*AiPowerEffortTest' --tests '*OpenAIReasoningRequestTest' --tests '*NvidiaResponseStreamTest' --tests '*NvidiaHostedEndpointTest' --tests '*NvidiaKeyInputTest' --tests '*NvidiaAttemptHistoryTest' --tests '*ApiKeyResolutionTest' \
             :common:testDebugUnitTest --tests '*StagedAttachmentTest' \
             :workspace:testDebugUnitTest --tests '*Rootfs*Test' \
             :speech:testDebugUnitTest --tests '*SherpaCatalogTest' --tests '*ConservativeSpeechEndpointDetectorTest' --tests '*DisabledASRControllerTest' --tests '*LiteVoiceDisabledTest' \

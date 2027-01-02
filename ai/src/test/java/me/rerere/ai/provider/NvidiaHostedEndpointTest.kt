@@ -102,8 +102,8 @@ class NvidiaHostedEndpointTest {
             return PlatformHttpResponse(
                 statusCode = if (listing) listingCode else inferenceCode,
                 headers = emptyMap(),
-                body = if (listing) """{"data":[{"id":"real/fresh-model"}]}""".encodeToByteArray()
-                    else """{"id":"test","model":"real/fresh-model","choices":[{"message":{"role":"assistant","content":"OK"},"finish_reason":"stop","index":0}],"usage":{}}""".encodeToByteArray()
+                body = if (listing) """{"data":[{"id":"nvidia/nemotron-3.5-bolt-e4b"}]}""".encodeToByteArray()
+                    else """{"id":"test","model":"nvidia/nemotron-3.5-bolt-e4b","choices":[{"message":{"role":"assistant","content":"OK"},"finish_reason":"stop","index":0}],"usage":{}}""".encodeToByteArray()
             )
         }
         override fun streamEvents(request: PlatformHttpRequest): Flow<PlatformServerEvent> {
@@ -120,12 +120,23 @@ class NvidiaHostedEndpointTest {
         models = listOf(nvidiaAutoModel(), Model(modelId = "retired/old-model")),
     )
 
+    /** These mock-transport tests represent a previous successful owner probe. */
+    private fun verified(p: ProviderSetting.OpenAI = provider()): ProviderSetting.OpenAI {
+        val rev = NvidiaModelHealth.capture(p)
+        NvidiaCapabilityRegistry.automaticChatIds.forEach { id ->
+            listOf(NvidiaInferenceMode.TEXT, NvidiaInferenceMode.IMAGE, NvidiaInferenceMode.TOOL).forEach { mode ->
+                NvidiaModelHealth.update(rev, id, NvidiaHealth.WORKING, mode)
+            }
+        }
+        return p
+    }
+
     @Test fun keyOnlyCatalogUsesSingleCanonicalGetWithOneBearerFromAnExistingPoolEntry() = runBlocking {
         val http = RecordingClient()
         val p = provider().copy(apiKey = "", models = emptyList(),
             apiKeyPool = listOf(ApiKeyEntry(name = "Test", key = "  Authorization: Bearer fixture-only  ")))
         val found = OpenAIProvider(http, media).listModels(p)
-        assertEquals(listOf("real/fresh-model"), found.map { it.modelId })
+        assertEquals(listOf("nvidia/nemotron-3.5-bolt-e4b"), found.map { it.modelId })
         val request = http.requests.single()
         assertEquals("GET", request.method)
         assertEquals("$base/models", request.url)
@@ -136,7 +147,7 @@ class NvidiaHostedEndpointTest {
     @Test fun manuallySelectedChatAddsOnlyOneBearerToLegacyNvidiaCredential() = runBlocking {
         val http = RecordingClient()
         OpenAIProvider(http, media).generateText(provider().copy(apiKey = "Bearer fixture-only"),
-            messages, TextGenerationParams(model = Model(modelId = "real/fresh-model")))
+            messages, TextGenerationParams(model = Model(modelId = "nvidia/nemotron-3.5-bolt-e4b")))
         val request = http.requests.single()
         assertEquals("POST", request.method)
         assertEquals("$base/chat/completions", request.url)
@@ -179,14 +190,14 @@ class NvidiaHostedEndpointTest {
     @Test fun autoDiscardsLegacyCustomMessagesAndHeadersWithoutMutatingSavedModel() = runBlocking {
         val http = RecordingClient()
         val saved = Model(
-            modelId = "real/fresh-model",
+            modelId = "nvidia/nemotron-3.5-bolt-e4b",
             customHeaders = listOf(CustomHeader("X-Private", "legacy-header")),
             customBodies = listOf(
                 CustomBody("messages", Json.parseToJsonElement("""[{"role":"user","content":"private-legacy-candidate"}]""")),
                 CustomBody("private_field", JsonPrimitive("private-legacy-body")),
             ),
         )
-        val p = provider().copy(models = provider().models + saved)
+        val p = verified(provider().copy(models = provider().models + saved))
         val autoParams = TextGenerationParams(model = nvidiaAutoModel(),
             customHeaders = listOf(CustomHeader("authorization", "Bearer stale-dummy"),
                 CustomHeader("X-Test", "private-parent-header")),
@@ -197,7 +208,7 @@ class NvidiaHostedEndpointTest {
         val post = http.requests.last()
         val raw = post.body!!.decodeToString()
         val body = Json.parseToJsonElement(raw).jsonObject
-        assertEquals("real/fresh-model", body.getValue("model").jsonPrimitive.content)
+        assertEquals("nvidia/nemotron-3.5-bolt-e4b", body.getValue("model").jsonPrimitive.content)
         assertTrue(body.getValue("messages").toString().contains("Hello"))
         assertFalse(raw.contains("private-legacy-"))
         assertFalse(body.containsKey("private_field"))
@@ -213,9 +224,9 @@ class NvidiaHostedEndpointTest {
     @Test fun explicitModelsUseHostedChatEndpointEvenForResponsesConfiguration() = runBlocking {
         val http = RecordingClient()
         OpenAIProvider(http, media).generateText(provider(), messages,
-            TextGenerationParams(model = Model(modelId = "real/fresh-model")))
+            TextGenerationParams(model = Model(modelId = "nvidia/nemotron-3.5-bolt-e4b")))
         assertEquals(listOf("$base/chat/completions"), http.requests.map { it.url })
-        assertEquals("real/fresh-model", Json.parseToJsonElement(http.requests.single().body!!.decodeToString())
+        assertEquals("nvidia/nemotron-3.5-bolt-e4b", Json.parseToJsonElement(http.requests.single().body!!.decodeToString())
             .jsonObject.getValue("model").jsonPrimitive.content)
     }
 
@@ -297,7 +308,7 @@ class NvidiaHostedEndpointTest {
         val failure = runCatching { withContext(old) { api.listModels(p) } }.exceptionOrNull()
         assertTrue(failure is kotlinx.coroutines.CancellationException)
         assertTrue("Stale discovery must not send even a GET", http.requests.isEmpty())
-        assertEquals(listOf("real/fresh-model"), api.listModels(p).map { it.modelId })
+        assertEquals(listOf("nvidia/nemotron-3.5-bolt-e4b"), api.listModels(p).map { it.modelId })
         assertEquals(1, http.requests.size)
     }
 
@@ -323,7 +334,7 @@ class NvidiaHostedEndpointTest {
         } finally { release.complete(Unit) }
         assertTrue(withTimeout(2_000) { request.await() } is kotlinx.coroutines.CancellationException)
         val freshHttp = RecordingClient()
-        assertEquals(listOf("real/fresh-model"), OpenAIProvider(freshHttp, media).listModels(changed).map { it.modelId })
+        assertEquals(listOf("nvidia/nemotron-3.5-bolt-e4b"), OpenAIProvider(freshHttp, media).listModels(changed).map { it.modelId })
         assertEquals("Bearer new-fixture-only", freshHttp.requests.single().headers["Authorization"])
     }
 
@@ -340,7 +351,7 @@ class NvidiaHostedEndpointTest {
 
     private class DeploymentFixture(private val chatStatus: (String) -> Int) : PlatformHttpClient {
         val ultra = "nvidia/nemotron-3-ultra-550b-a55b"
-        val alternate = "google/gemma-3-12b-it"
+        val alternate = "nvidia/nemotron-3.5-super-vl-120b-a12b"
         val posts: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
         private fun id(request: PlatformHttpRequest): String {
             assertEquals("https://integrate.api.nvidia.com/v1/chat/completions", request.url)
@@ -375,9 +386,9 @@ class NvidiaHostedEndpointTest {
     }
 
     @Test fun exactReported404InManualTestThenAutoStreamingUsesAnotherListedDeployment() = runBlocking {
-        val http = DeploymentFixture { if (it == "google/gemma-3-12b-it") 200 else 404 }
+        val http = DeploymentFixture { if (it == "nvidia/nemotron-3.5-super-vl-120b-a12b") 200 else 404 }
         val api = OpenAIProvider(http, media)
-        val p = provider()
+        val p = verified()
         val explicit = TextGenerationParams(model = Model(modelId = http.ultra))
         val error = runCatching { api.generateText(p, messages, explicit) }.exceptionOrNull()
         assertTrue(error is NvidiaDeploymentNotFound)
@@ -397,8 +408,8 @@ class NvidiaHostedEndpointTest {
     }
 
     @Test fun automaticStreamingSkipsUnavailableListedUltraBeforeShowingReply() = runBlocking {
-        val http = DeploymentFixture { if (it == "google/gemma-3-12b-it") 200 else 404 }
-        val api = OpenAIProvider(http, media); val p = provider()
+        val http = DeploymentFixture { if (it == "nvidia/nemotron-3.5-super-vl-120b-a12b") 200 else 404 }
+        val api = OpenAIProvider(http, media); val p = verified()
         val output = api.streamText(p, messages, TextGenerationParams(model = nvidiaAutoModel())).toList()
         assertEquals(1, output.count { it.hasNvidiaContent() })
         assertEquals(listOf(http.ultra, http.alternate), http.posts)
@@ -407,7 +418,7 @@ class NvidiaHostedEndpointTest {
 
     @Test fun nonStreamingAutoReturnsAnActual404WhenEveryCompatibleDeploymentFails() = runBlocking {
         val http = DeploymentFixture { 404 }
-        val p = provider()
+        val p = verified()
         val error = runCatching { OpenAIProvider(http, media).generateText(p, messages,
             TextGenerationParams(model = nvidiaAutoModel())) }.exceptionOrNull()
         assertTrue(error is NvidiaDeploymentNotFound)
@@ -419,7 +430,7 @@ class NvidiaHostedEndpointTest {
     @Test fun accountDenialOrRateLimitStopsStreamingAutoWithoutTryingAnotherModel() = runBlocking {
         for (status in listOf(401, 403, 429)) {
             val http = DeploymentFixture { status }
-            val err = runCatching { OpenAIProvider(http, media).streamText(provider(), messages,
+            val err = runCatching { OpenAIProvider(http, media).streamText(verified(), messages,
                 TextGenerationParams(model = nvidiaAutoModel())).toList() }.exceptionOrNull()
             assertEquals(status, (err as KeyRequestException).statusCode)
             assertFalse(err.message!!.contains("not for display"))
@@ -428,8 +439,8 @@ class NvidiaHostedEndpointTest {
     }
 
     @Test fun cachedWorkingPinnedModelCannotHideANewViableDeployment() = runBlocking {
-        val http = DeploymentFixture { if (it == "google/gemma-3-12b-it") 200 else 404 }
-        val p = provider().copy(models = listOf(nvidiaAutoModel(), Model(modelId = http.ultra)))
+        val http = DeploymentFixture { if (it == "nvidia/nemotron-3.5-super-vl-120b-a12b") 200 else 404 }
+        val p = verified(provider().copy(models = listOf(nvidiaAutoModel(), Model(modelId = http.ultra))))
         NvidiaModelHealth.update(NvidiaModelHealth.capture(p), http.ultra, NvidiaHealth.WORKING)
         val output = OpenAIProvider(http, media).streamText(p, messages,
             TextGenerationParams(model = nvidiaAutoModel())).toList()
@@ -438,7 +449,7 @@ class NvidiaHostedEndpointTest {
     }
 
     @Test fun freshCapabilitiesRemoveStaleToolFlagButRetainCustomModelName() {
-        val saved = Model(modelId = "google/gemma-3-12b-it", displayName = "My Gemma")
+        val saved = Model(modelId = "nvidia/nemotron-3.5-super-vl-120b-a12b", displayName = "My Gemma")
         val p = provider().copy(models = listOf(saved))
         val fresh = saved.copy(abilities = emptyList(), inputModalities = listOf(Modality.TEXT, Modality.IMAGE))
         val merged = p.withCurrentNvidiaModels(listOf(fresh)).models.single()
@@ -450,7 +461,7 @@ class NvidiaHostedEndpointTest {
 
     private class InterruptedFixture(private val breakAt: BreakAt) : PlatformHttpClient {
         val first = "nvidia/nemotron-3-ultra-550b-a55b"
-        val second = "google/gemma-3-12b-it"
+        val second = "nvidia/nemotron-3.5-super-vl-120b-a12b"
         val posts = mutableListOf<String>()
 
         override suspend fun execute(request: PlatformHttpRequest): PlatformHttpResponse {
@@ -498,7 +509,7 @@ class NvidiaHostedEndpointTest {
         assertEquals(listOf(direct.first), direct.posts)
 
         val auto = InterruptedFixture(BreakAt.BEFORE_OUTPUT)
-        val p = provider()
+        val p = verified()
         val recovered = OpenAIProvider(auto, media).streamText(p, messages,
             TextGenerationParams(model = nvidiaAutoModel())).toList()
         assertTrue(recovered.any { it.hasNvidiaContent() })
@@ -511,7 +522,7 @@ class NvidiaHostedEndpointTest {
             val fixture = InterruptedFixture(fault)
             val received = mutableListOf<me.rerere.ai.ui.MessageChunk>()
             val err = runCatching {
-                OpenAIProvider(fixture, media).streamText(provider(), messages,
+                OpenAIProvider(fixture, media).streamText(verified(), messages,
                     TextGenerationParams(model = nvidiaAutoModel())).toList(received)
             }.exceptionOrNull()
             assertTrue("Expected transport failure for $fault", err is me.rerere.ai.util.ProviderStreamInterrupted)
@@ -527,20 +538,20 @@ class NvidiaHostedEndpointTest {
     private class CatalogFixture : PlatformHttpClient {
         val requests = java.util.Collections.synchronizedList(mutableListOf<PlatformHttpRequest>())
         var listingCode = 200
-        var listing = """{"data":[{"id":"test/fast-lightning"}]}"""
+        var listing = """{"data":[{"id":"nvidia/nemotron-3.5-lightning-30b-a3b"}]}"""
         var inferenceCode = 200
         override suspend fun execute(request: PlatformHttpRequest): PlatformHttpResponse {
             requests += request
             val get = request.method == "GET"
             val code = if (get) listingCode else inferenceCode
-            val body = if (get) listing else """{"id":"fixture","model":"test/fast-lightning","choices":[{"message":{"role":"assistant","content":"OK"},"finish_reason":"stop","index":0}]}"""
+            val body = if (get) listing else """{"id":"fixture","model":"nvidia/nemotron-3.5-lightning-30b-a3b","choices":[{"message":{"role":"assistant","content":"OK"},"finish_reason":"stop","index":0}]}"""
             return PlatformHttpResponse(code, emptyMap(), body.encodeToByteArray())
         }
         override fun streamEvents(request: PlatformHttpRequest): Flow<PlatformServerEvent> {
             requests += request
             return if (inferenceCode != 200) flowOf(PlatformServerEvent.Failure(statusCode = inferenceCode))
             else flowOf(PlatformServerEvent.Open(200),
-                PlatformServerEvent.Event(data = """{"id":"fixture","model":"test/fast-lightning","choices":[{"index":0,"delta":{"role":"assistant","content":"OK"},"finish_reason":"stop"}]}"""),
+                PlatformServerEvent.Event(data = """{"id":"fixture","model":"nvidia/nemotron-3.5-lightning-30b-a3b","choices":[{"index":0,"delta":{"role":"assistant","content":"OK"},"finish_reason":"stop"}]}"""),
                 PlatformServerEvent.Event(data = "[DONE]"))
         }
         fun methods() = requests.map { it.method }
@@ -550,7 +561,7 @@ class NvidiaHostedEndpointTest {
         var clock = 10L
         val http = CatalogFixture()
         val api = OpenAIProvider(http, media, NvidiaCatalogCache(nowMs = { clock }, ttlMs = 60_000))
-        val p = provider()
+        val p = verified()
         val auto = TextGenerationParams(model = nvidiaAutoModel())
         api.generateText(p, messages, auto)
         api.generateText(p, messages, auto)
@@ -560,6 +571,8 @@ class NvidiaHostedEndpointTest {
         assertEquals(listOf("GET", "POST", "POST", "GET", "POST"), http.methods())
         val updated = p.copy(apiKey = "new-fixture-only")
         NvidiaModelHealth.connectionChanged(p, updated)
+        assertNotNull(runCatching { api.generateText(updated, messages, auto) }.exceptionOrNull())
+        verified(updated)
         api.generateText(updated, messages, auto)
         assertEquals(listOf("GET", "POST", "POST", "GET", "POST", "GET", "POST"), http.methods())
         assertEquals(listOf("Bearer new-fixture-only", "Bearer new-fixture-only"),
@@ -569,24 +582,25 @@ class NvidiaHostedEndpointTest {
     @Test fun explicit404OrAccountFailureInvalidatesCacheAndNextTurnMustReallyList() = runBlocking {
         for (status in listOf(404, 410, 401, 403, 429)) {
             val http = CatalogFixture()
-            val p = provider()
+            val p = verified()
             val api = OpenAIProvider(http, media)
             val auto = TextGenerationParams(model = nvidiaAutoModel())
             api.generateText(p, messages, auto)
             http.inferenceCode = status
             assertNotNull(runCatching { api.generateText(p, messages,
-                TextGenerationParams(model = Model(modelId = "test/fast-lightning"))) }.exceptionOrNull())
+                TextGenerationParams(model = Model(modelId = "nvidia/nemotron-3.5-lightning-30b-a3b"))) }.exceptionOrNull())
             http.listingCode = status
             val failure = runCatching { api.generateText(p, messages, auto) }.exceptionOrNull()
             assertEquals(status, (failure as KeyRequestException).statusCode)
-            assertEquals(listOf("GET", "POST", "POST", "GET"), http.methods())
+            assertEquals(if (status in listOf(401, 403, 429)) listOf("GET", "POST", "POST")
+                else listOf("GET", "POST", "POST", "GET"), http.methods())
         }
     }
 
     @Test fun noCompatibleCacheRefreshesButNeverUsesStaleSavedAlternateOnFailure() = runBlocking {
         val http = CatalogFixture()
-        val p = provider().copy(models = listOf(nvidiaAutoModel(),
-            Model(modelId = "retired/vision", inputModalities = listOf(Modality.TEXT, Modality.IMAGE))))
+        val p = verified(provider().copy(models = listOf(nvidiaAutoModel(),
+            Model(modelId = "retired/vision", inputModalities = listOf(Modality.TEXT, Modality.IMAGE)))))
         val api = OpenAIProvider(http, media)
         val auto = TextGenerationParams(model = nvidiaAutoModel())
         api.generateText(p, messages, auto)
@@ -596,10 +610,10 @@ class NvidiaHostedEndpointTest {
         assertNotNull(runCatching { api.generateText(p, listOf(photo), auto) }.exceptionOrNull())
         assertEquals(listOf("GET", "POST", "GET"), http.methods())
         http.listingCode = 200
-        http.listing = """{"data":[{"id":"new/vision","model_type":"vlm"}]}"""
+        http.listing = """{"data":[{"id":"nvidia/nemotron-3.5-super-vl-120b-a12b","model_type":"vlm"}]}"""
         api.generateText(p, listOf(photo), auto)
         assertEquals(listOf("GET", "POST", "GET", "GET", "POST"), http.methods())
-        assertEquals("new/vision", Json.parseToJsonElement(http.requests.last().body!!.decodeToString())
+        assertEquals("nvidia/nemotron-3.5-super-vl-120b-a12b", Json.parseToJsonElement(http.requests.last().body!!.decodeToString())
             .jsonObject.getValue("model").jsonPrimitive.content)
     }
 
@@ -614,7 +628,7 @@ class NvidiaHostedEndpointTest {
                 if (request.headers["Authorization"] == "Bearer dummy-only") {
                     pending.complete(Unit); release.await()
                 }
-                return PlatformHttpResponse(200, emptyMap(), """{"data":[{"id":"test/fast-lightning"}]}""".encodeToByteArray())
+                return PlatformHttpResponse(200, emptyMap(), """{"data":[{"id":"nvidia/nemotron-3.5-lightning-30b-a3b"}]}""".encodeToByteArray())
             }
             override fun streamEvents(request: PlatformHttpRequest): Flow<PlatformServerEvent> =
                 error("No stale stream may start")
@@ -634,20 +648,20 @@ class NvidiaHostedEndpointTest {
         assertEquals(listOf("GET"), seen.map { it.method })
     }
 
-    @Test fun multiAccountPoolsAlwaysDiscoverWithoutUsingAnotherKeyCatalog() = runBlocking {
+    @Test fun multiAccountPoolsAreRejectedForAutomaticWithoutNetworkOrDeletingSavedKeys() = runBlocking {
         val http = CatalogFixture()
         val p = provider().copy(apiKey = "", apiKeyPool = listOf(
             ApiKeyEntry(key = "synthetic-a"), ApiKeyEntry(key = "synthetic-b")))
         val api = OpenAIProvider(http, media)
         val auto = TextGenerationParams(model = nvidiaAutoModel())
-        api.generateText(p, messages, auto)
-        api.generateText(p, messages, auto)
-        assertEquals(listOf("GET", "POST", "GET", "POST"), http.methods())
+        assertTrue(runCatching { api.generateText(p, messages, auto) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(http.requests.isEmpty())
+        assertEquals(2, p.apiKeyPool.size)
     }
 
     @Test fun streamingAutoSharesSuccessfulCatalogAndForcesRealGetAfter404() = runBlocking {
         val http = CatalogFixture()
-        val p = provider()
+        val p = verified()
         val api = OpenAIProvider(http, media)
         val auto = TextGenerationParams(model = nvidiaAutoModel())
         assertTrue(api.streamText(p, messages, auto).toList().any { it.hasNvidiaContent() })
@@ -692,7 +706,7 @@ class NvidiaHostedEndpointTest {
     }
 
     @Test fun explicitRefreshAlwaysMakesRealGetAndInvalidatesAutomaticSnapshot() = runBlocking {
-        val p = provider()
+        val p = verified()
         val http = CatalogFixture()
         val api = OpenAIProvider(http, media)
         val auto = TextGenerationParams(model = nvidiaAutoModel())
@@ -705,8 +719,8 @@ class NvidiaHostedEndpointTest {
         assertEquals(listOf("GET", "POST", "GET", "GET"), http.methods())
     }
     @Test fun autoPhotoRequiresRealAnswerAndOnlyRetriesBeforeAnswerText() = runBlocking {
-        val nano = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
-        val backup = "test/backup-vision"
+        val nano = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        val backup = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
         val textOnly = "test/text-only"
         for (partial in listOf(false, true)) {
             val posted = mutableListOf<String>()
@@ -724,7 +738,7 @@ class NvidiaHostedEndpointTest {
                     if (!partial) assertTrue(body.getValue("messages").toString().contains("Analyze the attached image"))
                     assertNotEquals(textOnly, model)
                     if (model == nano) {
-                        assertEquals(false, body.getValue("chat_template_kwargs").jsonObject.getValue("enable_thinking").jsonPrimitive.content.toBoolean())
+                        assertEquals("none", body.getValue("reasoning_effort").jsonPrimitive.content)
                         assertFalse(body.getValue("messages").toString().contains("<think>"))
                     }
                     emit(PlatformServerEvent.Open(200))
@@ -746,7 +760,7 @@ class NvidiaHostedEndpointTest {
             val received = mutableListOf<me.rerere.ai.ui.MessageChunk>()
             val error = runCatching {
                 withTimeout(3_000) {
-                    OpenAIProvider(http, media).streamText(provider(), listOf(image),
+                    OpenAIProvider(http, media).streamText(verified(), listOf(image),
                         TextGenerationParams(model = nvidiaAutoModel())).toList(received)
                 }
             }.exceptionOrNull()
@@ -762,8 +776,8 @@ class NvidiaHostedEndpointTest {
         }
     }
     @Test fun nonStreamingAutoPhotoRejectsToolOnlyMixedToolAndBlankReplies() = runBlocking {
-        val nano = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
-        val backup = "test/backup-vision"
+        val nano = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        val backup = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
         val textOnly = "test/text-only"
         val tool = "\"tool_calls\":[{\"id\":\"fixture-call\",\"type\":\"function\",\"function\":{\"name\":\"fixture\",\"arguments\":\"{}\"}}]"
         for ((firstMessage, reason) in listOf(
@@ -801,7 +815,7 @@ class NvidiaHostedEndpointTest {
             val image = UIMessage(role = me.rerere.ai.core.MessageRole.USER, parts = listOf(
                 me.rerere.ai.ui.UIMessagePart.Text("Analyze photo"),
                 me.rerere.ai.ui.UIMessagePart.Image("data:image/png;base64,AA==")))
-            val p = provider()
+            val p = verified()
             val result = withTimeout(3_000) { OpenAIProvider(http, media).generateText(p, listOf(image),
                 TextGenerationParams(model = nvidiaAutoModel())) }
             val parts = result.choices.single().message!!.parts
@@ -817,7 +831,7 @@ class NvidiaHostedEndpointTest {
     @Test fun failedHistoricalPhotoCannotBlockStandaloneGreeting() = runBlocking {
         val http = RecordingClient()
         val api = OpenAIProvider(http, media)
-        val p = provider()
+        val p = verified()
         val photo = UIMessage(role = me.rerere.ai.core.MessageRole.USER,
             parts = listOf(me.rerere.ai.ui.UIMessagePart.Text("Analyze photo"), me.rerere.ai.ui.UIMessagePart.Image("data:image/png;base64,AA==")))
         val err = runCatching { api.generateText(p, listOf(photo), TextGenerationParams(model = nvidiaAutoModel())) }.exceptionOrNull()
@@ -828,7 +842,7 @@ class NvidiaHostedEndpointTest {
         val post = http.requests.last()
         assertEquals("POST", post.method)
         val body = Json.parseToJsonElement(post.body!!.decodeToString()).jsonObject
-        assertEquals("real/fresh-model", body.getValue("model").jsonPrimitive.content)
+        assertEquals("nvidia/nemotron-3.5-bolt-e4b", body.getValue("model").jsonPrimitive.content)
         assertTrue(body.getValue("messages").toString().contains("hii"))
         assertFalse(body.getValue("messages").toString().contains("image_url"))
         assertTrue(history.first().parts.any { it is me.rerere.ai.ui.UIMessagePart.Image })
@@ -837,7 +851,7 @@ class NvidiaHostedEndpointTest {
     }
 
     @Test fun finalHiddenReasoningTransportFailureIsBeforeVisibleReply() = runBlocking {
-        val candidate = "test/reasoning-only"
+        val candidate = "nvidia/nemotron-3-ultra-550b-a55b"
         val posts = mutableListOf<String>()
         val http = object : PlatformHttpClient {
             override suspend fun execute(request: PlatformHttpRequest): PlatformHttpResponse {
@@ -855,7 +869,7 @@ class NvidiaHostedEndpointTest {
         }
         val received = mutableListOf<me.rerere.ai.ui.MessageChunk>()
         val error = runCatching {
-            OpenAIProvider(http, media).streamText(provider(), messages,
+            OpenAIProvider(http, media).streamText(verified(), messages,
                 TextGenerationParams(model = nvidiaAutoModel())).toList(received)
         }.exceptionOrNull()
         assertTrue(error is me.rerere.ai.util.ProviderStreamInterrupted)
@@ -865,7 +879,7 @@ class NvidiaHostedEndpointTest {
     }
 
     @Test fun autoStreamPreservesHindiWordWhitespaceCombiningMarksAndLineBreaks() = runBlocking {
-        val candidate = "test/fast-lightning"
+        val candidate = "nvidia/nemotron-3.5-lightning-30b-a3b"
         val parts = listOf("नमस्ते", " ", "कि", "सान", "।", "\n", "फ", "स", "ल", " ", "ठीक", " ", "है", "।")
         val http = object : PlatformHttpClient {
             override suspend fun execute(request: PlatformHttpRequest): PlatformHttpResponse {
@@ -884,7 +898,7 @@ class NvidiaHostedEndpointTest {
             }
         }
         val input = listOf(UIMessage.user("हिंदी में बताओ"))
-        val chunks = OpenAIProvider(http, media).streamText(provider(), input,
+        val chunks = OpenAIProvider(http, media).streamText(verified(), input,
             TextGenerationParams(model = nvidiaAutoModel())).toList()
         val result = chunks.fold(input) { transcript, chunk -> transcript.handleMessageChunk(chunk) }
         assertEquals("नमस्ते किसान।\nफसल ठीक है।",
@@ -893,7 +907,7 @@ class NvidiaHostedEndpointTest {
 
     @Test fun autoTextReasoningOnlyFallsBackButNeverReplaysVisibleOrToolOutput() = runBlocking {
         val preferred = "nvidia/nemotron-3.5-lightning-30b-a3b"
-        val backup = "test/backup-mini"
+        val backup = "nvidia/nemotron-3-ultra-550b-a55b"
         for (mode in listOf("reasoning-only", "reasoning-drop", "visible-drop", "tool-drop")) {
             val posted = mutableListOf<String>()
             val http = object : PlatformHttpClient {
@@ -920,7 +934,7 @@ class NvidiaHostedEndpointTest {
                 }
             }
             val received = mutableListOf<me.rerere.ai.ui.MessageChunk>()
-            val error = runCatching { withTimeout(3_000) { OpenAIProvider(http, media).streamText(provider(), messages, TextGenerationParams(model = nvidiaAutoModel())).toList(received) } }.exceptionOrNull()
+            val error = runCatching { withTimeout(3_000) { OpenAIProvider(http, media).streamText(verified(), messages, TextGenerationParams(model = nvidiaAutoModel())).toList(received) } }.exceptionOrNull()
             if (mode in listOf("reasoning-only", "reasoning-drop")) {
                 assertNull(error)
                 assertEquals(listOf(preferred, backup), posted)
@@ -933,4 +947,120 @@ class NvidiaHostedEndpointTest {
             }
         }
     }
+    @Test fun stableRuntimeCannotReuseProviderForImportedProxyOverrideOrUnverifiedEmbedding() = runBlocking {
+        val http = RecordingClient()
+        val signer = object : PlatformJwtSigner {
+            override fun signRs256(data: ByteArray, pkcs8PrivateKeyPem: String): ByteArray = error("Unexpected signature")
+        }
+        val manager = ProviderManager(http, media, signer, nvidiaOnly = true)
+        val p = provider()
+        val api = manager.getProviderByType(p)
+        val proxy = p.copy(proxy = ProviderProxy.Http(address = "external.example", port = 8080))
+        assertTrue(runCatching { manager.getProviderByType(proxy) }.isFailure)
+        val model = Model(modelId = "nvidia/nemotron-3.5-bolt-e4b")
+        assertTrue(runCatching { api.generateText(proxy, messages, TextGenerationParams(model)) }.isFailure)
+        assertTrue(runCatching { api.generateText(p, messages, TextGenerationParams(model,
+            customHeaders = listOf(CustomHeader("X-Injected", "test")))) }.isFailure)
+        assertTrue(runCatching { api.generateText(p, messages, TextGenerationParams(model,
+            customBody = listOf(CustomBody("model", JsonPrimitive("unknown/model"))))) }.isFailure)
+        assertTrue(runCatching { api.generateText(p, messages,
+            TextGenerationParams(model = Model(modelId = "nvidia/nemotron-3.5-decision-8b"))) }.isFailure)
+        assertFalse(api.supportsEmbeddings)
+        assertTrue(runCatching { api.createEmbedding(p,listOf("local fixture"),Model(modelId = "nvidia/nemotron-3.5-embed-1b", type = ModelType.EMBEDDING)) }.isFailure)
+        assertTrue("No blocked request may reach the network", http.requests.isEmpty())
+    }
+
+    @Test fun catalogueAloneCannotSendUnverifiedFarmerPromptOrUnknownImageModel() = runBlocking {
+        val http = RecordingClient()
+        val p = provider()
+        val api = OpenAIProvider(http,media)
+        assertTrue(runCatching { api.generateText(p,messages,TextGenerationParams(nvidiaAutoModel())) }.isFailure)
+        assertEquals(listOf("GET"),http.requests.map { it.method })
+    }
+
+    @Test fun ordinaryTextOmitsOptionalUnverifiedToolsButExplicitSearchNeedsVerifiedToolMode() = runBlocking {
+        val http = RecordingClient()
+        val p = provider()
+        val model = "nvidia/nemotron-3.5-bolt-e4b"
+        val rev = NvidiaModelHealth.capture(p)
+        NvidiaModelHealth.update(rev, model, NvidiaHealth.WORKING, NvidiaInferenceMode.TEXT)
+        val api = OpenAIProvider(http, media)
+        val tool = me.rerere.ai.core.Tool(name = "search", description = "test",
+            execute = { kotlinx.serialization.json.JsonNull })
+        val params = TextGenerationParams(nvidiaAutoModel(), tools = listOf(tool))
+        api.generateText(p, messages, params)
+        val first = Json.parseToJsonElement(http.requests.last().body!!.decodeToString()).jsonObject
+        assertFalse(first.containsKey("tools"))
+        assertTrue(runCatching { api.generateText(p, listOf(UIMessage.user("Search weather today")), params) }.isFailure)
+        assertEquals(1, http.requests.count { it.method == "POST" })
+        NvidiaModelHealth.update(rev, model, NvidiaHealth.WORKING, NvidiaInferenceMode.TOOL)
+        api.generateText(p, listOf(UIMessage.user("Search weather today")), params)
+        val last = Json.parseToJsonElement(http.requests.last().body!!.decodeToString()).jsonObject
+        assertTrue(last.getValue("tools").toString().contains("search"))
+    }
+
+    @Test fun streamingRateLimitPreservesRetryAfterAndDoesNotRetryAccount() = runBlocking {
+        val p = verified()
+        val posted = mutableListOf<PlatformHttpRequest>()
+        val http = object : PlatformHttpClient {
+            override suspend fun execute(request: PlatformHttpRequest): PlatformHttpResponse {
+                return PlatformHttpResponse(200, emptyMap(),
+                    """{"data":[{"id":"nvidia/nemotron-3.5-bolt-e4b"},{"id":"nvidia/nemotron-3.5-lightning-30b-a3b"}]}""".encodeToByteArray())
+            }
+            override fun streamEvents(request: PlatformHttpRequest): Flow<PlatformServerEvent> {
+                posted += request
+                return flowOf(PlatformServerEvent.Failure(statusCode = 429, retryAfter = "120"))
+            }
+        }
+        val api = OpenAIProvider(http, media)
+        val params = TextGenerationParams(nvidiaAutoModel())
+        val err = runCatching { api.streamText(p,messages,params).toList() }.exceptionOrNull() as KeyRequestException
+        assertEquals(429, err.statusCode)
+        assertEquals(120_000L, err.retryAfterMs)
+        assertFalse(NvidiaModelHealth.probeRetryAllowed(NvidiaModelHealth.capture(p)))
+        assertTrue(runCatching { api.streamText(p,messages,params).toList() }.isFailure)
+        assertEquals(1, posted.size)
+    }
+
+    @Test fun stableExplicitModelMustBeRequestedAndVerifiedUnlessSyntheticProbeContext() = runBlocking {
+        val http = RecordingClient()
+        val api = OpenAIProvider(http, media, strictNvidiaOnly = true)
+        val p = provider()
+        val mode = TextGenerationParams(Model(modelId = "nvidia/nemotron-3.5-bolt-e4b"))
+        assertTrue(runCatching { api.generateText(p,messages,mode) }.isFailure)
+        assertTrue(runCatching { api.generateText(p,messages,TextGenerationParams(Model(modelId="unknown/model"))) }.isFailure)
+        assertTrue(http.requests.isEmpty())
+        assertTrue(runCatching { withContext(NvidiaProbeEvidencePending()) { api.generateText(p, messages, mode) } }.isFailure)
+        assertTrue(http.requests.isEmpty())
+        withContext(NvidiaProbeEvidencePending()) {
+            api.generateText(p, listOf(UIMessage.user(NvidiaProbeEvidencePending.TEXT_PROMPT)), mode)
+        }
+        val rev = NvidiaModelHealth.capture(p)
+        assertNull(NvidiaModelHealth.capabilityStatus(rev,mode.model.modelId,NvidiaInferenceMode.TEXT))
+        NvidiaModelHealth.update(rev,mode.model.modelId,NvidiaHealth.WORKING)
+        api.generateText(p,messages,mode)
+        assertEquals(2, http.requests.size)
+    }
+
+    @Test fun hostedStructuredStreamErrorStopsAccountAndNeverEchoesRemoteBody() = runBlocking {
+        val p = verified()
+        val posted = mutableListOf<PlatformHttpRequest>()
+        val http = object : PlatformHttpClient {
+            override suspend fun execute(request: PlatformHttpRequest): PlatformHttpResponse =
+                PlatformHttpResponse(200, emptyMap(),
+                    """{"data":[{"id":"nvidia/nemotron-3.5-bolt-e4b"},{"id":"nvidia/nemotron-3.5-lightning-30b-a3b"}]}""".encodeToByteArray())
+            override fun streamEvents(request: PlatformHttpRequest): Flow<PlatformServerEvent> {
+                posted += request
+                return flowOf(PlatformServerEvent.Open(200), PlatformServerEvent.Event(event = "error",
+                    data = """{"error":{"status":429,"message":"private-remote-fixture","retry_after":120}}"""))
+            }
+        }
+        val err = runCatching { OpenAIProvider(http,media).streamText(p,messages,
+            TextGenerationParams(nvidiaAutoModel())).toList() }.exceptionOrNull() as KeyRequestException
+        assertEquals(429,err.statusCode)
+        assertEquals(120_000L,err.retryAfterMs)
+        assertFalse(err.message.orEmpty().contains("private-remote-fixture"))
+        assertEquals(1,posted.size)
+    }
+
 }

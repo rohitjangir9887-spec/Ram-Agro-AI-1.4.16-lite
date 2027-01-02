@@ -61,6 +61,7 @@ import me.rerere.ai.util.withProviderKeyFailover
 import me.rerere.ai.util.streamWithProviderKeyFailover
 import me.rerere.ai.util.reportHttpStatusFailure
 import me.rerere.ai.util.KeyRequestException
+import me.rerere.ai.util.retryAfterMillis
 import me.rerere.ai.util.KeyRoulette
 import me.rerere.ai.util.PooledKey
 import me.rerere.ai.util.json
@@ -143,6 +144,7 @@ class ChatCompletionsAPI(
                     providerSetting = providerSetting,
                     statusCode = response.statusCode,
                     errorBody = if (providerSetting.nvidiaHostedBaseUrl() != null) null else errorBody,
+                    retryAfterMs = retryAfterMillis(response.headers)?.coerceAtMost(Long.MAX_VALUE - System.currentTimeMillis()),
                 )
                 if (response.statusCode in setOf(404, 410) && providerSetting.nvidiaHostedBaseUrl() != null) {
                     throw me.rerere.ai.provider.NvidiaDeploymentNotFound(providerSetting.id, response.statusCode, params.model.modelId)
@@ -152,6 +154,7 @@ class ChatCompletionsAPI(
                     message = if (providerSetting.nvidiaHostedBaseUrl() != null)
                         nvidiaInferenceFailure(response.statusCode, params.model.modelId)
                     else "Failed to get response: ${response.statusCode} $errorBody",
+                    retryAfterMs = retryAfterMillis(response.headers),
                 )
             }
             keyRoulette.reportOutcome(selectedKey.id, KeyOutcome.Success)
@@ -275,6 +278,8 @@ class ChatCompletionsAPI(
                                     providerSetting = providerSetting,
                                     statusCode = statusCode,
                                     errorBody = if (providerSetting.nvidiaHostedBaseUrl() != null) null else event.body ?: event.message,
+                                    retryAfterMs = event.retryAfter?.let { retryAfterMillis(mapOf("Retry-After" to listOf(it))) }
+                                        ?.coerceAtMost(Long.MAX_VALUE - System.currentTimeMillis()),
                                 )
                                 close(
                                     if (statusCode in setOf(404, 410) && providerSetting.nvidiaHostedBaseUrl() != null)
@@ -285,6 +290,7 @@ class ChatCompletionsAPI(
                                             nvidiaInferenceFailure(statusCode, params.model.modelId)
                                         else cause.message ?: "Stream failed #$statusCode",
                                         cause = if (providerSetting.nvidiaHostedBaseUrl() != null) null else cause,
+                                        retryAfterMs = event.retryAfter?.let { retryAfterMillis(mapOf("Retry-After" to listOf(it))) },
                                     )
                                 )
                             } else {
@@ -293,7 +299,18 @@ class ChatCompletionsAPI(
                         }
                         is PlatformServerEvent.Event -> {
                             if (event.event == "error") {
-                                close(me.rerere.ai.util.providerHttpError(null, event.data))
+                                if (hosted) {
+                                    // NVIDIA can send account errors inside a successful SSE handshake.
+                                    // Treat bounded numeric status/cooldown fields as data, never echo
+                                    // arbitrary remote error text into logs, history or chat.
+                                    val error = safeHostedStreamError(event.data, providerSetting, params.model.modelId)
+                                    if (error is KeyRequestException) keyRoulette.reportHttpStatusFailure(
+                                        key = selectedKey, providerSetting = providerSetting,
+                                        statusCode = error.statusCode, errorBody = null,
+                                        retryAfterMs = error.retryAfterMs?.coerceAtMost(Long.MAX_VALUE - System.currentTimeMillis()),
+                                    )
+                                    close(error)
+                                } else close(me.rerere.ai.util.providerHttpError(null, event.data))
                                 return@collect
                             }
                             if (event.data == "[DONE]") {
@@ -909,6 +926,24 @@ class ChatCompletionsAPI(
             OpenAICompatibilityMode.DISABLED -> false
             OpenAICompatibilityMode.AUTO -> host != "api.mistral.ai" && host != "open.bigmodel.cn"
         }
+    }
+
+    private fun safeHostedStreamError(raw: String, provider: ProviderSetting.OpenAI, modelId: String): Exception {
+        val body = if (raw.length <= 4096) runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull() else null
+        val nested = body?.get("error") as? JsonObject
+        val scopes = listOfNotNull(nested, body)
+        val status = scopes.asSequence().flatMap { obj -> listOf("status", "status_code", "code").asSequence()
+            .mapNotNull { key -> (obj[key] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() } }
+            .firstOrNull { it in setOf(401, 402, 403, 404, 408, 410, 429, 500, 502, 503, 504) }
+        if (status == null) return IllegalStateException("NVIDIA returned an unrecognized stream error.")
+        if (status == 404 || status == 410)
+            return me.rerere.ai.provider.NvidiaDeploymentNotFound(provider.id, status, modelId)
+        val cooldown = scopes.asSequence().mapNotNull { obj ->
+            val ms = (obj["retry_after_ms"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()?.takeIf { it >= 0 }
+            ms ?: (obj["retry_after"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.length <= 20 && it.all(Char::isDigit) }
+                ?.let { retryAfterMillis(mapOf("Retry-After" to listOf(it))) }
+        }.maxOrNull()
+        return KeyRequestException(status, nvidiaInferenceFailure(status, modelId), retryAfterMs = cooldown)
     }
 
     private fun ProviderSetting.OpenAI.shouldIncludeImageModalities(host: String): Boolean {

@@ -38,11 +38,11 @@ class FarmVisionConsentUiTest {
             }
             val action = ui.onNodeWithTag("scanner_direct_ai_send")
             ui.onNodeWithTag("scanner_ai_disclosure").performScrollTo().assertIsDisplayed()
-                .assertTextEquals("AI scan starts local photo analysis. Online analysis needs separate permission. Not a confirmed diagnosis.")
+                .assertTextEquals("Normal scan recognizes the photo on your phone. OCR is a separate option. Online photo analysis needs separate permission.")
             ui.onNodeWithTag("farm_vision_consent").assertDoesNotExist()
             ui.onNodeWithText("AI photo review", substring = false).assertDoesNotExist()
             ui.runOnIdle { assertTrue(calls.isEmpty()) }
-            ui.onNodeWithText("OCR", substring = false).performScrollTo().performClick()
+            ui.onNodeWithText("Read text (OCR)", substring = false).performScrollTo().performClick()
             ui.runOnIdle { assertTrue(calls.isEmpty()) }
             ui.waitUntil(10_000) { ui.onAllNodes(hasTestTag("scanner_direct_ai_send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
             action.performScrollTo().assertIsEnabled().performClick()

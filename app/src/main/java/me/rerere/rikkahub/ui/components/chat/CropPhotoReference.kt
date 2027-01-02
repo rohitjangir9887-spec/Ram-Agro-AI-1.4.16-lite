@@ -27,6 +27,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.data.ai.FarmPublicReference
 import java.net.URLEncoder
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 
 // No user prose, locations, attachments or arbitrary search terms leave the chat.
 private val cropNames = mapOf(
@@ -44,15 +47,35 @@ private val cropNames = mapOf(
     Regex("(?<![\\p{L}\\p{M}])(?:$name|$terms)(?![\\p{L}\\p{M}])", RegexOption.IGNORE_CASE)
 }
 
-internal fun pictureTopic(answer: String): String? =
+internal fun pictureTopics(answer: String): List<String> =
     (cropNames.filterValues { it.containsMatchIn(answer) }.keys +
-        FarmPublicReference.publicNamesInAnswer(answer)).toSet().singleOrNull()
+        FarmPublicReference.publicNamesInAnswer(answer)).toSet().sorted()
+
+internal fun pictureTopic(answer: String): String? = pictureTopics(answer).singleOrNull()
 
 @Composable
 internal fun CropPhotoReference(answer: String) {
-    val topic = remember(answer) { pictureTopic(answer.take(6000)) } ?: return
+    val topics = remember(answer) { pictureTopics(answer.take(6000)) }
+    if (topics.isEmpty()) return
     val hi = LocalConfiguration.current.locales[0].language == "hi" || answer.any { it in '\u0900'..'\u097f' }
-    ConfirmedTaxonReference(topic, hi)
+    if (topics.size == 1) ConfirmedTaxonReference(topics.single(), hi)
+    else {
+        var selected by remember(answer) { mutableStateOf<String?>(null) }
+        Column {
+            Text(if (hi) "उत्तर में कई सार्वजनिक नाम हैं। तुलना के लिए एक नाम चुनें।"
+                else "The answer mentions several public names. Choose one to compare.",
+                style = MaterialTheme.typography.bodySmall)
+            Text(if (hi) "यह पहचान या फ़ोटो की समानता का दावा नहीं है।"
+                else "Not a verified identification or a visual similarity ranking.",
+                style = MaterialTheme.typography.labelSmall)
+            topics.take(4).forEach { name ->
+                TextButton(onClick = { selected = name }) { Text(referenceLabel(name, hi)) }
+            }
+            if (topics.size > 4) Text(if (hi) "पहले चार वर्णानुक्रम वाले नाम दिखाए गए हैं।"
+                else "Showing the first four names alphabetically.", style = MaterialTheme.typography.labelSmall)
+            selected?.let { ConfirmedTaxonReference(it, hi) }
+        }
+    }
 }
 
 /** Local ML labels and OCR are not species IDs. This picker has no default or inferred taxon. */
@@ -159,6 +182,14 @@ private fun ReferenceTaxonStatus(overview: FarmPublicReference.Overview, hi: Boo
             if (hi) "वैज्ञानिक नाम का रिकॉर्ड अभी सत्यापित नहीं हुआ।"
             else "Could not verify the scientific name record now."
         }, style = MaterialTheme.typography.bodySmall)
+        if (overview.checkedAtMillis > 0) {
+            val checked = remember(overview.checkedAtMillis, hi) {
+                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, if (hi) Locale("hi", "IN") else Locale.getDefault())
+                    .format(Date(overview.checkedAtMillis))
+            }
+            Text(if (hi) "संदर्भ जाँच: $checked" else "Reference lookup: $checked",
+                style = MaterialTheme.typography.labelSmall)
+        }
         if (key != null) TextButton(onClick = { runCatching { uri.openUri("https://www.gbif.org/species/$key") } }) {
             Text("GBIF")
         }

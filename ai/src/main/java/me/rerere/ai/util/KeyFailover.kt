@@ -19,9 +19,22 @@ open class KeyRequestException(
     val statusCode: Int,
     message: String,
     cause: Throwable? = null,
+    val retryAfterMs: Long? = null,
 ) : Exception(message, cause) {
     val isFailoverEligible: Boolean
         get() = isKeyFailoverStatus(statusCode)
+}
+
+/** HTTP Retry-After may be delta seconds or an RFC-1123 timestamp. Never log header contents. */
+internal fun retryAfterMillis(headers: Map<String, List<String>>, nowMs: Long = System.currentTimeMillis()): Long? {
+    val value = headers.entries.firstOrNull { it.key.equals("Retry-After", true) }?.value?.firstOrNull()?.trim() ?: return null
+    value.toLongOrNull()?.takeIf { it >= 0 }?.let { seconds ->
+        return if (seconds > Long.MAX_VALUE / 1_000) Long.MAX_VALUE else seconds * 1_000
+    }
+    return runCatching {
+        val time = java.time.ZonedDateTime.parse(value, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
+        (time - nowMs).coerceAtLeast(0L)
+    }.getOrNull()
 }
 
 fun isKeyFailoverStatus(statusCode: Int): Boolean =
@@ -40,6 +53,7 @@ fun KeyRoulette.reportHttpStatusFailure(
     providerSetting: ProviderSetting,
     statusCode: Int,
     errorBody: String?,
+    retryAfterMs: Long? = null,
 ): Boolean {
     when (statusCode) {
         401, 403 -> reportOutcome(
@@ -61,7 +75,7 @@ fun KeyRoulette.reportHttpStatusFailure(
                 errorMessage = errorBody,
             )
         )
-        429 -> reportOutcome(key.id, KeyOutcome.RateLimited())
+        429 -> reportOutcome(key.id, KeyOutcome.RateLimited(retryAfterMs))
         in 500..599 -> reportOutcome(
             key.id,
             KeyOutcome.Error(statusCode = statusCode, temporary = true)

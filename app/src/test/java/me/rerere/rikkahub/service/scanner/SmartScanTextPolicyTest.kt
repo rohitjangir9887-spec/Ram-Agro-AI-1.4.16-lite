@@ -41,4 +41,12 @@ class SmartScanTextPolicyTest {
         val maybe = SmartScanTextPolicy.build(extreme, true, "\\".repeat(1000))
         assertTrue(maybe == null || maybe.length <= 1200)
     }
+
+    @Test fun unrequestedOrFailedOcrNeverEntersReviewedTextEvenIfStaleDataExists() {
+        for (status in listOf("NotRequested","Queued","Running","Failed")) {
+            val text = requireNotNull(SmartScanTextPolicy.build(completed.copy(ocrStatus=status), true, "Explain"))
+            assertTrue(text.contains("OCR excerpt: not shared"))
+            assertFalse(text.contains("private OCR"))
+        }
+    }
 }

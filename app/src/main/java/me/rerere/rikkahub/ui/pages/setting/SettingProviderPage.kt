@@ -159,10 +159,7 @@ fun SettingProviderPage(
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val nav = LocalNavController.current
-    val owner = settings.liteAutomaticProvider()
-        ?: settings.providers.filterIsInstance<ProviderSetting.OpenAI>().firstOrNull {
-            it.isNvidiaNim() && it.subscriptionAccount == null
-        }
+    val owner = preferredNvidiaManagementProvider(settings)
     // Rare imported/corrupt settings may have no seeded Automatic provider. Keep the
     // user's explicit direct-save path available here, not an onboarding-only dead end.
     var newKey by remember { mutableStateOf("") }

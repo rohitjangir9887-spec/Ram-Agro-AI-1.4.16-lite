@@ -54,7 +54,8 @@ class OkHttpPlatformHttpClient(
                     is SseEvent.Failure -> PlatformServerEvent.Failure(
                         message = event.throwable?.message,
                         statusCode = event.response?.code,
-                        body = event.body
+                        body = event.body,
+                        retryAfter = event.response?.header("Retry-After")?.take(128),
                     )
                 }
             )

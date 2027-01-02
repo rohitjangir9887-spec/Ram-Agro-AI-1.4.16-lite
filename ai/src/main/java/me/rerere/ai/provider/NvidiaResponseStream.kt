@@ -43,11 +43,11 @@ internal fun <M, T : Any> nvidiaResponseStream(
     deadline: NvidiaRequestDeadline? = null,
     request: suspend (M) -> Flow<T>,
 ): Flow<T> = flow {
-    require(candidates.isNotEmpty()) { "No compatible NVIDIA model for this request" }
+    require(candidates.isNotEmpty()) { "No verified compatible NVIDIA model. Run the capability check in AI settings." }
     val budget = deadline ?: NvidiaRequestDeadline(totalMs)
     fun remaining(maxMs: Long) = budget.remainingMs(maxMs)
     var last: Exception? = null
-    for (candidate in candidates.distinct().take(4)) {
+    for (candidate in candidates.distinct().take(NVIDIA_MAX_ATTEMPTS)) {
         if (remaining(totalMs) <= 0) throw NvidiaStreamTimeout("NVIDIA request reached its time limit. Retry when ready.")
         val attempt = trace(candidate)
         var committed = false

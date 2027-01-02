@@ -52,6 +52,8 @@ data class NvidiaAttemptEntry(
     val error: NvidiaAttemptError? = null,
     val usage: NvidiaReportedUsage? = null,
     val origin: NvidiaAttemptOrigin = NvidiaAttemptOrigin.AUTOMATIC,
+    val elapsedMs: Long? = null,
+    val firstUsableMs: Long? = null,
 )
 
 private val modelIdPattern = Regex("[A-Za-z0-9][A-Za-z0-9_./:-]{0,159}")
@@ -74,6 +76,12 @@ internal fun nvidiaAttemptError(error: Throwable): NvidiaAttemptError {
         else -> NvidiaAttemptError.UNAVAILABLE
     }
 }
+
+/** Measured from monotonic elapsed time, never an estimated endpoint latency. */
+data class NvidiaMeasuredLatency(
+    val samples: Int, val averageMs: Long?, val p50Ms: Long?, val p95Ms: Long?,
+    val firstUsableP50Ms: Long?, val firstUsableP95Ms: Long?,
+)
 
 /** Local application installs persistence at startup. Bounded store; recording cannot fail a reply. */
 class NvidiaAttemptLedger(private val maxEntries: Int = 150) {
@@ -115,6 +123,17 @@ class NvidiaAttemptLedger(private val maxEntries: Int = 150) {
         try { save?.invoke(value) } catch (_: Exception) { }
     }
 
+    fun measuredLatency(providerId: Uuid, modelId: String): NvidiaMeasuredLatency {
+        val entries = mutable.value.filter { it.providerId == providerId.toString() &&
+            it.modelId == modelId && it.outcome == NvidiaAttemptOutcome.SUCCEEDED }
+        val elapsed = entries.mapNotNull { it.elapsedMs }.sorted()
+        val first = entries.mapNotNull { it.firstUsableMs }.sorted()
+        fun percentile(values: List<Long>, percent: Int): Long? = if (values.isEmpty()) null
+            else values[((values.size * percent + 99) / 100 - 1).coerceIn(0, values.lastIndex)]
+        return NvidiaMeasuredLatency(elapsed.size, elapsed.takeIf { it.isNotEmpty() }?.average()?.toLong(),
+            percentile(elapsed,50), percentile(elapsed,95), percentile(first,50), percentile(first,95))
+    }
+
     internal fun begin(providerId: Uuid, model: String, origin: NvidiaAttemptOrigin = NvidiaAttemptOrigin.AUTOMATIC): NvidiaAttemptHandle =
         NvidiaAttemptHandle(this, providerId.toString(), safeNvidiaHistoryId(model), origin)
 }
@@ -130,12 +149,17 @@ internal class NvidiaAttemptHandle(
 ) {
     private val id = UUID.randomUUID().toString()
     private val started = System.currentTimeMillis()
+    private val startedNano = System.nanoTime()
+    private var firstUsableMs: Long? = null
+    private fun durationMs(): Long = ((System.nanoTime() - startedNano) / 1_000_000L).coerceAtLeast(0L)
     private var usage: NvidiaReportedUsage? = null
     private var selected = false
     private var finished = false
 
     @Synchronized fun observe(value: Any) {
-        val reported = (value as? MessageChunk)?.nvidiaReportedUsage ?: return
+        val chunk = value as? MessageChunk ?: return
+        if (firstUsableMs == null && chunk.hasNvidiaContent()) firstUsableMs = durationMs()
+        val reported = chunk.nvidiaReportedUsage ?: return
         usage = usage?.withLatest(reported) ?: reported
     }
 
@@ -148,14 +172,15 @@ internal class NvidiaAttemptHandle(
         if (finished) return
         finished = true
         ledger.append(NvidiaAttemptEntry(id, provider, model, started, System.currentTimeMillis(),
-            outcome, selected, error, usage, origin))
+            outcome, selected, error, usage, origin, durationMs(), firstUsableMs))
     }
 }
 
 /** Explicit model selections and direct provider tests share the same non-preemptive history.
  * Automatic routing calls the underlying API directly, so this wrapper never duplicates it. */
 internal fun recordNvidiaDirectStream(
-    provider: Uuid, model: String, healthRevision: NvidiaModelHealth.Revision?, request: suspend () -> Flow<MessageChunk>,
+    provider: Uuid, model: String, healthRevision: NvidiaModelHealth.Revision?,
+    mode: NvidiaInferenceMode = NvidiaInferenceMode.TEXT, request: suspend () -> Flow<MessageChunk>,
 ): Flow<MessageChunk> = flow {
     val attempt = NvidiaAttemptHistory.ledger.begin(provider, model, NvidiaAttemptOrigin.DIRECT)
     attempt.selected()
@@ -167,20 +192,25 @@ internal fun recordNvidiaDirectStream(
             emit(chunk)
         }
         check(sawAnswer) { "Model returned no usable response" }
-        NvidiaModelHealth.update(healthRevision, model, NvidiaHealth.WORKING)
+        if (mode != NvidiaInferenceMode.TOOL && mode != NvidiaInferenceMode.MIXED &&
+            kotlinx.coroutines.currentCoroutineContext()[NvidiaProbeEvidencePending.Key] == null)
+            NvidiaModelHealth.update(healthRevision, model, NvidiaHealth.WORKING, mode)
         attempt.finish(NvidiaAttemptOutcome.SUCCEEDED)
     } catch (cancelled: CancellationException) {
         attempt.finish(NvidiaAttemptOutcome.CANCELLED)
         throw cancelled
     } catch (error: Exception) {
-        NvidiaModelHealth.update(healthRevision, model, nvidiaHealthFor(error))
+        NvidiaModelHealth.update(healthRevision, model, nvidiaHealthFor(error), mode,
+            retryAfterMs = (error as? KeyRequestException)?.retryAfterMs,
+            httpStatus = (error as? KeyRequestException)?.statusCode)
         attempt.finish(NvidiaAttemptOutcome.FAILED, nvidiaAttemptError(error))
         throw error
     }
 }
 
 internal suspend fun recordNvidiaDirectResponse(
-    provider: Uuid, model: String, healthRevision: NvidiaModelHealth.Revision?, request: suspend () -> MessageChunk,
+    provider: Uuid, model: String, healthRevision: NvidiaModelHealth.Revision?,
+    mode: NvidiaInferenceMode = NvidiaInferenceMode.TEXT, request: suspend () -> MessageChunk,
 ): MessageChunk {
     val attempt = NvidiaAttemptHistory.ledger.begin(provider, model, NvidiaAttemptOrigin.DIRECT)
     attempt.selected()
@@ -188,14 +218,18 @@ internal suspend fun recordNvidiaDirectResponse(
         return request().also {
             attempt.observe(it)
             check(it.hasNvidiaContent()) { "Model returned no usable response" }
-            NvidiaModelHealth.update(healthRevision, model, NvidiaHealth.WORKING)
+            if (mode != NvidiaInferenceMode.TOOL && mode != NvidiaInferenceMode.MIXED &&
+            kotlinx.coroutines.currentCoroutineContext()[NvidiaProbeEvidencePending.Key] == null)
+            NvidiaModelHealth.update(healthRevision, model, NvidiaHealth.WORKING, mode)
             attempt.finish(NvidiaAttemptOutcome.SUCCEEDED)
         }
     } catch (cancelled: CancellationException) {
         attempt.finish(NvidiaAttemptOutcome.CANCELLED)
         throw cancelled
     } catch (error: Exception) {
-        NvidiaModelHealth.update(healthRevision, model, nvidiaHealthFor(error))
+        NvidiaModelHealth.update(healthRevision, model, nvidiaHealthFor(error), mode,
+            retryAfterMs = (error as? KeyRequestException)?.retryAfterMs,
+            httpStatus = (error as? KeyRequestException)?.statusCode)
         attempt.finish(NvidiaAttemptOutcome.FAILED, nvidiaAttemptError(error))
         throw error
     }

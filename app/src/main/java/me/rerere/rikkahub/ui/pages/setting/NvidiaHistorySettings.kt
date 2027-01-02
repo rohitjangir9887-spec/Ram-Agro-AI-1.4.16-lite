@@ -20,7 +20,7 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-internal fun NvidiaHistorySettings(providerId: Uuid) {
+internal fun NvidiaHistorySettings(providerId: Uuid, showModelIds: Boolean = true) {
     val entries by NvidiaAttemptHistory.ledger.entries.collectAsStateWithLifecycle()
     val own = remember(entries, providerId) { entries.filter { it.providerId == providerId.toString() } }
     var show by remember(providerId) { mutableStateOf(false) }
@@ -30,7 +30,7 @@ internal fun NvidiaHistorySettings(providerId: Uuid) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.nvidia_attempt_history), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.nvidia_attempt_history_desc), style = MaterialTheme.typography.bodySmall)
-            own.firstOrNull { it.selected }?.let {
+            if (showModelIds) own.firstOrNull { it.selected }?.let {
                 Text(stringResource(R.string.nvidia_attempt_last_selected, it.modelId),
                     style = MaterialTheme.typography.bodyMedium)
             }
@@ -46,7 +46,7 @@ internal fun NvidiaHistorySettings(providerId: Uuid) {
             if (own.isEmpty()) Text(stringResource(R.string.nvidia_attempt_empty))
             else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(own, key = { it.id }) { entry -> NvidiaAttemptRow(entry) }
+                items(own, key = { it.id }) { entry -> NvidiaAttemptRow(entry, showModelIds) }
             }
         },
         confirmButton = { TextButton(onClick = { show = false }) { Text(stringResource(R.string.cancel)) } },
@@ -70,7 +70,7 @@ internal fun NvidiaHistorySettings(providerId: Uuid) {
 }
 
 @Composable
-private fun NvidiaAttemptRow(entry: NvidiaAttemptEntry) {
+private fun NvidiaAttemptRow(entry: NvidiaAttemptEntry, showModelIds: Boolean) {
     val date = remember(entry.finishedAt) { DateFormat.getDateTimeInstance().format(Date(entry.finishedAt)) }
     val outcome = stringResource(when (entry.outcome) {
         NvidiaAttemptOutcome.SUCCEEDED -> R.string.nvidia_attempt_success
@@ -79,7 +79,7 @@ private fun NvidiaAttemptRow(entry: NvidiaAttemptEntry) {
     })
     val unknown = stringResource(R.string.nvidia_attempt_unknown)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(entry.modelId, style = MaterialTheme.typography.labelLarge)
+        Text(if (showModelIds) entry.modelId else "Ram Agro AI", style = MaterialTheme.typography.labelLarge)
         Text(
             "$date · $outcome · " + stringResource(
                 if (entry.origin == NvidiaAttemptOrigin.AUTOMATIC) R.string.nvidia_attempt_auto

@@ -1997,7 +1997,10 @@ class GenerationHandler(
                 assistant.maxTokens
             },
             tools = buildResult.effectiveTools,
-            builtInTools = if (reviewedContextOnly) emptySet() else resolveActiveBuiltInTools(model, assistant),
+            // Stable uses explicit verified public-reference and local farming tools only.
+            // Old imported Search/UrlContext flags cannot activate provider-native web access.
+            builtInTools = if (reviewedContextOnly || !me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled)
+                emptySet() else resolveActiveBuiltInTools(model, assistant),
             thinkingBudget = assistant.thinkingBudget,
             sessionId = if (reviewedContextOnly) null else activeConversationId?.toString(),
             customHeaders = buildList {
