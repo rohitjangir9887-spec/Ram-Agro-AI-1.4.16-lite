@@ -8,12 +8,14 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.await
 import androidx.work.workDataOf
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import me.rerere.rikkahub.service.workManagerOrNull
 
 internal enum class WeatherBackgroundState {
@@ -182,8 +184,7 @@ internal object WeatherBackgroundSync {
             catch (_: LinkageError) { null }
         }
         val registered = if (operation == null) false else try {
-            operation.result.get(10, TimeUnit.SECONDS)
-            true
+            withTimeoutOrNull(10_000L) { operation.await(); true } ?: false
         } catch (cancelled: CancellationException) { throw cancelled }
           catch (_: Exception) { false }
         synchronized(WeatherAndroid.lock) {
