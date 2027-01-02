@@ -73,4 +73,12 @@ class FarmPublicReferenceUiTest {
         compose.onNodeWithTag("public_reference_empty").assertTextContains("No verified licensed reference photos found.")
         compose.onNodeWithTag("public_reference_carousel").assertDoesNotExist()
     }
+
+    @Test fun hindiAliasesDoNotSendGenericOrAmbiguousCues() {
+        assertEquals("Cynodon dactylon", pictureTopic("यह दूब घास हो सकती है।"))
+        assertNull(pictureTopic("घास"))
+        assertNull(pictureTopic("Bermuda grass and rice"))
+        assertTrue(referenceLabel("Cynodon dactylon", true).contains("दूब"))
+        assertEquals("Unknown", referenceLabel("Unknown", true))
+    }
 }

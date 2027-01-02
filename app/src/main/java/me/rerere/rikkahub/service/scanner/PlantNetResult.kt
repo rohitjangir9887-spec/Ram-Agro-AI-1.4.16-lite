@@ -54,3 +54,17 @@ internal object PlantNetParser {
         else PlantNetResult(if (candidates.isEmpty()) PlantNetStatus.NoMatch else PlantNetStatus.Match,candidates,quota)
     } catch (_: Exception) { PlantNetResult(PlantNetStatus.Unavailable) }
 }
+
+/** Keep each example attached to its species, including when several alternatives exist. */
+internal data class NamedReference(val species: String, val photo: PlantNetReference)
+
+internal fun PlantNetResult.namedPhotos(limit: Int): List<NamedReference> {
+    if (status != PlantNetStatus.Match) return emptyList()
+    val all = candidates.flatMap { candidate ->
+        candidate.references.map { NamedReference(candidate.scientificName, it) }
+    }
+    // A shared URL attributed to different species is ambiguous. Do not display it.
+    return all.groupBy { it.photo.url }.values.mapNotNull { group ->
+        group.first().takeIf { first -> group.all { it.species == first.species } }
+    }.take(limit.coerceIn(0, 6))
+}

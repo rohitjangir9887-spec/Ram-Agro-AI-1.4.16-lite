@@ -27,7 +27,7 @@ import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
 
 /** Review a separate ephemeral text-only request; the real answer returns to this scan card. */
-@Composable internal fun SmartScanTextReview(scan: SmartScanJob) {
+@Composable internal fun SmartScanTextReview(scan: SmartScanJob, candidate: String?, consume: () -> Unit) {
     val context = LocalContext.current
     val nav = LocalNavController.current
     val settingsStore: SettingsStore = koinInject()
@@ -56,6 +56,15 @@ import kotlin.uuid.Uuid
             t("इन स्थानीय संकेतों को समझाएँ।", "Explain these local findings.")
         error = false
         open = true
+    }
+    LaunchedEffect(candidate, scan.overviewPhase, busy) {
+        if (candidate != null && scan.overviewPhase != SmartScanOverviewPhase.RUNNING && !busy) {
+            if (me.rerere.rikkahub.data.ai.FarmPublicReference.endpoint(candidate) != null) {
+                openReview(priorAnswer.isNotBlank())
+                question = t("संभावित नाम $candidate है। इसकी पहचान कैसे जाँचूँ?", "How can I check if this could be $candidate?")
+            }
+            consume()
+        }
     }
     if (scan.overviewPreviousText.isNotBlank()) {
         Text(t("पिछला AI उत्तर", "Previous AI answer"), style = MaterialTheme.typography.titleSmall)

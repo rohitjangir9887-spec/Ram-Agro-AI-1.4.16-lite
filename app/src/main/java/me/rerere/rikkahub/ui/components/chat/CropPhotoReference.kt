@@ -38,7 +38,8 @@ private val cropNames = mapOf(
     "Solanum lycopersicum" to "tomato|टमाटर",
     "Solanum tuberosum" to "potato|आलू",
     "Allium cepa" to "onion|प्याज|प्याज़",
-    "Gossypium hirsutum" to "cotton|कपास"
+    "Gossypium hirsutum" to "cotton|कपास",
+    "Cynodon dactylon" to "Bermuda grass|दूब|दुर्वा"
 ).mapValues { (name, terms) ->
     Regex("(?<![\\p{L}\\p{M}])(?:$name|$terms)(?![\\p{L}\\p{M}])", RegexOption.IGNORE_CASE)
 }
@@ -57,23 +58,23 @@ internal fun CropPhotoReference(answer: String) {
 /** Local ML labels and OCR are not species IDs. This picker has no default or inferred taxon. */
 @Composable
 internal fun PublicTaxonReferencePicker(hi: Boolean) {
-    val names = remember { FarmPublicReference.supportedNames() }
+    val names = remember(hi) { FarmPublicReference.supportedNames().sortedBy { referenceLabel(it, hi) } }
     var expanded by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<String?>(null) }
     Column {
-        Text(if (hi) "संदर्भ फ़ोटो · ज्ञात वैज्ञानिक नाम चुनें" else "Reference photos · choose a known scientific name",
+        Text(if (hi) "तुलना के लिए फ़ोटो" else "Reference photos for comparison",
             style = MaterialTheme.typography.titleSmall)
-        Text(if (hi) "सामान्य डिवाइस लेबल से सत्यापित प्रजाति नहीं मिली। यदि पता हो, तभी वैज्ञानिक नाम चुनें।"
+        Text(if (hi) "नाम पता हो तो चुनें। ये उदाहरण हैं, आपकी फ़ोटो की पहचान नहीं।"
             else "No verified species from general device labels. Choose a known scientific name if you have one.",
             style = MaterialTheme.typography.bodySmall)
         Box {
             TextButton(onClick = { expanded = true }, modifier = Modifier.testTag("reference_taxon_picker")) {
-                Text(selected ?: if (hi) "वैज्ञानिक नाम चुनें" else "Choose scientific name")
+                Text(selected?.let { referenceLabel(it, hi) } ?: if (hi) "फसल या जीव चुनें" else "Choose crop or organism")
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false },
                 modifier = Modifier.heightIn(max = 340.dp)) {
                 names.forEach { name ->
-                    DropdownMenuItem(text = { Text(name) }, onClick = { selected = name; expanded = false })
+                    DropdownMenuItem(text = { Text(referenceLabel(name, hi)) }, onClick = { selected = name; expanded = false })
                 }
             }
         }

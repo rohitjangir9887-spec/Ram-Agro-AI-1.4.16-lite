@@ -100,9 +100,12 @@ internal fun SmartScanChatCard(conversation: Conversation, settings: Settings, l
                         "Scores belong to the general visual model; they do not confirm crop identity, disease or treatment."),
                         style = MaterialTheme.typography.bodySmall)
                     com.ramagro.ai.ui.screens.FarmScanReadAloud(scan.summary, en)
-                    SmartScanTextReview(scan)
-                    me.rerere.rikkahub.ui.components.chat.PublicTaxonReferencePicker(!en)
-                    PlantNetScanCard(scan)
+                    var candidate by remember(scan.id, scan.revision) { mutableStateOf<String?>(null) }
+                    PlantNetScanCard(scan) { candidate = it }
+                    SmartScanTextReview(scan, candidate) { candidate = null }
+                    key(scan.id, scan.revision) {
+                        me.rerere.rikkahub.ui.components.chat.PublicTaxonReferencePicker(!en)
+                    }
                     SmartScanSaveReportAction(scan)
                 }
                 SmartScanPhase.FAILED, SmartScanPhase.CANCELLED -> {

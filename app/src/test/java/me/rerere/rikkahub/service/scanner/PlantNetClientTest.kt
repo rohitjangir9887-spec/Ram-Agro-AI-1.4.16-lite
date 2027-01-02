@@ -39,4 +39,16 @@ class PlantNetClientTest {
             assertEquals(0,server.requestCount)
         }
     }
+
+    @Test fun eachReferenceKeepsItsSpeciesAndAmbiguousPhotosAreOmitted() {
+        val base = PlantNetParser.parse(fixture).candidates.single()
+        val common = base.references.single()
+        val a = base.copy(references = listOf(common, common.copy(url = "a")))
+        val b = base.copy(scientificName = "Aloe vera", references = listOf(common, common.copy(url = "b")))
+        val result = PlantNetResult(PlantNetStatus.Match, listOf(a, b))
+        assertEquals(listOf(a.scientificName, b.scientificName), result.namedPhotos(6).map { it.species })
+        assertEquals(listOf("a", "b"), result.namedPhotos(6).map { it.photo.url })
+        assertEquals(1, result.namedPhotos(1).size)
+        assertTrue(result.copy(status = PlantNetStatus.Unavailable).namedPhotos(6).isEmpty())
+    }
 }
