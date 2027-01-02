@@ -12,7 +12,8 @@
     <string name="wx_choose_hint">Choose a town or village for a local forecast.</string>
     <string name="wx_no_live">No forecast loaded</string>
     <string name="wx_missing_data">No data for this period.</string>
-    <string name="wx_privacy">Or search by town/village. Open-Meteo receives the search and selected place.</string>
+    <string name="wx_privacy">Search by town/village. The offline public directory is checked first. Only an explicit unmatched search and the selected weather area are sent to Open-Meteo.</string>
+    <string name="wx_offline_town_results">Offline public settlements · GeoNames CC BY 4.0. Not every village is listed; select the correct district.</string>
     <string name="wx_use_location">Use my location</string>
     <string name="wx_use_once">Use once</string>
     <string name="wx_enter_city">Enter a town instead</string>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wx_bg_title">Background weather &amp; alerts</string>
+    <string name="wx_bg_off">Off · forecasts refresh while visible</string>
+    <string name="wx_bg_no_town">Unavailable · choose a public town first</string>
+    <string name="wx_bg_pending">Registering background updates…</string>
+    <string name="wx_bg_enabled">Background forecast schedule registered</string>
+    <string name="wx_bg_scheduler_unavailable">Background scheduler unavailable · retry or turn off</string>
+    <string name="wx_bg_save_failed">Could not save consent. Retry.</string>
+    <string name="wx_bg_review_town">Reviewed area: %1$s</string>
+    <string name="wx_bg_review_changed">The saved area changed. Close and reopen to review the new area before enabling.</string>
+    <string name="wx_bg_disclosure">Optional: update forecasts about every 3 hours when Android and the network allow. Only the explicitly selected public town coordinates and forecast variables are sent to Open-Meteo. No background GPS; field boundaries, photos, records and AI keys stay on your phone.</string>
+    <string name="wx_bg_delivery_note">Registration is not proof of a fresh forecast or notification delivery. Android battery and network restrictions can delay updates. You can stop updates at any time.</string>
+    <string name="wx_bg_choose_public">Choose public town</string>
+    <string name="wx_bg_enable">Enable background forecasts</string>
+    <string name="wx_bg_retry">Retry background forecasts</string>
+    <string name="wx_bg_disable">Stop background forecasts</string>
+    <string name="wx_bg_alerts_separate">Weather alerts are a separate optional choice. Forecasts may update with alerts off. Notification permission and Android delivery are checked separately.</string>
+    <string name="wx_bg_close">Close</string>
+    <string name="wx_bg_saved_public">Saved public town · shared with Home weather; Farm Tools can use an eligible public-town match.</string>
+    <string name="wx_bg_saved_approximate">Saved approximate area · shared with Home weather; background forecasts require a chosen public town.</string>
+</resources>

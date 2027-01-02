@@ -32,7 +32,18 @@ object AgriData {
     val SCAN_CROPS = listOf("गेहूँ", "सरसों", "टमाटर", "प्याज़", "धान", "बाजरा", "कपास", "चना", "अन्य / पक्का नहीं")
 
     // Actual public settlements from a bundled CC-BY GeoNames India extract, not fabricated demo towns.
-    val REGION_PRESETS: List<RegionPreset> get() = FarmPublicTownData.towns
+    val REGION_PRESETS: List<RegionPreset> by lazy {
+        // Preserve the complete original catalogue file and index prefix byte-identical.
+        // Additional reviewed GeoNames records are appended from separate blocks.
+        FarmPublicTownData.towns + (FarmSupplementalTownDataA.blocks.asSequence() +
+            FarmSupplementalTownDataB.blocks.asSequence()).flatMap { it.lineSequence() }
+            .filter { it.isNotBlank() }.map { row ->
+                val f = row.split('\t')
+                require(f.size == 10)
+                RegionPreset(state = f[6], district = f[4], village = f[2], lat = f[7].toDouble(), lng = f[8].toDouble(),
+                    publicId = f[0], nameEn = f[1], districtEn = f[3], stateEn = f[5], population = f[9].toLongOrNull() ?: 0)
+            }.toList()
+    }
 
     // Official government surveillance portals — disabled-by-default API adapters (no scraping or invented endpoints)
     val GOV_ADAPTERS = listOf(

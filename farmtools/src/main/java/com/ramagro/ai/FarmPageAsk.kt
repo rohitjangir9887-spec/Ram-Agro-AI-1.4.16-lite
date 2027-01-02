@@ -35,5 +35,12 @@ internal object FarmPageAsk {
             com.ramagro.ai.data.repository.FarmReferenceTrust.isBundledExample(selected.id)) null
         else FarmAskDraft.observationSummary(selected)
 
+    /** A regional hint can inform agricultural advice but never account/setup,
+     * personal records or a simple calculator. It always starts unchecked. */
+    fun supportsRegionalContext(route: String): Boolean = route in setOf(
+        "home", "weather", "map", "calendar", "scanner", "farms", "diary", "schemes",
+        "report", "natural", "community", "articles", "agrigpt", "notifications"
+    )
+
     fun question(route: String, english: Boolean): String? = topics[route]?.let { if (english) it.first else it.second }
 }

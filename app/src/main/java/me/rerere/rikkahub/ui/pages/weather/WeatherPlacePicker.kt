@@ -89,6 +89,9 @@ private object AndroidWeatherPickerHost : WeatherPickerHost {
                 if (results.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
                 results.issue?.let { Text(stringResource(it.label()), color = MaterialTheme.colorScheme.error) }
                 if (results.searched && results.places.isEmpty() && results.issue == null) Text(stringResource(R.string.wx_no_places))
+                if (results.offlineDirectory && results.places.isNotEmpty()) {
+                    Text(stringResource(R.string.wx_offline_town_results), style = MaterialTheme.typography.bodySmall)
+                }
                 results.places.forEach { p ->
                     Surface(modifier = Modifier.fillMaxWidth(), shape = round, tonalElevation = 2.dp,
                         onClick = { keyboard?.hide(); onChoose(p) }) {

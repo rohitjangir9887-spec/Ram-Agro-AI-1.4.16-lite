@@ -129,6 +129,16 @@ class LastChatApp : Application(), SingletonImageLoader.Factory, com.ramagro.ai.
         get<AppRemoteConfig>().initialize()
 
         val workManager = initializeLastChatWorkManager()
+        get<AppScope>().launch(Dispatchers.IO) {
+            me.rerere.rikkahub.weather.WeatherBackgroundSync.reconcile(
+                this@LastChatApp, workManager, allowInitialize = false,
+            )
+        }
+        get<AppScope>().launch(Dispatchers.IO) {
+            try { me.rerere.rikkahub.service.scanner.SmartScanJobs.get(this@LastChatApp).reconcileAll { id -> get<me.rerere.rikkahub.service.ChatService>().isConversationDeletionTombstoned(id) } }
+            catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+            catch (_: Exception) { Log.w("LocalScan", "Local scan recovery unavailable") }
+        }
         if (workManager != null) get<AppScope>().launch(Dispatchers.IO) {
             try { me.rerere.rikkahub.service.scheduling.TaskScheduler.get(this@LastChatApp).reconcile() }
             catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }

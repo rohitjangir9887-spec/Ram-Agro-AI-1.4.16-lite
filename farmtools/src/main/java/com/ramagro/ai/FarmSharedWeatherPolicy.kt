@@ -15,6 +15,10 @@ internal object FarmSharedWeatherPolicy {
     fun canInheritHostTown(hostPublicId: String?, nativePublicId: String?, inheritedPublicId: String?): Boolean =
         !hostPublicId.isNullOrBlank() && (nativePublicId.isNullOrBlank() || nativePublicId == inheritedPublicId)
 
+    /** Clear a forgotten/unresolved shared selection without destroying an independently chosen town. */
+    fun shouldClearInheritedTown(hostPublicId: String?, nativePublicId: String?, inheritedPublicId: String?): Boolean =
+        hostPublicId.isNullOrBlank() && !nativePublicId.isNullOrBlank() && nativePublicId == inheritedPublicId
+
     /** Only the same previously approved town; an explicit offline choice overrides host reuse. */
     fun canAutoLoad(hostPublicId: String?, nativePublicId: String?, decision: FarmForecastDecision): Boolean =
         !nativePublicId.isNullOrBlank() && decision != FarmForecastDecision.Offline &&

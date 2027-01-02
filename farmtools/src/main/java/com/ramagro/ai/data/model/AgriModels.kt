@@ -95,7 +95,9 @@ data class WeatherData(
     val validUntilIst: String = "",
     val isStale: Boolean = false,
     val live: Boolean = false,
-    val errorMessage: String = ""
+    val errorMessage: String = "",
+    // Public catalogue identity of the displayed native forecast; not GPS.
+    val publicTownId: String = "",
 )
 
 @Serializable
@@ -363,6 +365,7 @@ data class UserPrefs(
     val postLikes: Set<String> = emptySet(),
     val savedLocationsJson: String = "",
     val selectedForecastTownId: String = "",
+    val selectedForecastMode: String = "",
 )
 
 data class GovAdapterStatus(

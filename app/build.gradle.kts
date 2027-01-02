@@ -89,7 +89,7 @@ android {
         applicationId = "lastchat.rikkafork.cocolal"
         minSdk = 28
         targetSdk = 36
-        versionCode = 58
+        versionCode = 59
         versionName = "1.4.16-lite"
 
         // Optional *public* client ID metadata URL approved by Canva for this app and callback.
@@ -101,6 +101,14 @@ android {
                 uri.rawQuery == null && uri.rawFragment == null && uri.rawUserInfo == null
         }.getOrDefault(false)) { "Canva requires a public HTTPS client metadata URL, never a secret." }
         buildConfigField("String", "CANVA_MCP_CLIENT_METADATA_URL", "\"$canvaClientMetadataUrl\"")
+        // Provision only an owner-approved public portal address in a trusted release build.
+        // Empty is intentionally disconnected; do not embed staging, credentials or session tokens.
+        val ownerDashboardUrl = providers.gradleProperty("ramagro.ownerDashboardUrl").orNull.orEmpty()
+        require(ownerDashboardUrl.isEmpty() || (
+            ownerDashboardUrl.matches(Regex("https://[a-z0-9.-]+/admin/")) &&
+                ownerDashboardUrl.length <= 270
+        )) { "Owner dashboard configuration must be a public HTTPS /admin/ address, never a secret." }
+        buildConfigField("String", "OWNER_DASHBOARD_URL", "\"$ownerDashboardUrl\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
@@ -451,6 +459,7 @@ dependencies {
 
     // tests
     testImplementation(libs.junit)
+    testImplementation("androidx.work:work-testing:2.11.2")
     testImplementation(libs.commons.compress)
     testImplementation("com.squareup.okhttp3:mockwebserver:5.1.0")
     testImplementation(libs.androidx.ui.test.junit4)

@@ -29,6 +29,10 @@ import com.ramagro.ai.data.local.DiaryEntity
 import com.ramagro.ai.data.local.FarmEntity
 import com.ramagro.ai.data.seed.AgriData
 import com.ramagro.ai.ui.MainViewModel
+import com.ramagro.ai.FarmPublicAreaLookup
+import com.ramagro.ai.FarmForecastCatalog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.ramagro.ai.ui.components.*
 import com.ramagro.ai.ui.theme.AgroTheme
 import java.util.Locale
@@ -39,6 +43,9 @@ fun MyFarmsScreen(
     lang: String,
     onBack: () -> Unit,
     onRequestMapGps: () -> Unit,
+    savedWeatherTownId: String? = null,
+    sharedAreaReady: Boolean = true,
+    onOpenSharedWeather: (() -> Unit)? = null,
     onOpenCalculatorWithArea: (Double) -> Unit,
     startOnDiary: Boolean = false,
     startOnMap: Boolean = false,
@@ -75,14 +82,23 @@ fun MyFarmsScreen(
     var cropSaveFailed by remember { mutableStateOf(false) }
     var deleteConfirmFarm by remember { mutableStateOf<FarmEntity?>(null) }
     var deleteConfirmDiary by remember { mutableStateOf<DiaryEntity?>(null) }
+    var proposedFieldArea by remember { mutableStateOf<Pair<Long, Int>?>(null) }
+    var findingFieldArea by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
+    // Freeze ordering for this route instance: consuming the focus flag or hydrating
+    // saved fields must not move the map away from the first displayed frame.
+    val mapFirst = rememberSaveable { startOnMap }
     val listState = key(startOnDiary) { rememberLazyListState() }
-    // Both sections remain mounted in one list; direct diary entry orders diary first.
-    val farmStart = if (startOnDiary) 1 + 2 + maxOf(diary.size, 1) else 1
-    val diaryStart = if (startOnDiary) 1 else 1 + 3 + maxOf(farms.size, 1)
-    val mapStart = 1 + 3 + maxOf(farms.size, 1) + 2 + maxOf(diary.size, 1)
-    val mapSession = remember { FieldMapSession(vm.coords.value) }
+    val order = FarmSectionOrder.of(mapFirst, startOnDiary, farms.size, diary.size)
+    val farmStart = order.farms
+    val diaryStart = order.diary
+    val mapStart = order.map
+    val mapItemVisible by remember(listState) {
+        derivedStateOf { listState.layoutInfo.visibleItemsInfo.any { it.key == "farm_inline_map" } }
+    }
+    val mapSession = remember { FieldMapSession(vm.publicArea.value.takeIf { sharedAreaReady }?.center
+        ?: com.ramagro.ai.data.model.GeoPoint(0.0, 0.0)) }
     fun jumpTo(index: Int) { scope.launch { listState.animateScrollToItem(index) } }
     fun openMapMeasure() { mapSession.measureRequested = true; jumpTo(mapStart) }
     LaunchedEffect(startOnMap) {
@@ -290,6 +306,22 @@ fun MyFarmsScreen(
                     onEditCrop = {
                         editCropTarget = farm; editedCrop = farm.crop; editedSowing = farm.sowingDate; cropSaveFailed = false
                     },
+                    onUseLocalArea = if (farm.polygonJson.isBlank()) null else ({
+                        if (!findingFieldArea && !mapSession.measureMode.value) {
+                            findingFieldArea = true
+                            scope.launch {
+                                try {
+                                    val result = withContext(Dispatchers.Default) {
+                                        FarmPublicAreaLookup.nearSavedField(farm.polygonJson)
+                                    }
+                                    if (result != null && farms.any { it.id == farm.id } && !mapSession.measureMode.value)
+                                        proposedFieldArea = farm.id to result
+                                    else vm.showToast(if (en) "No nearby listed public town. Choose one manually."
+                                        else "निकट सूचीबद्ध नगर नहीं मिला। स्वयं नगर चुनें।")
+                                } finally { findingFieldArea = false }
+                            }
+                        }
+                    }),
                     onDelete = { deleteConfirmFarm = farm }
                 )
             }
@@ -502,14 +534,40 @@ fun MyFarmsScreen(
                     }
                 }
             }
-            if (startOnDiary) { diarySection(); farmsSection() } else { farmsSection(); diarySection() }
-            item(key = "farm_inline_map") {
-                Box(Modifier.fillMaxWidth().testTag("farm_inline_map_section")) {
-                    FieldMapSection(vm = vm, lang = lang, session = mapSession,
-                        onRequestGps = onRequestMapGps, onUseAreaInCalc = onOpenCalculatorWithArea)
+            val mapSection: LazyListScope.() -> Unit = {
+                item(key = "farm_inline_map") {
+                    Box(Modifier.fillMaxWidth().testTag("farm_inline_map_section")) {
+                        FieldMapSection(vm = vm, lang = lang, session = mapSession,
+                            savedWeatherTownId = savedWeatherTownId, parentVisible = mapItemVisible,
+                            sharedAreaReady = sharedAreaReady,
+                            onOpenSharedWeather = onOpenSharedWeather,
+                            onRequestGps = onRequestMapGps, onUseAreaInCalc = onOpenCalculatorWithArea)
+                    }
                 }
             }
+            if (mapFirst) mapSection()
+            if (startOnDiary) { diarySection(); farmsSection() } else { farmsSection(); diarySection() }
+            if (!mapFirst) mapSection()
         }
+    }
+
+    proposedFieldArea?.let { (farmId, index) ->
+        val town = FarmForecastCatalog.at(index)
+        if (town != null && farms.any { it.id == farmId }) AlertDialog(
+            onDismissRequest = { proposedFieldArea = null },
+            title = { Text(if (en) "Use nearby public area?" else "निकट सार्वजनिक क्षेत्र इस्तेमाल करें?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(FarmForecastCatalog.label(town, lang), fontWeight = FontWeight.Bold)
+                    Text(if (en) "A local lookup guessed this public town from the rounded field area. It may not be your exact village. Only this town is selected; the field name, GPS corners and boundary stay on this phone. Online weather and maps still require their own permission."
+                        else "फ़ोन की स्थानीय खोज ने खेत के अनुमानित क्षेत्र से यह सार्वजनिक नगर चुना है। यह आपका सटीक गाँव नहीं भी हो सकता है। केवल नगर चुना जाएगा; खेत का नाम, GPS कोने और सीमा फ़ोन पर रहेंगे। ऑनलाइन मौसम और नक्शे की अनुमति अलग है।")
+                }
+            },
+            confirmButton = { TextButton(enabled = sharedAreaReady && !mapSession.measureMode.value, onClick = {
+                if (vm.selectSavedFieldPublicTown(index)) proposedFieldArea = null
+            }) { Text(if (en) "Use public town" else "सार्वजनिक नगर चुनें") } },
+            dismissButton = { TextButton(onClick = { proposedFieldArea = null }) { Text(if (en) "Cancel" else "रद्द करें") } }
+        )
     }
 
     editCropTarget?.let { target ->
@@ -581,6 +639,7 @@ private fun FarmCard(
     en: Boolean,
     onCalc: () -> Unit,
     onEditCrop: () -> Unit,
+    onUseLocalArea: (() -> Unit)? = null,
     onDelete: () -> Unit
 ) {
     val c = AgroTheme.colors
@@ -656,6 +715,11 @@ private fun FarmCard(
                 ) {
                     Text("${farm.areaSqm} m²", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.text2)
                 }
+            }
+        }
+        onUseLocalArea?.let { use ->
+            TextButton(onClick = use, modifier = Modifier.testTag("farm_use_public_area")) {
+                Text(if (en) "Use nearby public town" else "निकट सार्वजनिक नगर इस्तेमाल करें")
             }
         }
     }

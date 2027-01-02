@@ -72,12 +72,13 @@ internal fun resolveConfirmedFarmPhotoAssistant(settings: Settings): Assistant? 
 class FarmAskHostActivity : ComponentActivity() {
     private val settingsStore: SettingsStore by inject()
     private val chatService: ChatService by inject()
+    private val appScope: me.rerere.rikkahub.AppScope by inject()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val text = intent.getStringExtra(FarmAskDraftContract.EXTRA_TEXT)
         // Legacy inline intents (from an older build) use the ordinary protected
         // full-chat handoff. A restored Activity never resubmits a previous question.
-        if ((savedInstanceState != null && intent.action != FarmVisionContract.ACTION) || !FarmAskDraftContract.validDraft(text)) {
+        if ((savedInstanceState != null && intent.action !in setOf(FarmVisionContract.ACTION, FarmVisionContract.ACTION_LOCAL_SCAN)) || !FarmAskDraftContract.validDraft(text)) {
             finish()
             return
         }
@@ -114,6 +115,17 @@ class FarmAskHostActivity : ComponentActivity() {
                 openDraft(ResolvedSharePayload(text = text!!, mimeType = "text/plain", attachments = emptyList(),
                     reviewedFarmTextDraft = true))
                 finish()
+            }
+            FarmVisionContract.ACTION_LOCAL_SCAN -> {
+                if (!FarmVisionContract.isShortRequest(text!!)) { finish(); return }
+                val id = runCatching { Uuid.parse(requireNotNull(intent.getStringExtra(FarmVisionContract.EXTRA_SCAN_ID))) }.getOrNull()
+                if (id == null) { finish(); return }
+                lifecycleScope.launch {
+                    try { acceptLocalPhoto(id, text) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { showFailure() }
+                    finally { finish() }
+                }
             }
             FarmVisionContract.ACTION -> {
                 val dir = File(cacheDir, FarmVisionContract.STAGING_DIR).canonicalFile
@@ -204,6 +216,45 @@ class FarmAskHostActivity : ComponentActivity() {
             else -> finish()
         }
     }
+    /** New local scan path, independent of the legacy single-slot NVIDIA setup draft. */
+    private suspend fun acceptLocalPhoto(id: Uuid, request: String) {
+        val jobs = me.rerere.rikkahub.service.scanner.SmartScanJobs.get(this)
+        val language = if (request.startsWith("Analyze") || request.startsWith("Read")) "en" else "hi"
+        // Retry after recreation uses the durable receipt and never reimports or starts another scan.
+        if (chatService.hasAcceptedFarmPhoto(id, request)) {
+            appScope.launch(kotlinx.coroutines.Dispatchers.IO) { try { jobs.reconcile(id) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { /* Chat can retry reconciliation. */ } }
+            openAcceptedPhotoConversation(id)
+            return
+        }
+        val directory = File(cacheDir, FarmVisionContract.STAGING_DIR).canonicalFile
+        val raw = Uri.parse(requireNotNull(intent.getStringExtra(FarmVisionContract.EXTRA_PHOTO)))
+        require(raw.scheme == "file" && raw.authority.isNullOrEmpty())
+        val staged = File(requireNotNull(raw.path)).canonicalFile
+        require(staged.parentFile == directory && staged.name.matches(Regex("review-[A-Za-z0-9_-]+\\.jpg")) &&
+            staged.isFile && staged.length() in 1..FarmVisionContract.MAX_PHOTO_BYTES)
+        jobs.prepare(id, request, language)
+        try {
+            val photo = ChatAttachmentManager.importChatFile(Uri.fromFile(staged), "crop-photo.jpg", "image/jpeg")
+                ?.uri ?: error("Could not import reviewed photo")
+            me.rerere.rikkahub.data.ai.FarmVisionOrigin.remember(this, photo)
+            me.rerere.rikkahub.data.ai.FarmVisionOrigin.rememberLocalScan(this, photo, id.toString())
+            val assistant = settingsStore.settingsFlow.first { !it.init }.getCurrentAssistant()
+            chatService.acceptReviewedFarmPhoto(id, assistant.id, request, photo.toString())
+            staged.delete()
+        } catch (cancelled: CancellationException) {
+            // Process/recreation can resume with staged source or durable receipt. Keep the marker.
+            throw cancelled
+        } catch (failure: Exception) {
+            // The store checks actual durable absence; never remove a committed receipt.
+            jobs.abandonPrepared(id)
+            throw failure
+        }
+        // The Room receipt is durable. Hand off immediately; scheduling survives Activity finish.
+        // Chat entry and process startup independently reconcile any pending receipt.
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) { try { jobs.enqueueAccepted(id, language) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { /* Chat can retry reconciliation. */ } }
+        openAcceptedPhotoConversation(id)
+    }
+
     /** Review is local only. Saving a key or selecting Automatic never sends the image. */
     private fun showPendingPhoto(draft: FarmPendingVisionDraft, store: FarmPendingVisionStore) {
         val english = draft.request.startsWith("Analyze") || draft.request.startsWith("Read")

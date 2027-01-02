@@ -40,6 +40,16 @@ class WeatherPresentationTest {
             assertEquals("—",surfaceSoilMoistureLabel(invalid,Locale.US))
         }
     }
+    @Test fun forecastCellsKeepFourColumnsOnOrdinaryWidthAndExpandForLargeTextOrCompactWidth() {
+        assertEquals(4, weatherDaypartColumns(310f, 1f))
+        assertEquals(2, weatherDaypartColumns(270f, 1f))
+        assertEquals(2, weatherDaypartColumns(340f, 1.5f))
+        assertEquals(108, weatherHourlyCardWidthDp(1f))
+        assertEquals(148, weatherHourlyCardWidthDp(1.5f))
+        assertTrue(ForecastUi(awaitingSavedForecast = true).isForecastPending)
+        assertTrue(ForecastUi(loading = true).isForecastPending)
+        assertFalse(ForecastUi().isForecastPending)
+    }
     @Test fun currentUvCannotBeReplacedByTomorrowOrDailyMaximum() {
         val now=WeatherNow(rise.plusMinutes(45),20.0,null,50,null,null,null,true,WeatherKind.Clear)
         fun h(t:LocalDateTime,uv:Double?)=WeatherHour(t,20.0,WeatherKind.Clear,true,50,null,null,null,uv)

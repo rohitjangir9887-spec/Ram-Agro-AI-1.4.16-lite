@@ -134,6 +134,13 @@ jobs:
             git fetch --no-tags --depth=1 origin 8c087de6f399511ef882757df41af43e94c7b774
             bash tools/ci/check-build58-art-assets.sh
           fi
+      - name: Verify authorized Build 59 Home weather map changes and original assets
+        if: ${{ github.event_name != 'pull_request' }}
+        run: |
+          if grep -Eq 'versionCode[[:space:]]*=[[:space:]]*59([[:space:]]|$)' app/build.gradle.kts; then
+            git fetch --no-tags --depth=1 origin f617a6ad4b1da6ba07f0b87269ec26a5da6f84df
+            bash tools/ci/check-build59-home-scope.sh
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -257,14 +264,14 @@ jobs:
             :local-llm:testDebugUnitTest \
             :tts:testDebugUnitTest \
             :app:testStableDebugUnitTest \
-            --tests '*GenerationHandlerSkillToolTest' --tests '*LocalToolsHelperTest' --tests '*MemoryConsolidationPolicyTest' --tests '*AdditionalContextTest' --tests '*AiPowerBudgetPresetsTest' --tests '*LivePhoneInboxTest' --tests '*LiveVoicePolicyTest' --tests '*ChatFeatureAccessTest' --tests '*ProviderConnectionCheckTest' --tests '*BackgroundReplyPolicyTest' --tests '*WeatherPresentationTest' --tests 'me.rerere.rikkahub.weather.*' --tests '*UserTaskRulesTest' --tests '*UserTaskToolTest' --tests '*ScheduledMessageWorkSpecTest' --tests '*ScheduledTasksScreenMotionTest' --tests '*NvidiaAutomaticSetupTest' --tests '*CanvaMcpRegressionTest' --tests '*McpConnectionPresetsTest' --tests '*SettingMcpConfigTest' --tests '*McpOAuthDiscoveryTest' --tests '*DevicePermissionSetupStateTest' --tests '*NvidiaDirectOnboardingTest' --tests '*AccountProviderSetupTest' --tests '*ProviderSettingsNormalizationTest' --tests '*TechnicalToolHistoryTest' --tests '*DocumentAsPromptTransformerTest' --tests '*ShareIntentResolverTest' --tests '*NvidiaProbeRunnerTest' --tests '*NvidiaProbeFailureTest' --tests '*NvidiaReplyErrorsTest' --tests '*FarmPublicReferenceTest' --tests '*ResponsiveTableWidthsTest' --tests '*MarkdownTableResponsiveUiTest' --tests '*PhoneAutoNextTest' --tests '*RecurringTaskRulesTest' --tests '*ImageRoutePolicyTest' --tests '*ConfiguredImageGenerationTest' --tests '*NoVisionImageRoutingTest' --tests '*AutomaticChatMediaTest' --tests '*MediaCreationIntentTest' --tests '*GeneratedImagePayloadTest' --tests '*WebSecurityPolicyTest' --tests '*WebApiHelpersTest' --tests '*CredentialRedirectGuardTest' \
+            --tests '*GenerationHandlerSkillToolTest' --tests '*LocalToolsHelperTest' --tests '*MemoryConsolidationPolicyTest' --tests '*AdditionalContextTest' --tests '*AiPowerBudgetPresetsTest' --tests '*LivePhoneInboxTest' --tests '*LiveVoicePolicyTest' --tests '*ChatFeatureAccessTest' --tests '*ProviderConnectionCheckTest' --tests '*BackgroundReplyPolicyTest' --tests '*WeatherPresentationTest' --tests 'me.rerere.rikkahub.weather.*' --tests '*UserTaskRulesTest' --tests '*UserTaskToolTest' --tests '*ScheduledMessageWorkSpecTest' --tests '*ScheduledTasksScreenMotionTest' --tests '*NvidiaAutomaticSetupTest' --tests '*CanvaMcpRegressionTest' --tests '*McpConnectionPresetsTest' --tests '*SettingMcpConfigTest' --tests '*McpOAuthDiscoveryTest' --tests '*DevicePermissionSetupStateTest' --tests '*NvidiaDirectOnboardingTest' --tests '*AccountProviderSetupTest' --tests '*ProviderSettingsNormalizationTest' --tests '*TechnicalToolHistoryTest' --tests '*DocumentAsPromptTransformerTest' --tests '*ShareIntentResolverTest' --tests '*NvidiaProbeRunnerTest' --tests '*NvidiaProbeFailureTest' --tests '*NvidiaReplyErrorsTest' --tests '*FarmPublicReferenceTest' --tests '*LocalScanTransportPolicyTest' --tests '*SmartScanPolicyTest' --tests '*SmartScanTextPolicyTest' --tests '*PlantNetClientTest' --tests '*FarmPublicReferenceUiTest' --tests '*ResponsiveTableWidthsTest' --tests '*MarkdownTableResponsiveUiTest' --tests '*PhoneAutoNextTest' --tests '*RecurringTaskRulesTest' --tests '*ImageRoutePolicyTest' --tests '*ConfiguredImageGenerationTest' --tests '*NoVisionImageRoutingTest' --tests '*AutomaticChatMediaTest' --tests '*MediaCreationIntentTest' --tests '*GeneratedImagePayloadTest' --tests '*WebSecurityPolicyTest' --tests '*WebApiHelpersTest' --tests '*CredentialRedirectGuardTest' \
             --tests '*SettingsStoreDurabilityTest' --tests '*SettingsImmediateStateTest' --tests '*HeldTextDraftsTest' --tests '*DurableSecretStoreTest' --tests '*SettingsMergeTest' --tests '*HostThemeDefaultsTest' --tests '*FarmerBackgroundReplyConsentTest' --tests '*AddonAssignmentTest' \
             --tests '*SkillExportImportTest' --tests '*PhoneUseContinuationTest' --tests '*PhoneUseToolTest' \
             --tests '*AvatarSerializationTest' --tests '*StartupDependenciesTest' --tests '*LocalStartupCrash*Test' \
             --tests '*AddonComposerUiTest' --tests '*QuestionnaireMotionTest' \
             --tests '*PromptPlaceholdersTest' --tests '*PromptHistoryBoundaryTest' \
             --tests '*AssistantInitialMessagesTest' --tests '*ChatGenerationTransformersTest' \
-            --tests '*WeatherDashboardInteractionTest' --tests '*WeatherVisualMotionTest' --tests '*HomeDaylightTest' --tests '*FarmQuickActionsTest' --tests '*FarmTalkMotionTest' --tests '*FarmShortcutPreferencesTest' --tests '*FarmerHomeActionAuditTest' --tests '*HostFarmBottomNavigation*Test' --tests '*HomeContentPaddingTest' --tests '*InlineFarmReplyBindingTest' --tests '*ChatPageTest' --tests '*ChatBackPolicyTest' --tests '*FarmerPermissionSurfaceTest' --tests '*PremiumHapticsSafetyTest' --tests '*UiPreferenceRecoveryTest' --tests '*AppReleaseCheckTest' --tests '*FarmPhotoHandoffReceiptTest' --tests '*AgroLogoOrbitTest' --tests '*AddonPagerLayoutTest' --tests '*OneUITopAppBarTest' \
+            --tests '*MotionPolicyTest' --tests '*WeatherDashboardInteractionTest' --tests '*WeatherVisualMotionTest' --tests '*HomeDaylightTest' --tests '*HomeWeatherArtworkTest' --tests '*FarmQuickActionsTest' --tests '*FarmTalkMotionTest' --tests '*FarmShortcutPreferencesTest' --tests '*FarmerHomeActionAuditTest' --tests '*HostFarmBottomNavigation*Test' --tests '*HomeContentPaddingTest' --tests '*InlineFarmReplyBindingTest' --tests '*ChatPageTest' --tests '*ChatBackPolicyTest' --tests '*FarmerPermissionSurfaceTest' --tests '*OwnerDashboardPolicyTest' --tests '*OwnerDashboardSurfaceTest' --tests '*PremiumHapticsSafetyTest' --tests '*UiPreferenceRecoveryTest' --tests '*AppReleaseCheckTest' --tests '*FarmPhotoHandoffReceiptTest' --tests '*AgroLogoOrbitTest' --tests '*AddonPagerLayoutTest' --tests '*OneUITopAppBarTest' \
             --tests '*SkillEditPersistenceTest' --tests '*PromptEditorBehaviorTest' --tests '*ImageAspectFollowUpTest' --tests '*ChatPhotoLibraryTest' --tests '*OnboardingDisplayNameTest' --tests '*StockAgroAssistantMigrationTest' \
             --tests '*LocalSpeechModelSettingsSyncTest' \
             --tests '*WidgetReliabilityTest' --tests '*WidgetAvatarRendererTest' \
@@ -315,8 +322,17 @@ jobs:
           if not re.search(r"^application-icon-\d+:'[^']+'$", badging, re.M):
               raise SystemExit("No density launcher icon recorded in APK badging")
           permissions = subprocess.check_output([str(tools / "aapt"), "dump", "permissions", str(apk)], text=True)
-          if "android.permission.RECORD_AUDIO" in permissions:
-              raise SystemExit("Unexpected audio recording permission in Lite APK")
+          # Build 59 explicitly restores optional, foreground-only native dictation.
+          # Keep background microphone/audio privileges forbidden; legacy voice/phone services remain disabled.
+          if "android.permission.RECORD_AUDIO" not in permissions:
+              raise SystemExit("Missing foreground dictation permission in Build59")
+          for forbidden_permission in ("android.permission.FOREGROUND_SERVICE_MICROPHONE", "android.permission.CAPTURE_AUDIO_OUTPUT", "android.permission.ACCESS_BACKGROUND_LOCATION"):
+              if forbidden_permission in permissions:
+                  raise SystemExit(f"Unexpected sensitive background permission: {forbidden_permission}")
+          manifest_tree = subprocess.check_output([str(tools / "aapt"), "dump", "xmltree", str(apk), "AndroidManifest.xml"], text=True)
+          for match in re.finditer(r"android:foregroundServiceType[^\n]*\(type 0x[0-9a-fA-F]+\)(0x[0-9a-fA-F]+)", manifest_tree):
+              if int(match.group(1), 16) & 0x80:
+                  raise SystemExit("Unexpected microphone foreground service type")
           with zipfile.ZipFile(apk) as archive:
               libs = [name for name in archive.namelist() if name.startswith("lib/") and name.endswith(".so")]
               forbidden = [name for name in libs if re.search(r"(?:litertlm|mupdf|onnxruntime|sherpa|pdfium)", name, re.I)]

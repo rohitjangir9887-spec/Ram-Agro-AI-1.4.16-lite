@@ -92,6 +92,9 @@ class FarmAskCompactSheetTest {
                     onOpenDraft = { drafts += it }, onAskQuestion = { asked += it }, inlineReply = true)
             }
         }
+        ui.onNodeWithTag("farm_ai_chat_container").assertExists()
+        ui.onNodeWithTag("farm_ai_chat_composer").assertExists()
+        ui.onNode(isDialog()).assertDoesNotExist()
         ui.onNodeWithText("Ask here").assertExists()
         ui.runOnIdle { assertTrue(asked.isEmpty() && drafts.isEmpty()) }
         ui.onNodeWithTag("farm_ai_open_draft").performScrollTo().performClick()

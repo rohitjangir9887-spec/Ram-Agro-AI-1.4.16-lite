@@ -2096,6 +2096,15 @@ private fun MinimalPickerContent(
             )
         }
 
+        // Unlike the ordinary Camera/Gallery attachment buttons above, Smart Scan opens
+        // a dedicated scanner and local analysis chat. No attachment is inserted here.
+        androidx.compose.material3.TextButton(onClick = {
+            onDismiss()
+            context.startActivity(android.content.Intent(context, com.ramagro.ai.FarmToolsActivity::class.java)
+                .putExtra(com.ramagro.ai.FarmEntry.EXTRA, com.ramagro.ai.FarmEntry.CropObservation.name)
+                .putExtra(com.ramagro.ai.FarmHostSetup.EMBEDDED_EXTRA, true))
+        }, modifier = Modifier.fillMaxWidth()) { Text(if (java.util.Locale.getDefault().language == "hi") "AI फ़ोटो स्कैन (स्थानीय)" else "Smart photo scan (local)") }
+
         // Model picker - uses actual model icon, full-width clickable
         val currentModel = currentChatModel
         val provider = currentModel?.findProvider(providers = settings.providers)

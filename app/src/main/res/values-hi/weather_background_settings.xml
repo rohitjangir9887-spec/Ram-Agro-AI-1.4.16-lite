@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wx_bg_title">बैकग्राउंड मौसम और अलर्ट</string>
+    <string name="wx_bg_off">बंद · मौसम खुला होने पर अपडेट होगा</string>
+    <string name="wx_bg_no_town">उपलब्ध नहीं · पहले सार्वजनिक नगर चुनें</string>
+    <string name="wx_bg_pending">बैकग्राउंड अपडेट पंजीकृत हो रहे हैं…</string>
+    <string name="wx_bg_enabled">बैकग्राउंड मौसम का शेड्यूल पंजीकृत है</string>
+    <string name="wx_bg_scheduler_unavailable">बैकग्राउंड शेड्यूल उपलब्ध नहीं · फिर कोशिश करें या बंद करें</string>
+    <string name="wx_bg_save_failed">सहमति सहेज नहीं सके। फिर कोशिश करें।</string>
+    <string name="wx_bg_review_town">जाँचा गया इलाका: %1$s</string>
+    <string name="wx_bg_review_changed">सहेजा इलाका बदल गया है। चालू करने से पहले बंद करके नए इलाके की समीक्षा करें।</string>
+    <string name="wx_bg_disclosure">वैकल्पिक: Android और नेटवर्क अनुमति दें तो लगभग हर 3 घंटे मौसम अपडेट करें। Open-Meteo को केवल आपके चुने सार्वजनिक नगर के निर्देशांक और मौसम के प्रकार भेजे जाते हैं। बैकग्राउंड GPS नहीं चलता। खेत की सीमा, फोटो, रिकॉर्ड और AI कुंजी फ़ोन में ही रहते हैं।</string>
+    <string name="wx_bg_delivery_note">शेड्यूल पंजीकृत होने का अर्थ नया मौसम या अलर्ट मिल जाना नहीं है। Android की बैटरी और नेटवर्क सीमाओं से अपडेट में देरी हो सकती है। कभी भी बंद कर सकते हैं।</string>
+    <string name="wx_bg_choose_public">सार्वजनिक नगर चुनें</string>
+    <string name="wx_bg_enable">बैकग्राउंड मौसम चालू करें</string>
+    <string name="wx_bg_retry">फिर कोशिश करें</string>
+    <string name="wx_bg_disable">बैकग्राउंड मौसम बंद करें</string>
+    <string name="wx_bg_alerts_separate">मौसम अलर्ट अलग, वैकल्पिक विकल्प हैं। अलर्ट बंद होने पर भी मौसम अपडेट हो सकता है। नोटिफिकेशन अनुमति और Android पर अलर्ट मिलने की जाँच अलग होती है।</string>
+    <string name="wx_bg_close">बंद करें</string>
+    <string name="wx_bg_saved_public">सहेजा सार्वजनिक नगर · होम मौसम के साथ साझा; खेती टूल योग्य सार्वजनिक नगर का मिलान इस्तेमाल कर सकते हैं।</string>
+    <string name="wx_bg_saved_approximate">सहेजा अनुमानित इलाका · होम मौसम के साथ साझा; बैकग्राउंड मौसम के लिए सार्वजनिक नगर चुनना होगा।</string>
+</resources>

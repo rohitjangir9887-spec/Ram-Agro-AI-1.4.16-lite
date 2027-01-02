@@ -6,6 +6,9 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.yield
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -39,6 +42,42 @@ class WeatherRepositoryTest {
         }
         override fun clear() { pick=null; cache=null; revision++ }
     }
+    @Test fun offlineTownMatchNeverSendsSearchOrChangesSelection() = runBlocking<Unit> {
+        val town = WeatherPlace(1256320, "सीकर", "Rajasthan", "India", 27.61, 75.14)
+        var localCalls = 0
+        val store = Memory()
+        val repo = WeatherRepository(WeatherTransport { error("Offline catalog hit must not query the internet") }, store,
+            localSearch = { query, language ->
+                localCalls++
+                assertEquals("सीकर", query)
+                assertEquals("hi", language)
+                listOf(town, town)
+            })
+        val found = repo.searchWithSource(" सीकर ", "hi")
+        assertTrue(found.offlineDirectory)
+        assertEquals(listOf(town), found.places)
+        assertEquals(1, localCalls)
+        assertNull(store.selected())
+        assertTrue(repo.searchWithSource("a", "hi").places.isEmpty())
+        assertEquals(1, localCalls)
+    }
+
+    @Test fun explicitUnmatchedPlaceUsesExistingGeocoderAndDoesNotClaimOffline() = runBlocking<Unit> {
+        var calls = 0
+        val remote = """{"results":[{"id":2,"name":"Test Public Town","latitude":27.5,"longitude":75.1,"admin1":"Rajasthan","country":"India"}]}"""
+        val repo = WeatherRepository(WeatherTransport {
+            calls++
+            assertTrue(it.startsWith("https://geocoding-api.open-meteo.com/v1/search?name="))
+            remote
+        }, Memory(), localSearch = { _, _ -> emptyList() })
+        val found = repo.searchWithSource("Test Town", "en")
+        assertFalse(found.offlineDirectory)
+        assertEquals("Test Public Town", found.places.single().name)
+        assertEquals(1, calls)
+        assertEquals(2L, repo.search("Test Town", "en").single().id)
+        assertEquals(2, calls)
+    }
+
     @Test fun homeCacheNeverCallsNetworkAndOnlyShowsRecentSelectedWeather() {
         val now = modelClock
         val store = Memory()
@@ -107,6 +146,61 @@ class WeatherRepositoryTest {
     @Test fun noImplicitDefaultCityAndNoRequestForShortQuery() = runBlocking {
         var calls=0; val repo=WeatherRepository(WeatherTransport { calls++; sample },Memory())
         assertNull(repo.selectedPlace()); assertTrue(repo.search("x","hi").isEmpty()); assertEquals(0,calls)
+    }
+    @Test fun hostHomeAndWorkerShareOneForecastRequestAndCache() = runBlocking {
+        val store=Memory().apply { select(city) }
+        val start=CompletableDeferred<Unit>()
+        val release=CompletableDeferred<Unit>()
+        var calls=0
+        val coordinator=WeatherRequestCoordinator()
+        val wire=WeatherTransport { calls++; start.complete(Unit); release.await(); sample }
+        val first=WeatherRepository(wire, store, coordinator) { modelClock }
+        val second=WeatherRepository(wire, store, coordinator) { modelClock }
+        val a=async { first.load(city) }
+        start.await()
+        val b=async { second.load(city) }
+        yield()
+        assertEquals(1,calls)
+        release.complete(Unit)
+        assertEquals(WeatherOrigin.Network,a.await().origin)
+        assertEquals(WeatherOrigin.RecentCache,b.await().origin)
+        assertEquals(1,calls)
+    }
+    @Test fun rateLimitPreventsImmediateRetriesAndNoNewLocationBypass() = runBlocking {
+        val store=Memory().apply { select(city) }
+        val coordinator=WeatherRequestCoordinator()
+        var calls=0
+        var now=modelClock
+        val wire=WeatherTransport { calls++; throw WeatherFailure(WeatherIssue.RateLimited) }
+        val first=WeatherRepository(wire,store,coordinator) { now }
+        val second=WeatherRepository(wire,store,coordinator) { now }
+        assertEquals(WeatherIssue.RateLimited, failsSuspending<WeatherFailure> { first.load(city) }.issue)
+        assertEquals(WeatherIssue.RateLimited, failsSuspending<WeatherFailure> { second.load(city,true) }.issue)
+        second.choose(other)
+        assertEquals(WeatherIssue.RateLimited, failsSuspending<WeatherFailure> { second.load(other,true) }.issue)
+        assertEquals(1,calls)
+        now+=15*60_000L
+        assertEquals(WeatherIssue.RateLimited, failsSuspending<WeatherFailure> { second.load(other,true) }.issue)
+        assertEquals(2,calls)
+    }
+    @Test fun failuresBackOffAcrossSameRevisionWithoutReplayingStaleData() = runBlocking {
+        var now=modelClock
+        var calls=0
+        val store=Memory().apply { select(city) }
+        val repo=WeatherRepository(WeatherTransport { calls++; throw IOException() },store) { now }
+        failsSuspending<WeatherFailure> { repo.load(city) }
+        now+=29_000
+        failsSuspending<WeatherFailure> { repo.load(city,true) }
+        assertEquals(1,calls)
+        now+=1_000
+        failsSuspending<WeatherFailure> { repo.load(city) }
+        now+=30_000
+        failsSuspending<WeatherFailure> { repo.load(city) }
+        assertEquals(2,calls)
+        now+=30_000
+        failsSuspending<WeatherFailure> { repo.load(city) }
+        assertEquals(3,calls)
+        assertNull(store.read())
     }
     @Test fun cacheDedupRefreshAndClear() = runBlocking {
         var calls=0; var now=modelClock; val store=Memory()

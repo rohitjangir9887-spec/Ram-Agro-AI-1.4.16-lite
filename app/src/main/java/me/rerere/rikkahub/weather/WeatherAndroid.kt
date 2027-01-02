@@ -3,6 +3,10 @@ package me.rerere.rikkahub.weather
 import android.content.Context
 import android.content.SharedPreferences
 import okhttp3.OkHttpClient
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
 import java.util.concurrent.TimeUnit
 
 /** Deliberately not the AI client: it has no provider/auth/interceptor, cookies, or query logging. */
@@ -16,14 +20,28 @@ internal object WeatherAndroid {
     private const val INITIAL_LAST_ATTEMPT = "initial_weather_last_attempt_v2"
     private const val ACTIVE_CLAIM = "initial_weather_active_claim_v3"
     internal val lock = Any()
+    internal val forecastRequests = WeatherRequestCoordinator()
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(WEATHER_PREFS, Context.MODE_PRIVATE)
 
+    /** One local signal for every host forecast writer, including consent-bound background sync.
+     * A subscriber only reads cache; no implicit location or transport requests. */
+    fun observeForecastChanges(context: Context): Flow<Unit> = callbackFlow {
+        val store = prefs(context)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key in setOf("selected", SELECTION_REVISION, "forecast", "received")) trySend(Unit)
+        }
+        store.registerOnSharedPreferenceChangeListener(listener)
+        trySend(Unit)
+        awaitClose { store.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.conflate()
+
+
     /** Only called after the disclosed onboarding button AND actual coarse permission grant. */
-    fun allowInitialLocation(context: Context, now: Long = System.currentTimeMillis()): Unit = synchronized(lock) {
+    fun allowInitialLocation(context: Context, now: Long = System.currentTimeMillis(), maxAttempts: Int = 3): Unit = synchronized(lock) {
         val store = prefs(context)
         if (!store.contains("selected")) {
             store.edit().putLong(INITIAL_CONSENT, now)
-                .putInt(INITIAL_ATTEMPT_LIMIT, 3).remove(INITIAL_ATTEMPT_COUNT)
+                .putInt(INITIAL_ATTEMPT_LIMIT, maxAttempts.coerceIn(1, 3)).remove(INITIAL_ATTEMPT_COUNT)
                 .remove(INITIAL_LAST_ATTEMPT).remove(ACTIVE_CLAIM).commit()
         }
         Unit
@@ -89,11 +107,27 @@ internal object WeatherAndroid {
     }
     fun repository(context: Context): WeatherRepository = WeatherRepository(
         OpenWeatherTransport(http),
-        DeviceWeatherStore(prefs(context)),
+        DeviceWeatherStore(context.applicationContext, prefs(context)),
+        requests = forecastRequests,
+        localSearch = { query, language ->
+            com.ramagro.ai.FarmPublicTownSearch.matches(query, language).map { town ->
+                WeatherPlace(town.id, listOf(town.name, town.district).filter(String::isNotBlank).distinct().joinToString(", "),
+                    town.state, "India", town.latitude, town.longitude)
+            }
+        },
+    )
+
+    fun backgroundRepository(context: Context, grant: WeatherBackgroundGrant): WeatherRepository = WeatherRepository(
+        OpenWeatherTransport(http, dispatch = { enqueue ->
+            WeatherBackgroundSync.withCurrentAuthorization(context.applicationContext, grant) { enqueue(); true } ?: false
+        }),
+        WeatherBackgroundSync.authorizedStore(context.applicationContext, grant,
+            DeviceWeatherStore(context.applicationContext, prefs(context))),
+        requests = forecastRequests,
     )
 }
 
-private class DeviceWeatherStore(private val prefs: SharedPreferences) : WeatherStore {
+private class DeviceWeatherStore(private val context: Context, private val prefs: SharedPreferences) : WeatherStore {
     override fun selection(): WeatherSelection = synchronized(WeatherAndroid.lock) {
         WeatherSelection(
             runCatching { prefs.getString("selected", null)?.let(WeatherJson::decodePlace) }.getOrNull(),
@@ -103,6 +137,7 @@ private class DeviceWeatherStore(private val prefs: SharedPreferences) : Weather
     override fun select(place: WeatherPlace) = synchronized(WeatherAndroid.lock) {
         val prior = selected()
         if (prior != place) {
+            WeatherBackgroundSync.selectionWillChange(context)
             val writer = prefs.edit()
             if (!sameWeatherArea(prior, place)) writer.clear()
             writer.putString("selected", WeatherJson.encodePlace(place))
@@ -124,6 +159,7 @@ private class DeviceWeatherStore(private val prefs: SharedPreferences) : Weather
         true
     }
     override fun clear() = synchronized(WeatherAndroid.lock) {
+        WeatherBackgroundSync.selectionWillChange(context)
         prefs.edit().clear().putString(WeatherAndroid.SELECTION_REVISION, WeatherAndroid.newRevision()).apply()
     }
 }

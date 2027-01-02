@@ -62,6 +62,15 @@ internal object FarmAskDraft {
         }
     }
 
+    /** Public catalogue identity only; never include user labels, source mode, GPS or field geometry. */
+    fun regionSummary(area: FarmPublicArea, route: String, english: Boolean): String? {
+        if (!FarmPageAsk.supportsRegionalContext(route)) return null
+        val town = area.townIndex?.let(FarmForecastCatalog::at) ?: return null
+        if (area.publicId != town.publicId) return null
+        val label = FarmForecastCatalog.label(town, if (english) "en" else "hi")
+        return "Selected public town for crop advice (not device GPS): ${label.take(180)}."
+    }
+
     /** Only selected standardized observation fields; no notes, diagnosis claims, IDs, location, photos or user name. */
     fun observationSummary(report: ScanReport?): String? = report?.let {
         "Saved observation (not image diagnosis): crop ${safeCrop(it.crop)}; category ${it.category.takeIf(modes::contains) ?: "unspecified"}; plant part ${it.affectedPart.takeIf(parts::contains) ?: "unspecified"}."

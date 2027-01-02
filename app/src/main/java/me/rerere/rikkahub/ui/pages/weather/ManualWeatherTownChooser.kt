@@ -16,7 +16,7 @@ import me.rerere.rikkahub.weather.WeatherFailure
 import me.rerere.rikkahub.weather.WeatherIssue
 import me.rerere.rikkahub.weather.WeatherPlace
 
-/** Onboarding fallback: only explicitly submitted public town/village names are sent.
+/** Onboarding fallback: local public directory first, only explicitly submitted unmatched public town/village names are sent.
  * No device location, implicit search, forecast fetch or location permission required. */
 @Composable internal fun ManualWeatherTownChooser(
     onDismiss: () -> Unit,
@@ -49,9 +49,9 @@ import me.rerere.rikkahub.weather.WeatherPlace
                 result = PlaceSearchUi(searching = true)
                 lookup = scope.launch {
                     try {
-                        val places = withContext(Dispatchers.IO) { repo.search(query, language) }
+                        val places = withContext(Dispatchers.IO) { repo.searchWithSource(query, language) }
                         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
-                            result = PlaceSearchUi(places = places, searched = true)
+                            result = PlaceSearchUi(places = places.places, searched = true, offlineDirectory = places.offlineDirectory)
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (failure: WeatherFailure) {
                         result = PlaceSearchUi(searched = true, issue = failure.issue)

@@ -40,6 +40,9 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
     implementation(libs.zxing.core)
+    // Bundled on-device OCR supports Latin + Devanagari; general labels only.
+    implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
+    implementation("com.google.mlkit:image-labeling:17.0.9")
     implementation(libs.androidx.camera.core)
     implementation("androidx.camera:camera-camera2:${libs.versions.cameraCore.get()}")
     implementation("androidx.camera:camera-lifecycle:${libs.versions.cameraCore.get()}")

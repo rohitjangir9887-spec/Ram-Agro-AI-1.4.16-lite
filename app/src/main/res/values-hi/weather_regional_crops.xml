@@ -1,0 +1,34 @@
+<resources>
+    <string name="wx_regional_crops">स्थानीय फसलें</string>
+    <string name="wx_regional_title">क्षेत्रीय फसल मार्गदर्शन</string>
+    <string name="wx_regional_caution">आईसीएआर के मौसमी और क्षेत्रीय मार्गदर्शन के उदाहरण, जिले की लाइव फसल रैंकिंग या बुवाई की तारीख नहीं। किस्म, खेत की नमी, सिंचाई और स्थानीय कृषि विज्ञान केंद्र की सलाह की पुष्टि करें।</string>
+    <string name="wx_regional_choose_area">क्षेत्र की फसलें देखने के लिए भारत का कोई कस्बा चुनें।</string>
+    <string name="wx_regional_unknown_area">इस स्थान की क्षेत्रीय फसल जानकारी सत्यापित नहीं है। ज्ञात राज्य वाला नज़दीकी भारतीय कस्बा चुनें।</string>
+    <string name="wx_regional_near">%1$s के पास (क्षेत्रीय अनुमान)</string>
+    <string name="wx_regional_state">क्षेत्र: %1$s</string>
+    <string name="wx_regional_approximate">ऑफ़लाइन सूची का नज़दीकी सार्वजनिक कस्बा, सत्यापित GPS राज्य सीमा नहीं। अलग होने पर अपना कस्बा चुनें।</string>
+    <string name="wx_regional_rabi">रबी / सर्दी का मौसम</string>
+    <string name="wx_regional_kharif">खरीफ / मानसून का मौसम</string>
+    <string name="wx_regional_zaid">जायद / गर्मी का मौसम</string>
+    <string name="wx_regional_navarai">तमिलनाडु धान कैलेंडर: नवराई / कोडाई</string>
+    <string name="wx_regional_kar">तमिलनाडु धान कैलेंडर: कार / कुरुवाई</string>
+    <string name="wx_regional_samba">तमिलनाडु धान कैलेंडर: सांबा / थलाडी</string>
+    <string name="wx_regional_tropical">कई मौसम / स्थानीय फसलें</string>
+    <string name="wx_regional_calendar_today">%1$s के लिए कैलेंडर जानकारी। मौसम जिले और सिंचाई के अनुसार बदलते हैं; यह बुवाई का दिन नहीं है।</string>
+    <string name="wx_regional_missing">इस जगह का मौसम / मिट्टी मॉडल उपलब्ध नहीं। बुवाई की तैयारी अज्ञात है।</string>
+    <string name="wx_regional_stale">सहेजा पूर्वानुमान पुराना है। अपडेट मिलने तक बुवाई की तैयारी अज्ञात है।</string>
+    <string name="wx_regional_incomplete">मौसम उपलब्ध है लेकिन मिट्टी मॉडल अधूरा है। बुवाई की तैयारी अज्ञात है।</string>
+    <string name="wx_regional_model_available">क्षेत्रीय मौसम और मिट्टी मॉडल उपलब्ध हैं। खेत की उपयुक्तता और बुवाई की तैयारी की स्थानीय पुष्टि ज़रूरी है।</string>
+    <string name="wx_regional_summer_examples">उपयुक्त सिंचित क्षेत्रों के लिए भारत के जायद के सामान्य उदाहरण; राज्य विशेष की सिफारिश नहीं।</string>
+    <string name="wx_regional_no_season">इन परिस्थितियों के लिए सत्यापित मौसमी फसल सूची नहीं है। स्थानीय कृषि सलाहकार से पूछें।</string>
+    <string name="wx_regional_crop_verify">स्थानीय फसल का समय जाँचें</string>
+    <string name="wx_regional_reference_only">तापमान के सामान्य संदर्भ, क्षेत्रीय फसल सूची नहीं।</string>
+    <string name="wx_regional_source_icar_calendar">आईसीएआर · मौसमी फसल कैलेंडर</string>
+    <string name="wx_regional_source_icar_rabi">आईसीएआर · रबी क्षेत्रीय मार्गदर्शन (2021–22)</string>
+    <string name="wx_regional_source_icar_kharif">आईसीएआर · खरीफ क्षेत्रीय मार्गदर्शन (2025)</string>
+    <string name="wx_regional_source_tnau">टीएनएयू · जिले के धान मौसम</string>
+    <string name="wx_regional_source_des">भारत सरकार · जिला फसल आँकड़े</string>
+    <string name="wx_regional_source_geonames">जियोनेम्स · सार्वजनिक कस्बा सूची</string>
+    <string name="wx_regional_soil_temp">मिट्टी मॉडल तापमान (6 सेमी): %1$s</string>
+    <string name="wx_regional_soil_moisture">मॉडल नमी (3–9 सेमी): %1$s, खेत की वास्तविक माप नहीं</string>
+</resources>

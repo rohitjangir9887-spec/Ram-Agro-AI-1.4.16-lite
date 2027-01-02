@@ -84,7 +84,9 @@ fun ScannerScreen(
     onVisionDraft: ((File, String, FarmVisionSelection) -> Boolean)? = null,
     onResumeVisionDraft: ((FarmPendingVisionDraft) -> Boolean)? = null,
     permissionsInHostSettings: Boolean = false,
+    publicAreaLabel: String = "",
     onQuestion: (() -> Unit)? = null,
+    requireOriginalReportPhoto: Boolean = false,
 ) {
     val c = AgroTheme.colors
     val ctx = LocalContext.current
@@ -124,7 +126,7 @@ fun ScannerScreen(
     var visionDispatched by remember { mutableStateOf(false) }
     var visionError by remember { mutableStateOf(false) }
     // Picker mode is local UI intent, not authorization to send.
-    var pendingAiGallery by remember { mutableStateOf(false) }
+    var pendingAiGallery by rememberSaveable { mutableStateOf(false) }
     var ocrOnly by remember { mutableStateOf(false) }
     var transferFailed by rememberSaveable(photo) { mutableStateOf(false) }
     var bound by remember { mutableStateOf<Camera?>(null) }
@@ -153,10 +155,7 @@ fun ScannerScreen(
     fun sendSelectedPhoto(selected: String, ocr: Boolean) {
         val dispatch = onVisionDraft ?: return
         if (visionBusy || visionDispatched || !scope.isActive) return
-        if (onResumeVisionDraft != null) {
-            pendingDraft = pendingStore.load()
-            if (pendingDraft != null) return
-        }
+        // Legacy pending online drafts do not block a new local scan.
         val selection = FarmVisionSelection(crop.takeIf { cropSelected }, part.takeIf { partSelected }, mode.takeIf { modeSelected }).validated()
         if (com.ramagro.ai.resolveLocalFarmPhoto(ctx, selected) == null) {
             visionError = true
@@ -170,7 +169,7 @@ fun ScannerScreen(
             try {
                 val prepared = withContext(Dispatchers.IO) { com.ramagro.ai.prepareFarmVisionPhoto(ctx, selected) }
                 staged = prepared
-                val request = com.ramagro.ai.FarmVisionContract.visibleRequest(ocr, en, publicReference = !ocr, selection = selection)
+                val request = com.ramagro.ai.FarmVisionContract.visibleRequest(ocr, en, publicReference = false, selection = selection)
                 if (dispatch(prepared, request, selection)) { staged = null; visionDispatched = true }
                 else visionError = true
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -188,8 +187,8 @@ fun ScannerScreen(
         pendingAiGallery = false
         if (it != null) {
             photo = it.toString(); review = true
-            // Selecting a photo is not consent to upload it; always open the preview.
-            if (aiReview && onVisionDraft != null) offlineExpanded = false
+            // AI-labelled picker starts local analysis; ordinary gallery remains preview-only.
+            if (aiReview && onVisionDraft != null) { offlineExpanded = false; sendSelectedPhoto(photo, ocrOnly) }
         }
     }
     fun choosePhoto(send: Boolean) {
@@ -212,7 +211,7 @@ fun ScannerScreen(
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     val pending = pendingDraft
-    if (pending != null && onResumeVisionDraft != null) {
+    if (pending != null && onResumeVisionDraft != null && onVisionDraft == null) {
         Column(Modifier.fillMaxSize().background(c.bg).verticalScroll(rememberScrollState())
             .navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -248,6 +247,18 @@ fun ScannerScreen(
                 modifier = Modifier.weight(1f).semantics { heading() })
             if (onQuestion != null) FarmChromeButton(Icons.Rounded.Chat, t("बोलें या सवाल लिखें", "Speak or type a question"), onQuestion)
             FarmChromeButton(Icons.Rounded.HelpOutline, t("फ़ोटो लेने के सुझाव", "Photo tips"), { showTips = true })
+        }
+
+        if (pending != null && onResumeVisionDraft != null && onVisionDraft != null) {
+            RaCard {
+                Text(t("पहले की सहेजी हुई फ़ोटो", "Earlier saved photo"))
+                TextButton(modifier = Modifier.testTag("scanner_resume_pending_photo"), onClick = { if (!onResumeVisionDraft(pending)) onShowToast(t("ड्राफ्ट नहीं खुला", "Could not open draft")) }) {
+                    Text(t("पुरानी फ़ोटो की समीक्षा", "Review previous photo"))
+                }
+                TextButton(onClick = { pendingStore.discard(pending); pendingDraft = pendingStore.load() }) {
+                    Text(t("पुरानी फ़ोटो हटाएँ", "Discard previous photo"))
+                }
+            }
         }
 
         // Automatic vision is the main scanner path. Manual categories belong only to the optional offline guide.
@@ -447,7 +458,7 @@ fun ScannerScreen(
                                                 capturing = false
                                                 photo = Uri.fromFile(file).toString(); review = true
                                                 // A successful camera capture is also local-only.
-                                                if (reviewAfterCapture && onVisionDraft != null) offlineExpanded = false
+                                                if (reviewAfterCapture && onVisionDraft != null) { offlineExpanded = false; sendSelectedPhoto(photo, ocrOnly) }
                                             }
                                             override fun onError(exception: ImageCaptureException) {
                                                 file.delete(); capturing = false
@@ -506,15 +517,16 @@ fun ScannerScreen(
                                 onClick = { part = id; partSelected = true })
                         }
                     }
-                    Text(t("चुने गए विकल्प फ़ोटो के साथ संदर्भ के रूप में भेजे जाएँगे; AI वास्तविक फ़ोटो से जाँच करेगी।",
-                        "Selected values are sent only as context; AI still verifies the actual photo."),
+                    Text(t("चुने गए विकल्प फ़ोटो के संदर्भ में स्थानीय चैट में रखे जाएँगे।",
+                        "Selected values stay in the local chat as photo context."),
                         style = MaterialTheme.typography.bodySmall, color = c.text2)
                 }
                 PrimaryButton(text = if (visionBusy) t("तैयार हो रहा है…", "Preparing…") else t("AI से जाँच करें", "Analyze with AI"),
                     icon = Icons.Rounded.Search, enabled = availablePhoto && !saving && !visionBusy && !visionDispatched,
                     modifier = Modifier.testTag("scanner_direct_ai_send"),
                     onClick = { sendSelectedPhoto(photo, ocrOnly) })
-                if (visionError) Text(t("फ़ोटो भेज नहीं सके। फिर कोशिश करें।", "Could not send the photo. Try again."),
+                ScannerImageShareAction(photo, availablePhoto, en, onShowToast)
+                if (visionError) Text(t("स्थानीय जाँच शुरू नहीं हुई। फिर कोशिश करें।", "Could not start local analysis. Try again."),
                     color = c.error)
                 if (!unavailablePhoto) TextButton(onClick = { offlineExpanded = !offlineExpanded }, enabled = !saving && !visionBusy && !visionDispatched) {
                     Text(if (offlineExpanded) t("ऑफ़लाइन गाइड छिपाएँ", "Hide offline guide") else t("ऑफ़लाइन गाइड (वैकल्पिक)", "Offline guide (optional)"))
@@ -533,6 +545,10 @@ fun ScannerScreen(
                 color = c.text2, style = MaterialTheme.typography.bodyMedium)
 
             if (review) {
+                Text(if (publicAreaLabel.isBlank()) t("स्थान नहीं जोड़ेंगे।", "No location will be saved.")
+                    else t("स्थानीय अवलोकन का सार्वजनिक नगर: $publicAreaLabel · AI को GPS नहीं भेजा जाएगा।",
+                        "Local observation public town: $publicAreaLabel · no GPS sent to AI."),
+                    style = MaterialTheme.typography.bodySmall, color = c.text2)
                 Spacer(Modifier.height(14.dp))
                 Text(t("फ़सल", "Crop"), color = c.text, style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -555,6 +571,10 @@ fun ScannerScreen(
                     Text(t("मैंने पौधे का हिस्सा और दिख रहे लक्षण देख लिए हैं।", "I have checked the plant part and visible symptoms."),
                         color = c.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 }
+                if (requireOriginalReportPhoto && !(cropSelected && partSelected && modeSelected)) {
+                    Text(t("रिपोर्ट से पहले फ़सल, हिस्सा और श्रेणी स्वयं चुनें।", "Choose the crop, plant part and category before saving this report."),
+                        color = c.text2, style = MaterialTheme.typography.bodySmall)
+                }
                 if (unavailablePhoto) {
                     Text(t("यह फ़ोटो रिपोर्ट में नहीं रखी जाएगी।", "This unavailable photo will not be included in the report."),
                         color = c.error, style = MaterialTheme.typography.bodySmall)
@@ -566,10 +586,14 @@ fun ScannerScreen(
                     TextButton(onClick = { photo = "" }) { Text(t("फ़ोटो हटाएँ", "Continue without photo")) }
                 }
                 Spacer(Modifier.height(8.dp))
-                PrimaryButton(text = if (saving) t("खुल रहा है…", "Opening…") else t("लक्षण गाइड खोलें", "Open symptom guide"),
-                    icon = Icons.Rounded.MenuBook, enabled = canOpenCropGuide(mode, crop, part, checked, saving) && (photo.isBlank() || availablePhoto || unavailablePhoto),
+                PrimaryButton(text = if (saving) t("सेव हो रहा है…", "Saving…")
+                    else if (requireOriginalReportPhoto) t("स्थानीय रिपोर्ट सेव करें", "Save local report")
+                    else t("लक्षण गाइड खोलें", "Open symptom guide"),
+                    icon = Icons.Rounded.MenuBook, enabled = canOpenCropGuide(mode, crop, part, checked, saving) &&
+                        (if (requireOriginalReportPhoto) availablePhoto && photo == initialImagePath && cropSelected && partSelected && modeSelected
+                        else photo.isBlank() || availablePhoto || unavailablePhoto),
                     modifier = Modifier.testTag("scanner_analyze_button"), onClick = {
-                        if (saving) return@PrimaryButton
+                        if (saving || (requireOriginalReportPhoto && (!availablePhoto || photo != initialImagePath || !cropSelected || !partSelected || !modeSelected))) return@PrimaryButton
                         val selectedMode = mode; val selectedCrop = crop; val selectedPart = part; val chosen = if (unavailablePhoto) "" else photo
                         saving = true; transferFailed = false
                         scope.launch {

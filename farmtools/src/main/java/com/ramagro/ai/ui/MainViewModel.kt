@@ -13,6 +13,10 @@ import com.ramagro.ai.FarmPhotoGrants
 import com.ramagro.ai.data.local.*
 import com.ramagro.ai.data.model.*
 import com.ramagro.ai.FarmForecastCatalog
+import com.ramagro.ai.FarmPublicArea
+import com.ramagro.ai.FarmPublicAreaMode
+import com.ramagro.ai.FarmPublicAreaLookup
+import com.ramagro.ai.FarmHostSetup
 import com.ramagro.ai.data.repository.AgriRepository
 import com.ramagro.ai.data.seed.AgriData
 import com.ramagro.ai.ui.screens.normalizedSowingDateForSave
@@ -69,23 +73,17 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
     val unreadCount: StateFlow<Int> = repo.unreadCountFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-    private val _coords = MutableStateFlow(GeoPoint(0.0, 0.0)) // neutral sketch origin only; never a selected place
-    private val _selectedTownIndex = MutableStateFlow<Int?>(null)
-    val selectedTownIndex: StateFlow<Int?> = _selectedTownIndex.asStateFlow()
-    val coords: StateFlow<GeoPoint> = _coords.asStateFlow()
+    private val _publicArea = MutableStateFlow(FarmPublicArea.empty())
+    internal val publicArea: StateFlow<FarmPublicArea> = _publicArea.asStateFlow()
 
-    private val _gpsAccuracyM = MutableStateFlow<Float?>(null)
-    val gpsAccuracyM: StateFlow<Float?> = _gpsAccuracyM.asStateFlow()
-
-    private val _locationName = MutableStateFlow("")
-    val locationName: StateFlow<String> = _locationName.asStateFlow()
-
-    private val hasPlace: Boolean get() = _selectedTownIndex.value != null
+    private val hasPlace: Boolean get() = _publicArea.value.townIndex != null
     private var consentForce = false
     private var authorizedHostWeatherTown: String? = null
     private var weatherBeforeRequest: WeatherData? = null
     private var pendingWeather: kotlinx.coroutines.Job? = null
     private var cachedWeatherJob: kotlinx.coroutines.Job? = null
+    private var townPersistenceJob: kotlinx.coroutines.Job? = null
+    private var townSelectionRevision = 0L
     private val _weather = MutableStateFlow(WeatherData(status = WeatherLoadStatus.EMPTY))
     val weather: StateFlow<WeatherData> = _weather.asStateFlow()
 
@@ -148,6 +146,7 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
     // Screen parameter holders
     var scanMode: String = "disease"
     var scanInitialImage: String = ""
+    var scanInitialOfflineReview: Boolean = false
     var mapStartMeasure: Boolean = false
     var calcInitialArea: Double = 1.0
     var tokenPrefill: TokenPrefill? = null
@@ -171,8 +170,9 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
                 showToast(if (prefs.value.lang == "en") "Could not load local references." else "स्थानीय जानकारी नहीं खुली।")
             }
             val stored = repo.prefs.prefsFlow.first()
-            if (_selectedTownIndex.value == null) FarmForecastCatalog.indexOfPublicId(stored.selectedForecastTownId)?.let {
-                selectPublicTown(it, persist = false, language = stored.lang)
+            if (_publicArea.value.townIndex == null && townSelectionRevision == 0L) FarmForecastCatalog.indexOfPublicId(stored.selectedForecastTownId)?.let {
+                selectPublicTown(it, persist = false, language = stored.lang, mode = FarmPublicAreaMode.restored(
+                    stored.selectedForecastMode, stored.selectedForecastTownId, FarmHostSetup.lastSharedWeatherTown(getApplication())))
             }
         }
         runCatching { cm?.registerDefaultNetworkCallback(networkCallback) }
@@ -201,7 +201,7 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
     fun setLang(lang: String) {
         viewModelScope.launch {
             repo.prefs.setLang(lang)
-            _selectedTownIndex.value?.let { FarmForecastCatalog.at(it) }?.let { _locationName.value = FarmForecastCatalog.label(it, lang) }
+            _publicArea.value = _publicArea.value.forLanguage(lang)
         }
     }
 
@@ -231,8 +231,8 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
         if (!hasPlace) { showToast(if (prefs.value.lang == "en") "Choose a district first" else "पहले ज़िला चुनें"); return }
         viewModelScope.launch {
             val list = savedLocations.value.toMutableList()
-            val cur = _coords.value
-            val nm = _locationName.value
+            val cur = _publicArea.value.center
+            val nm = _publicArea.value.label
             if (list.any { it.name.equals(nm, true) }) {
                 showToast(if (prefs.value.lang == "en") "Location already saved" else "यह स्थान पहले से सेव है")
                 return@launch
@@ -260,21 +260,28 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
         FarmForecastCatalog.indexOf(preset)?.let { selectPublicTown(it) }
     }
 
+    internal fun selectSavedFieldPublicTown(index: Int): Boolean {
+        if (FarmForecastCatalog.at(index) == null) return false
+        selectPublicTown(index, mode = FarmPublicAreaMode.SAVED_FIELD)
+        return _publicArea.value.townIndex == index && _publicArea.value.mode == FarmPublicAreaMode.SAVED_FIELD
+    }
+
     private fun selectPublicTown(index: Int, persist: Boolean = true, language: String = prefs.value.lang,
-        inheritedFromHost: Boolean = false) {
+        mode: FarmPublicAreaMode = FarmPublicAreaMode.CHOSEN_TOWN) {
         val preset = FarmForecastCatalog.at(index) ?: return
-        if (_selectedTownIndex.value != index) invalidatePlace()
-        _selectedTownIndex.value = index
-        _locationName.value = FarmForecastCatalog.label(preset, language)
-        _coords.value = GeoPoint(preset.lat, preset.lng) // public town centre only
-        _gpsAccuracyM.value = null
+        val next = FarmPublicArea.select(index, language, mode) ?: return
+        // Choosing a new public area cannot leave a different town's alerts armed.
+        // Hydrating a stored area doesn't change the user's alert decision.
+        if (persist && !disableScheduledAlertForChangedArea(next.publicId)) return
+        townSelectionRevision++
+        if (_publicArea.value.townIndex != index) invalidatePlace()
+        _publicArea.value = next
         if (persist) {
-            // Manual selection (including reselecting the same town, a favourite, or GPS-derived town)
-            // is independent. Restoring stored prefs does not change its provenance.
-            com.ramagro.ai.FarmHostSetup.recordSharedWeatherTown(getApplication(),
-                preset.publicId.takeIf { inheritedFromHost })
-            viewModelScope.launch {
-                try { repo.prefs.setSelectedForecastTown(preset.publicId) }
+            // Legacy marker retained for old installations; new origin+ID stored atomically.
+            FarmHostSetup.recordSharedWeatherTown(getApplication(), preset.publicId.takeIf { mode == FarmPublicAreaMode.SHARED_WEATHER })
+            townPersistenceJob?.cancel()
+            townPersistenceJob = viewModelScope.launch {
+                try { repo.prefs.setSelectedForecastTown(preset.publicId, mode.name) }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (_: Exception) {
                     showToast(if (language == "en") "Could not save this town. Check storage and retry." else "नगर सेव नहीं हुआ। स्टोरेज जाँचें और फिर कोशिश करें।")
@@ -287,37 +294,66 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
             try {
                 val cached = repo.api.cachedCityForecast(index, language)
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                if (_selectedTownIndex.value == index && _weather.value.status == WeatherLoadStatus.EMPTY && cached != null)
-                    _weather.value = cached
+                if (_publicArea.value.townIndex == index && _weather.value.status == WeatherLoadStatus.EMPTY && cached != null)
+                    _weather.value = cached.copy(publicTownId = preset.publicId)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
               catch (_: Exception) { /* Missing/corrupt local cache is an honest empty state. */ }
         }
     }
 
-    /** Restore a saved Home area locally only when native has no valid selection, or the current
-     * native town was actually inherited from Home. The last inherited ID survives temporary host
-     * clearing, but any explicit native selection clears it. Forecast consent remains separate. */
-    suspend fun hydrateSavedHostTown(publicId: String): Boolean {
-        val before = _selectedTownIndex.value
+    /** Restore only the already-saved local Home area; no GPS or service request.
+     * When the host explicitly has no saved weather place, forget only a matching
+     * previously inherited native town. An independent map choice remains local.
+     * The caller supplies null only after reading actual host preferences, never
+     * just because a screen stopped or an attempted read has not completed. */
+    suspend fun hydrateSavedHostTown(publicId: String?): Boolean {
+        val before = _publicArea.value.townIndex
+        val previousRevision = townSelectionRevision
         val stored = repo.prefs.prefsFlow.first()
-        val index = FarmForecastCatalog.indexOfPublicId(publicId) ?: return false
-        // Do not race an explicit user selection while initial preferences are hydrating.
-        if (_selectedTownIndex.value != before && _selectedTownIndex.value != null &&
-            _selectedTownIndex.value != FarmForecastCatalog.indexOfPublicId(stored.selectedForecastTownId)) return false
-        val nativeId = _selectedTownIndex.value?.let(FarmForecastCatalog::at)?.publicId
+        // Do not race an explicit choice while initial preferences are hydrating, including
+        // a user reselecting the same town (which clears host provenance).
+        if (townSelectionRevision != previousRevision &&
+            (_publicArea.value.townIndex == before || _publicArea.value.townIndex !=
+                FarmForecastCatalog.indexOfPublicId(stored.selectedForecastTownId))) return false
+        val nativeId = _publicArea.value.townIndex?.let(FarmForecastCatalog::at)?.publicId
             ?: FarmForecastCatalog.indexOfPublicId(stored.selectedForecastTownId)?.let(FarmForecastCatalog::at)?.publicId
-        val inheritedId = com.ramagro.ai.FarmHostSetup.lastSharedWeatherTown(getApplication())
+        val currentMode = _publicArea.value.mode.takeIf { _publicArea.value.publicId == nativeId }
+            ?: FarmPublicAreaMode.restored(stored.selectedForecastMode, nativeId, FarmHostSetup.lastSharedWeatherTown(getApplication()))
+        val inheritedId = nativeId.takeIf { currentMode == FarmPublicAreaMode.SHARED_WEATHER }
+        if (publicId == null) {
+            if (!com.ramagro.ai.FarmSharedWeatherPolicy.shouldClearInheritedTown(null, nativeId, inheritedId)) return false
+            // A forgotten inherited area must revoke its schedule before hiding it.
+            disableScheduledAlertForChangedArea(null)
+            townSelectionRevision++
+            val revision = townSelectionRevision
+            invalidatePlace()
+            _publicArea.value = FarmPublicArea.empty()
+            townPersistenceJob?.cancel()
+            townPersistenceJob = viewModelScope.launch {
+                try {
+                    repo.prefs.setSelectedForecastTown("", FarmPublicAreaMode.NONE.name)
+                    if (townSelectionRevision == revision)
+                        com.ramagro.ai.FarmHostSetup.recordSharedWeatherTown(getApplication(), null)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) {
+                    showToast(if (stored.lang == "en") "Could not forget the shared area. Retry." else "साझा क्षेत्र हटाया नहीं गया। फिर कोशिश करें।")
+                }
+            }
+            return true
+        }
+        val index = FarmForecastCatalog.indexOfPublicId(publicId) ?: return false
         if (!com.ramagro.ai.FarmSharedWeatherPolicy.canInheritHostTown(publicId, nativeId, inheritedId)) return false
-        if (_selectedTownIndex.value != index) selectPublicTown(index, language = stored.lang, inheritedFromHost = true)
-        else com.ramagro.ai.FarmHostSetup.recordSharedWeatherTown(getApplication(), publicId)
-        return true
+        if (_publicArea.value.townIndex != index) selectPublicTown(index, language = stored.lang, mode = FarmPublicAreaMode.SHARED_WEATHER)
+        else if (_publicArea.value.mode == FarmPublicAreaMode.SHARED_WEATHER)
+            FarmHostSetup.recordSharedWeatherTown(getApplication(), publicId)
+        return _publicArea.value.publicId == publicId
     }
 
     /** Explicit local reuse from the saved Home weather selection, never a new location acquisition. */
     fun selectSavedHostTown(publicId: String): Boolean {
         val index = FarmForecastCatalog.indexOfPublicId(publicId) ?: return false
-        selectPublicTown(index, inheritedFromHost = true)
-        return true
+        selectPublicTown(index, mode = FarmPublicAreaMode.SHARED_WEATHER)
+        return _publicArea.value.publicId == publicId && _publicArea.value.mode == FarmPublicAreaMode.SHARED_WEATHER
     }
 
     fun toggleFavorite(key: String) = viewModelScope.launch { repo.prefs.toggleFavorite(key) }
@@ -329,7 +365,7 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
     fun togglePostLike(id: String) = viewModelScope.launch { repo.prefs.togglePostLike(id) }
 
     fun refreshWeather(showFeedback: Boolean, force: Boolean = true) {
-        val city = _selectedTownIndex.value
+        val city = _publicArea.value.townIndex
         if (city == null) {
             if (showFeedback) showToast(if (prefs.value.lang == "en") "Choose a town or use approximate GPS first" else "पहले नगर चुनें या अनुमानित GPS लें")
             return
@@ -347,7 +383,7 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
 
     /** Only the affirmative button in the visible consent dialog calls this. */
     fun confirmCityForecast(city: Int) {
-        if (city != _forecastConsent.value || city != _selectedTownIndex.value) return
+        if (city != _forecastConsent.value || city != _publicArea.value.townIndex) return
         val force = consentForce
         val publicId = FarmForecastCatalog.at(city)?.publicId ?: return
         com.ramagro.ai.FarmHostSetup.recordWeatherDecision(getApplication(), publicId, com.ramagro.ai.FarmForecastDecision.Allowed)
@@ -361,23 +397,40 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
             authorizedHostWeatherTown, publicId, com.ramagro.ai.FarmHostSetup.weatherDecision(getApplication(), publicId))
     }
 
+    private fun disableScheduledAlertForChangedArea(nextPublicId: String?): Boolean {
+        val context = getApplication<Application>()
+        val bound = com.ramagro.ai.ScheduledWeatherAlertSettings.read(context).publicTownId
+        if (bound == null || bound == nextPublicId) return true
+        val saved = com.ramagro.ai.ScheduledWeatherAlertSettings.setEnabled(context, false, null, null)
+        if (!saved) showToast(if (prefs.value.lang == "en") "Could not disable the previous town's alerts. Try again." else "पिछले नगर की चेतावनी बंद नहीं हुई। फिर कोशिश करें।")
+        return saved
+    }
+
     /** Explicit Keep offline blocks automatic requests, including a matching host selection.
      * Cached local data can remain visible but never be mislabeled as live. */
-    fun keepTownOffline(city: Int? = _selectedTownIndex.value) {
-        if (city == null || city != _selectedTownIndex.value) return
+    fun keepTownOffline(city: Int? = _publicArea.value.townIndex) {
+        if (city == null || city != _publicArea.value.townIndex) return
         val id = FarmForecastCatalog.at(city)?.publicId ?: return
+        // Offline always wins; persist it even if separate schedule cancellation fails.
         com.ramagro.ai.FarmHostSetup.recordWeatherDecision(getApplication(), id, com.ramagro.ai.FarmForecastDecision.Offline)
+        if (com.ramagro.ai.ScheduledWeatherAlertSettings.read(getApplication()).publicTownId == id)
+            disableScheduledAlertForChangedArea(null)
         stopForecastScreen()
         if (_weather.value.status == WeatherLoadStatus.READY) _weather.value = _weather.value.copy(live = false)
     }
 
     fun updateSharedHostWeatherTown(publicId: String?) {
+        val changed = authorizedHostWeatherTown != publicId
         authorizedHostWeatherTown = publicId
+        if (changed && _publicArea.value.townIndex?.let { !canAutoLoadForecast(it) } == true) {
+            stopForecastScreen()
+            if (_weather.value.status == WeatherLoadStatus.READY) _weather.value = _weather.value.copy(live = false)
+        }
     }
 
     /** Called only from a visible Home/Weather screen. No new GPS or permission prompt. */
     fun refreshPreviouslyAuthorizedForecast() {
-        val city = _selectedTownIndex.value ?: return
+        val city = _publicArea.value.townIndex ?: return
         if (!canAutoLoadForecast(city) || pendingWeather?.isActive == true || _forecastConsent.value != null) return
         loadCityForecast(city, force = false, showFeedback = false)
     }
@@ -388,25 +441,26 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
     }
 
     private fun loadCityForecast(city: Int, force: Boolean, showFeedback: Boolean = true) {
+        val publicId = FarmForecastCatalog.at(city)?.publicId ?: return
         pendingWeather?.cancel()
         val previous = _weather.value.takeIf { it.status == WeatherLoadStatus.READY }
         weatherBeforeRequest = previous
         _weather.value = previous?.copy(status = WeatherLoadStatus.LOADING)
-            ?: WeatherData(status = WeatherLoadStatus.LOADING)
+            ?: WeatherData(status = WeatherLoadStatus.LOADING, publicTownId = publicId)
         pendingWeather = viewModelScope.launch {
             val lang = prefs.value.lang
             try {
                 val cached = repo.api.cachedCityForecast(city, lang)
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                if (city != _selectedTownIndex.value) return@launch
+                if (city != _publicArea.value.townIndex) return@launch
                 if (cached != null) {
-                    weatherBeforeRequest = cached
-                    _weather.value = cached.copy(status = WeatherLoadStatus.LOADING)
+                    weatherBeforeRequest = cached.copy(publicTownId = publicId)
+                    _weather.value = cached.copy(status = WeatherLoadStatus.LOADING, publicTownId = publicId)
                 }
                 val result = repo.api.fetchCityForecast(city, lang, forceRefresh = force, networkValidated = checkOnline(getApplication()))
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                if (city != _selectedTownIndex.value) return@launch
-                _weather.value = result
+                if (city != _publicArea.value.townIndex) return@launch
+                _weather.value = result.copy(publicTownId = publicId)
                 weatherBeforeRequest = null
                 if (showFeedback) showToast(when {
                     result.status == WeatherLoadStatus.ERROR -> result.errorMessage
@@ -418,20 +472,22 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
                 val today = GeoMath.todayIstDate()
                 for (w in warnings) {
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                    if (!prefs.value.weatherAlert || city != _selectedTownIndex.value || !canAutoLoadForecast(city)) break
-                    val key = "wx_${city}_${w.id}_$today"
+                    if (!prefs.value.weatherAlert || city != _publicArea.value.townIndex || !canAutoLoadForecast(city)) break
+                    val id = FarmForecastCatalog.at(city)?.publicId ?: break
+                    val key = "wx_pub_${id}_${w.id}_$today"
+                    val legacy = "wx_${city}_${w.id}_$today"
                     // Save an honest local inbox entry even when Android notifications are disabled.
                     // The database deduplication transaction prevents duplicate concurrent refreshes.
-                    if (repo.insertDedupedNotification("weather", w.title, w.detail, key)) {
+                    if (repo.insertDedupedNotification("weather", w.title, w.detail, key, legacy)) {
                         kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                        if (prefs.value.weatherAlert && city == _selectedTownIndex.value && canAutoLoadForecast(city))
+                        if (prefs.value.weatherAlert && city == _publicArea.value.townIndex && canAutoLoadForecast(city))
                             AlertNotifier.showLocalAlert(getApplication(), key.hashCode(), w.title, w.detail)
                     }
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
               catch (_: Exception) {
-                if (city == _selectedTownIndex.value) _weather.value = (weatherBeforeRequest ?: previous)?.let { com.ramagro.ai.data.remote.FarmWeatherResponseParser.stale(it, lang) }
-                    ?: WeatherData(status = WeatherLoadStatus.ERROR, errorMessage = if (lang == "en") "Forecast unavailable. Retry or choose another town." else "पूर्वानुमान उपलब्ध नहीं। दोबारा कोशिश करें या नगर चुनें।")
+                if (city == _publicArea.value.townIndex) _weather.value = (weatherBeforeRequest ?: previous)?.let { com.ramagro.ai.data.remote.FarmWeatherResponseParser.stale(it, lang) }
+                    ?: WeatherData(status = WeatherLoadStatus.ERROR, publicTownId = publicId, errorMessage = if (lang == "en") "Forecast unavailable. Retry or choose another town." else "पूर्वानुमान उपलब्ध नहीं। दोबारा कोशिश करें या नगर चुनें।")
                 weatherBeforeRequest = null
             }
         }
@@ -449,14 +505,15 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
             if (notify) showToast(if (prefs.value.lang == "en") "No listed town within 75 km. Choose a town manually." else "75 किमी में सूचीबद्ध नगर नहीं मिला। नगर चुनें।")
             return false
         }
-        selectPublicTown(index)
+        selectPublicTown(index, mode = FarmPublicAreaMode.NEARBY_DEVICE)
+        if (_publicArea.value.townIndex != index) return false
         if (notify) showToast(if (prefs.value.lang == "en") "Nearby public town selected. Approve an optional forecast." else "पास का सार्वजनिक नगर चुना। पूर्वानुमान के लिए अनुमति दें।")
         return true
     }
 
     fun searchLocation(query: String): Boolean {
         val index = FarmForecastCatalog.search(query)
-        if (index != null) { selectPublicTown(index); return true }
+        if (index != null) { selectPublicTown(index); return _publicArea.value.townIndex == index }
         showToast(if (prefs.value.lang == "en") "Choose a matching town from the offline directory." else "ऑफ़लाइन सूची से सही नगर चुनें।")
         return false
     }
@@ -490,10 +547,10 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
 
     fun openReport(report: ScanReport) { _activeReport.value = report; saved["selectedReport"] = report.id }
 
-    suspend fun analyzeAndSaveScan(mode: String, crop: String, part: String, imagePath: String): ScanReport {
+    suspend fun analyzeAndSaveScan(mode: String, crop: String, part: String, imagePath: String, publicAreaLabel: String = ""): ScanReport {
         val cleanCrop = if (crop == "अन्य / पक्का नहीं") "" else crop
         val report = com.ramagro.ai.withOwnedReportPhoto(getApplication(), imagePath, repo::isReportPhotoReferenced) { retained ->
-            repo.analyzePlantOffline(mode, cleanCrop, part, retained, _locationName.value).also { repo.saveReport(it) }
+            repo.analyzePlantOffline(mode, cleanCrop, part, retained, publicAreaLabel).also { repo.saveReport(it) }
         }
         openReport(report)
         return report
@@ -664,12 +721,12 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
     }
 
     // Community
-    fun addCommunityPost(crop: String, title: String, body: String, photoPath: String) {
+    fun addCommunityPost(crop: String, title: String, body: String, photoPath: String, publicAreaLabel: String = "") {
         if (title.isBlank()) return
         val newPost = CommunityPost(
             id = "c_${System.currentTimeMillis()}",
             author = prefs.value.farmerName.ifBlank { if (prefs.value.lang == "en") "Farmer" else "किसान" },
-            village = _locationName.value, crop = crop,
+            village = publicAreaLabel, crop = crop,
             title = title.trim().take(160), body = body.trim().take(4_000), photoPath = photoPath,
             createdAt = repo.nowIso()
         )

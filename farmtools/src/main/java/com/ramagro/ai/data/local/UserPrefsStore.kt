@@ -35,6 +35,7 @@ class UserPrefsStore(private val context: Context) {
         val POST_LIKES = stringSetPreferencesKey("post_likes")
         val SAVED_LOCATIONS_JSON = stringPreferencesKey("saved_locations_json")
         val SELECTED_FORECAST_TOWN = stringPreferencesKey("selected_forecast_public_town_v2")
+        val SELECTED_FORECAST_MODE = stringPreferencesKey("selected_forecast_origin_v1")
         val LOCAL_POSTS = stringPreferencesKey("local_discussions_v1")
     }
 
@@ -55,6 +56,7 @@ class UserPrefsStore(private val context: Context) {
             postLikes = p[Keys.POST_LIKES] ?: emptySet(),
             savedLocationsJson = p[Keys.SAVED_LOCATIONS_JSON] ?: "",
             selectedForecastTownId = p[Keys.SELECTED_FORECAST_TOWN] ?: "",
+            selectedForecastMode = p[Keys.SELECTED_FORECAST_MODE] ?: "",
         )
     }
 
@@ -114,8 +116,12 @@ class UserPrefsStore(private val context: Context) {
         }
     }
 
-    suspend fun setSelectedForecastTown(publicId: String) {
-        context.dataStore.edit { it[Keys.SELECTED_FORECAST_TOWN] = publicId }
+    suspend fun setSelectedForecastTown(publicId: String, mode: String = "") {
+        // ID and non-sensitive origin are atomically stored. No field ID or private GPS.
+        context.dataStore.edit {
+            it[Keys.SELECTED_FORECAST_TOWN] = publicId
+            it[Keys.SELECTED_FORECAST_MODE] = mode
+        }
     }
 
     suspend fun setSavedLocationsJson(jsonStr: String) {

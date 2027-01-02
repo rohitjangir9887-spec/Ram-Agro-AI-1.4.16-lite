@@ -30,7 +30,7 @@ import java.util.Locale
 @Composable
 fun FarmCalendarScreen(farms: List<FarmEntity>, lang: String, onBack: () -> Unit, onManage: () -> Unit,
                        onAdd: () -> Unit = onManage, onAskAi: ((String?) -> Unit)? = null,
-                       publicTown: String? = null, onChooseTown: (() -> Unit)? = null) {
+                       publicTown: String? = null, publicAreaSource: String? = null, onChooseTown: (() -> Unit)? = null) {
     val c = AgroTheme.colors
     val context = LocalContext.current
     val en = lang == "en"
@@ -146,6 +146,7 @@ fun FarmCalendarScreen(farms: List<FarmEntity>, lang: String, onBack: () -> Unit
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(if (en) "Regional farming guidance" else "क्षेत्र के अनुसार खेती सलाह", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = c.text)
                         Text(publicTown ?: if (en) "No public town selected. Choose a town or enter your district in the AI question." else "सार्वजनिक नगर नहीं चुना। नगर चुनें या AI सवाल में अपना जिला लिखें।", color = c.text2)
+                        publicAreaSource?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.textMuted) }
                         if (onChooseTown != null) TextButton(onChooseTown) { Text(if (en) "Choose public town" else "सार्वजनिक नगर चुनें") }
                         Text(if (en) "Choose one saved date or view all saved crops, then opt in to share the crop calendar summary or public town in the AI review. No automatic data sharing or live advisory has occurred." else "एक सहेजी तारीख चुनें या सभी सहेजी फसलें देखें, फिर AI समीक्षा में फसल कैलेंडर सारांश या सार्वजनिक नगर साझा करने का विकल्प चुनें। अपने आप डेटा या लाइव सलाह नहीं ली गई।", style = MaterialTheme.typography.bodySmall, color = c.text2)
                         OutlinedButton(onClick = { IntentHelper.openUrl(context, "https://mausam.imd.gov.in/responsive/agromet_adv_ser_block_current_en.php") }, modifier = Modifier.fillMaxWidth()) { Text(if (en) "Official IMD agromet bulletins" else "IMD की आधिकारिक कृषि-मौसम सलाह") }

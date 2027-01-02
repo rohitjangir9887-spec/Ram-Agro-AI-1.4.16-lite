@@ -10,7 +10,12 @@ import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-internal class OpenWeatherTransport(private val http: OkHttpClient) : WeatherTransport {
+internal class OpenWeatherTransport(
+    private val http: OkHttpClient,
+    // Optional synchronous enqueue gate. Background authorization uses the same
+    // lock as revocation; foreground requests still enqueue normally.
+    private val dispatch: ((() -> Unit) -> Boolean)? = null,
+) : WeatherTransport {
     override suspend fun read(url: String): String = suspendCancellableCoroutine { cont ->
         val request = Request.Builder().url(url).header("Accept", "application/json").build()
         val target = request.url
@@ -22,7 +27,7 @@ internal class OpenWeatherTransport(private val http: OkHttpClient) : WeatherTra
         require(target.queryParameter("apikey") == null && !target.queryParameterNames.any { it.equals("api_key", ignoreCase = true) })
         val call = http.newCall(request)
         cont.invokeOnCancellation { call.cancel() }
-        call.enqueue(object : Callback {
+        val callback = object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 if (cont.isActive) cont.resumeWithException(WeatherFailure(WeatherIssue.Network))
             }
@@ -40,6 +45,15 @@ internal class OpenWeatherTransport(private val http: OkHttpClient) : WeatherTra
                     if (cont.isActive) cont.resumeWithException(e as? WeatherFailure ?: WeatherFailure(WeatherIssue.Network))
                 }
             }
-        })
+        }
+        if (!cont.isActive) return@suspendCancellableCoroutine
+        val permitted = dispatch?.invoke { call.enqueue(callback) } ?: run {
+            call.enqueue(callback)
+            true
+        }
+        if (!permitted) {
+            call.cancel()
+            if (cont.isActive) cont.resumeWithException(WeatherFailure(WeatherIssue.InvalidData))
+        }
     }
 }

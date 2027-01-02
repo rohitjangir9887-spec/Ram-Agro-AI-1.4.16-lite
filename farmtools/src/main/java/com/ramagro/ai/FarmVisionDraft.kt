@@ -5,6 +5,8 @@ import java.net.URLEncoder
 
 /** Separate from text-only farm summaries. Upload only after explicit user confirmation. */
 object FarmVisionContract {
+    const val ACTION_LOCAL_SCAN = "me.rerere.rikkahub.action.FARM_LOCAL_SCAN"
+    const val EXTRA_SCAN_ID = "me.rerere.rikkahub.extra.FARM_LOCAL_SCAN_ID"
     const val ACTION = "me.rerere.rikkahub.action.FARM_REVIEWED_PHOTO"
     const val EXTRA_PHOTO = "me.rerere.rikkahub.extra.FARM_REVIEWED_PHOTO_URI"
     const val EXTRA_CONFIRMED_SEND = "me.rerere.rikkahub.extra.FARM_PHOTO_CONFIRMED_SEND"

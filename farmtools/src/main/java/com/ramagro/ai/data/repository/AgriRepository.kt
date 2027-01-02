@@ -76,12 +76,18 @@ class AgriRepository(
     suspend fun isReportPhotoReferenced(path: String): Boolean = db.reportDao().countPhotoRefs(path) > 0
     suspend fun markAllNotificationsRead() = db.notificationDao().markAllRead()
 
-    suspend fun insertDedupedNotification(type: String, title: String, body: String, dedupeKey: String): Boolean = db.withTransaction {
-        if (dedupeKey.isNotBlank() && db.notificationDao().countByDedupeKey(dedupeKey) > 0) return@withTransaction false
+    suspend fun insertDedupedNotification(type: String, title: String, body: String, dedupeKey: String, legacyKey: String = ""): Boolean = db.withTransaction {
+        if ((dedupeKey.isNotBlank() && db.notificationDao().countByDedupeKey(dedupeKey) > 0) ||
+            (legacyKey.isNotBlank() && db.notificationDao().countByDedupeKey(legacyKey) > 0)) return@withTransaction false
         db.notificationDao().insertAll(
             listOf(NotificationEntity(type = type, title = title, body = body, dedupeKey = dedupeKey, isRead = false, createdAt = nowIso()))
         )
         true
+    }
+
+    suspend fun resolveScheduledWeatherNotice(key: String, status: String) = db.withTransaction {
+        if (status == "weather_revoked") db.notificationDao().deletePendingWeather(key)
+        else db.notificationDao().resolvePendingWeather(key, status)
     }
 
     suspend fun addPestReport(report: PestRadarReport): Boolean = db.withTransaction {

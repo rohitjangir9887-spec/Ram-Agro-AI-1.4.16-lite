@@ -85,6 +85,7 @@ import me.rerere.rikkahub.ui.pages.imggen.ImageGenPage
 import me.rerere.rikkahub.ui.pages.menu.MenuPage
 import me.rerere.rikkahub.ui.pages.onboarding.OnboardingPage
 import me.rerere.rikkahub.ui.pages.setting.SettingAboutPage
+import me.rerere.rikkahub.ui.pages.setting.SettingOwnerDashboardPage
 import me.rerere.rikkahub.ui.pages.setting.SettingChatStoragePage
 import me.rerere.rikkahub.ui.pages.setting.SettingDisplayPage
 
@@ -1069,6 +1070,12 @@ class RouteActivity : ComponentActivity() {
                         }
                     }
 
+                    composable<Screen.SettingOwnerDashboard> {
+                        AdaptiveSettingsScaffold(selected = SettingsDestination.OwnerDashboard) {
+                            SettingOwnerDashboardPage()
+                        }
+                    }
+
                     composable<Screen.SettingAbout> {
                         AdaptiveSettingsScaffold(selected = SettingsDestination.About) {
                             SettingAboutPage()
@@ -1446,6 +1453,9 @@ sealed interface Screen {
 
     @Serializable
     data object SettingModels : Screen
+
+    @Serializable
+    data object SettingOwnerDashboard : Screen
 
     @Serializable
     data object SettingAbout : Screen

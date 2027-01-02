@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="owner_dashboard_group">Owner access</string>
+    <string name="owner_dashboard_title">Admin Dashboard</string>
+    <string name="owner_dashboard_disconnected">Owner dashboard not connected</string>
+    <string name="owner_dashboard_configured">Owner sign-in required</string>
+    <string name="owner_dashboard_address">Dashboard address: %1$s</string>
+    <string name="owner_dashboard_setup">The separate owner dashboard is not deployed or configured in this build. Ask your app administrator to provision the approved secure dashboard address in a new release. There are no owner controls available here yet.</string>
+    <string name="owner_dashboard_browser_explanation">Open the separately hosted owner dashboard in your browser. An address alone does not confirm that the service is available.</string>
+    <string name="owner_dashboard_sign_in">Owner sign-in and multi-factor authentication are required on the separate dashboard.</string>
+    <string name="owner_dashboard_open">Open secure dashboard</string>
+    <string name="owner_dashboard_open_failed">Could not open the dashboard in your browser. Check that a browser is installed and try again.</string>
+    <string name="owner_dashboard_no_data">The app does not send your farm records, AI keys, photos, location, identity or login tokens when opening this link.</string>
+</resources>

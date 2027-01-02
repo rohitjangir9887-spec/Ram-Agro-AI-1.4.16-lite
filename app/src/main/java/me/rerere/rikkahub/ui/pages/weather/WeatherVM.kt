@@ -19,10 +19,16 @@ internal data class ForecastUi(
     val airQuality: AirQualityReport? = null,
     val airQualityLoading: Boolean = false,
     val airQualityIssue: WeatherIssue? = null,
-)
+    // The selected place is known at construction, but the persisted report is
+    // still being restored on the visible page's IO coroutine.
+    val awaitingSavedForecast: Boolean = false,
+) {
+    val isForecastPending: Boolean get() = loading || awaitingSavedForecast
+}
 internal data class PlaceSearchUi(
     val places: List<WeatherPlace> = emptyList(), val searching: Boolean = false,
     val searched: Boolean = false, val issue: WeatherIssue? = null,
+    val offlineDirectory: Boolean = false,
 )
 
 /** No implicit geocoding, GPS or account lookup. Search is explicit and independent of live chat. */
@@ -41,7 +47,7 @@ internal class WeatherVM(private val repository: WeatherRepository) : ViewModel(
 
     init {
         visibleSelection = repository.selection()
-        visibleSelection?.place?.let { forecast.value = ForecastUi(place = it) }
+        visibleSelection?.place?.let { forecast.value = ForecastUi(place = it, awaitingSavedForecast = true) }
     }
 
     /** Called by the visible page on pause/exit: no socket or search continues in background. */
@@ -50,7 +56,7 @@ internal class WeatherVM(private val repository: WeatherRepository) : ViewModel(
         fetch?.cancel(); fetch = null
         cancelAirFetch()
         resetSearch()
-        forecast.update { it.copy(loading = false) }
+        forecast.update { it.copy(loading = false, awaitingSavedForecast = false) }
     }
     fun resetSearch() {
         lookupGeneration++
@@ -64,9 +70,9 @@ internal class WeatherVM(private val repository: WeatherRepository) : ViewModel(
         placeSearch.value = PlaceSearchUi(searching = true)
         lookup = viewModelScope.launch {
             try {
-                val found = withContext(Dispatchers.IO) { repository.search(query, language) }
+                val found = withContext(Dispatchers.IO) { repository.searchWithSource(query, language) }
                 if (generation == lookupGeneration)
-                    placeSearch.value = PlaceSearchUi(places = found, searched = true)
+                    placeSearch.value = PlaceSearchUi(places = found.places, searched = true, offlineDirectory = found.offlineDirectory)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (generation == lookupGeneration)
@@ -84,7 +90,7 @@ internal class WeatherVM(private val repository: WeatherRepository) : ViewModel(
     fun restoreSavedPlace() {
         val selected = repository.selection()
         if (selected.place == null) {
-            if (forecast.value.place != null) {
+            if (forecast.value.place != null || forecast.value.awaitingSavedForecast) {
                 fetchGeneration++
                 fetch?.cancel()
                 cancelAirFetch()
@@ -95,6 +101,34 @@ internal class WeatherVM(private val repository: WeatherRepository) : ViewModel(
             load(selected, false)
         }
     }
+    /** Observe writes from the separate opted-in worker or another local foreground
+     * screen. Cache-only: this never asks the provider, never revives a forgotten
+     * place, and never replaces a running fetch or a newer visible report. */
+    suspend fun observeSavedForecast() {
+        val generation = fetchGeneration
+        val (selected, cached) = withContext(Dispatchers.IO) {
+            val current = repository.selection()
+            val report = runCatching { repository.cachedHomeSnapshot() }.getOrNull()
+            current to report?.takeIf { it.place == current.place && repository.selection() == current }
+        }
+        if (generation != fetchGeneration || repository.selection() != selected) return
+        if (selected != visibleSelection) {
+            fetchGeneration++
+            fetch?.cancel(); fetch = null
+            cancelAirFetch()
+            visibleSelection = selected
+            forecast.value = ForecastUi(place = selected.place, snapshot = cached)
+            return
+        }
+        if (cached == null || forecast.value.loading) return
+        forecast.update { state ->
+            if (state.place == selected.place &&
+                (state.snapshot == null || cached.fetchedAtMs > state.snapshot.fetchedAtMs))
+                state.copy(snapshot = cached, issue = null, awaitingSavedForecast = false)
+            else state
+        }
+    }
+
     /** Age visible content without issuing another request. */
     fun markForecastAge(nowMs: Long = System.currentTimeMillis()) {
         val selected = repository.selection()
@@ -170,7 +204,7 @@ internal class WeatherVM(private val repository: WeatherRepository) : ViewModel(
         if (!sameSelection) cancelAirFetch()
         visibleSelection = selected
         forecast.update { state ->
-            if (sameSelection) state.copy(place = place, snapshot = prior, loading = true, issue = null)
+            if (sameSelection) state.copy(place = place, snapshot = prior, loading = true, issue = null, awaitingSavedForecast = false)
             else ForecastUi(place, prior, loading = true)
         }
         fun current() = generation == fetchGeneration && repository.selection() == selected

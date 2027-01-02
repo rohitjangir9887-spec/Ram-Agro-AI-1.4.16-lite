@@ -58,6 +58,7 @@ internal fun WeatherScreen(
     gpsFailure: FarmLocationPolicy.Failure? = null,
     onCancelGps: () -> Unit = {},
     onReuseHomeArea: (() -> Unit)? = null,
+    sharedAreaReady: Boolean = true,
     onToggleAlert: () -> Unit,
     onToggleSpeak: (String, String) -> Unit
 ) {
@@ -66,7 +67,8 @@ internal fun WeatherScreen(
     fun t(hi: String, en: String) = if (lang == "en") en else hi
 
     val savedLocations by vm.savedLocations.collectAsState()
-    val selectedTown by vm.selectedTownIndex.collectAsState()
+    val storedArea by vm.publicArea.collectAsState()
+    val selectedTown = storedArea.townIndex.takeIf { sharedAreaReady }
     val internet by vm.isOnline.collectAsState()
 
     var placeQuery by remember { mutableStateOf("") }
@@ -524,7 +526,7 @@ internal fun WeatherScreen(
             ) {
                 item {
                     Text(t("सार्वजनिक नगर चुनें", "Choose a public town"), style = MaterialTheme.typography.titleMedium, color = c.text)
-                    Text(t("GeoNames CC BY 4.0 · 6,486 नगर · ऑफ़लाइन सूची", "GeoNames CC BY 4.0 · 6,486 public towns · offline directory"), fontSize = 12.sp, color = c.textMuted)
+                    Text(t("GeoNames CC BY 4.0 · 7,402 जगहें · ऑफ़लाइन सूची", "GeoNames CC BY 4.0 · 7,402 public settlements · offline directory"), fontSize = 12.sp, color = c.textMuted)
                     OutlinedTextField(value = sheetQuery, onValueChange = { sheetQuery = it.take(160) }, label = { Text(t("राज्य / ज़िला / नगर खोजें", "Search state / district / town")) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("weather_town_query"))
                     Spacer(Modifier.height(8.dp))
                 }

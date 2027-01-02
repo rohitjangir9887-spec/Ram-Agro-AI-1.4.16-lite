@@ -113,6 +113,12 @@ interface NotificationDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<NotificationEntity>)
 
+    @Query("DELETE FROM notifications WHERE dedupeKey = :key AND type = 'weather_pending'")
+    suspend fun deletePendingWeather(key: String)
+
+    @Query("UPDATE notifications SET type = :status WHERE dedupeKey = :key AND type = 'weather_pending'")
+    suspend fun resolvePendingWeather(key: String, status: String)
+
     @Query("UPDATE notifications SET isRead = 1")
     suspend fun markAllRead()
 }

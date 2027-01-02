@@ -35,6 +35,7 @@ internal val CHAT_ROUTE_BASE: String = Screen.Chat.serializer().descriptor.seria
 internal val MENU_ROUTE: String = Screen.Menu.serializer().descriptor.serialName
 internal val SETTING_ROUTE: String = Screen.Setting.serializer().descriptor.serialName
 internal val SETTING_DISPLAY_ROUTE: String = Screen.SettingDisplay.serializer().descriptor.serialName
+internal val WEATHER_ROUTE: String = Screen.Weather.serializer().descriptor.serialName
 
 @Composable
 fun rememberSystemMotionPolicy(): MotionPolicy {
@@ -76,6 +77,12 @@ internal fun shouldUseTopLevelFade(initialRoute: String?, targetRoute: String?):
     return isTopLevelRootRoute(initialRoute) && isTopLevelRootRoute(targetRoute)
 }
 
+/** Weather is an opaque canonical destination; the departing screen must never
+ * remain behind a translucent Weather entry while the first forecast hydrates.
+ * Back transitions and all in-page weather/mascot motion retain their policy. */
+internal fun shouldEnterWeatherDirectly(initialRoute: String?, targetRoute: String?): Boolean =
+    targetRoute == WEATHER_ROUTE && initialRoute != WEATHER_ROUTE
+
 internal fun isTopLevelRootRoute(route: String?): Boolean {
     if (route == null) return false
     return isChatRoute(route) || route == MENU_ROUTE
@@ -89,6 +96,7 @@ internal fun isChatRoute(route: String?): Boolean {
 internal fun AnimatedContentTransitionScope<NavBackStackEntry>.rootEnterTransition(
     motionPolicy: MotionPolicy
 ): EnterTransition {
+    if (shouldEnterWeatherDirectly(initialState.destination.route, targetState.destination.route)) return EnterTransition.None
     return if (
         motionPolicy.reduceMotion ||
         shouldUseTopLevelFade(initialState.destination.route, targetState.destination.route)
@@ -107,6 +115,7 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.rootEnterTransiti
 internal fun AnimatedContentTransitionScope<NavBackStackEntry>.rootExitTransition(
     motionPolicy: MotionPolicy
 ): ExitTransition {
+    if (shouldEnterWeatherDirectly(initialState.destination.route, targetState.destination.route)) return ExitTransition.None
     return if (
         motionPolicy.reduceMotion ||
         shouldUseTopLevelFade(initialState.destination.route, targetState.destination.route)

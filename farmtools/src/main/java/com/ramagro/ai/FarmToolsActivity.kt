@@ -33,6 +33,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -58,11 +59,39 @@ import com.ramagro.ai.util.IntentHelper
 class FarmToolsActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
     private val inlineReply: FarmInlineReplyController by viewModels()
+    private var reportReviewFile: java.io.File? = null
+
+    private fun incomingReportReview(): java.io.File? = runCatching {
+        val raw = intent.getStringExtra(FarmEntry.EXTRA_REPORT_REVIEW_URI) ?: return@runCatching null
+        val uri = android.net.Uri.parse(raw)
+        require(uri.scheme == "file" && uri.authority.isNullOrEmpty())
+        val file = java.io.File(requireNotNull(uri.path)).canonicalFile
+        file.takeIf { it.parentFile == java.io.File(cacheDir, "farm-scan-staging").canonicalFile &&
+            it.name.matches(Regex("scan-report-review-[A-Za-z0-9_-]+\\.jpg")) &&
+            it.isFile && it.length() in 1..FarmVisionContract.MAX_PHOTO_BYTES }
+    }.getOrNull()
+
+    override fun onDestroy() {
+        // Only this explicit temporary review copy, never the source chat attachment.
+        if (isFinishing && !isChangingConfigurations) reportReviewFile?.delete()
+        super.onDestroy()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val embedded = intent.getBooleanExtra(FarmHostSetup.EMBEDDED_EXTRA, false)
+        if (embedded && FarmEntry.parse(intent.getStringExtra(FarmEntry.EXTRA)) == FarmEntry.CropObservation &&
+            intent.hasExtra(FarmEntry.EXTRA_REPORT_REVIEW_URI)) {
+            reportReviewFile = incomingReportReview()
+            viewModel.scanInitialOfflineReview = true
+            viewModel.scanInitialImage = reportReviewFile?.let { android.net.Uri.fromFile(it).toString() }.orEmpty()
+            if (reportReviewFile == null) {
+                android.widget.Toast.makeText(this, "Saved photo unavailable / सहेजी फ़ोटो उपलब्ध नहीं", android.widget.Toast.LENGTH_LONG).show()
+                finish()
+                return
+            }
+        }
         fun returnToHost() {
             if (FarmDestinations.needsHostRecovery(embedded, isTaskRoot)) {
                 // A restored/retake Farm activity may have no host beneath it.
@@ -105,10 +134,18 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
     val tokens by vm.tokens.collectAsStateWithLifecycle()
     val calcs by vm.calculations.collectAsStateWithLifecycle()
     val grainLogs by vm.grainLogs.collectAsStateWithLifecycle()
-    val locationName by vm.locationName.collectAsStateWithLifecycle()
-    val selectedCalendarTown by vm.selectedTownIndex.collectAsStateWithLifecycle()
-    val publicCalendarTown = selectedCalendarTown?.let { FarmForecastCatalog.at(it) }?.let { FarmForecastCatalog.label(it, lang) }
-    val weather by vm.weather.collectAsStateWithLifecycle()
+    // The same immutable public-area snapshot feeds every location-relevant native page.
+    // Until embedded host preference hydration completes, stale inherited data is hidden.
+    var hostWeatherHydrated by remember { mutableStateOf(!embeddedLaunch) }
+    val persistedArea by vm.publicArea.collectAsStateWithLifecycle()
+    val sharedAreaReady = !embeddedLaunch || hostWeatherHydrated
+    val selectedArea = persistedArea.visible(sharedAreaReady, lang)
+    val locationName = selectedArea.label
+    val selectedCalendarTown = selectedArea.townIndex
+    val publicCalendarTown = locationName.takeIf(String::isNotBlank)
+    val rawWeather by vm.weather.collectAsStateWithLifecycle()
+    // Separate cache and location emissions can never present a different town's forecast.
+    val weather = selectedArea.visibleForecast(rawWeather)
     val legacyPestReports by vm.userPestReports.collectAsStateWithLifecycle()
     val unreadCount by vm.unreadCount.collectAsStateWithLifecycle()
     val speakingId by vm.speakingId.collectAsStateWithLifecycle()
@@ -170,6 +207,7 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
         farmScannerEntryForNavigation(backStack.lastOrNull(), route, requested)?.let {
             vm.scanMode = it.mode
             vm.scanInitialImage = it.image
+            vm.scanInitialOfflineReview = false
         }
     }
 
@@ -254,28 +292,22 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
     val latestLocationPage by rememberUpdatedState(locationPage)
     // Shared host selection is a local source; do not acquire another location or reopen a dialog.
     var hostWeatherSelection by remember { mutableStateOf<FarmHostSetup.SavedWeatherSelection?>(null) }
-    var hostWeatherHydrated by remember { mutableStateOf(false) }
-    LaunchedEffect(lifecycle, embeddedLaunch, locationPage) {
-        if (embeddedLaunch && locationPage in FarmDestinations.pages) {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+    LaunchedEffect(lifecycle, embeddedLaunch, onboarded) {
+        if (embeddedLaunch && onboarded) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            hostWeatherHydrated = false
+            FarmHostSetup.observeSavedWeatherSelection(context).collectLatest { selection ->
                 hostWeatherHydrated = false
-                val selection = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    FarmHostSetup.savedWeatherSelectionOnRequest(context)
-                }
-                if (latestLocationPage == locationPage) {
-                    val town = selection?.publicId
-                    hostWeatherSelection = selection
-                    vm.updateSharedHostWeatherTown(town)
-                    // Selection ownership is decided inside the ViewModel after real native preferences
-                    // hydrate. A temporarily forgotten host selection stops host authorization, but
-                    // does not erase the provenance of an actually inherited native town.
-                    if (town != null) vm.hydrateSavedHostTown(town)
-                    hostWeatherHydrated = true
-                }
+                val town = selection?.publicId
+                hostWeatherSelection = selection
+                vm.updateSharedHostWeatherTown(town)
+                // Only pre-existing locally mapped public data. No GPS, consent or network
+                // action here. A changed/forgotten area cannot stay visible as the new region.
+                vm.hydrateSavedHostTown(town)
+                hostWeatherHydrated = true
             }
         }
     }
-    val hostAreaLabel = hostWeatherSelection?.takeIf { selection ->
+    val hostAreaLabel = hostWeatherSelection?.takeIf { selection -> sharedAreaReady &&
         selectedCalendarTown?.let(FarmForecastCatalog::at)?.publicId == selection.publicId
     }?.namedArea
     // Refresh only while weather is visible, and only for a previously consented exact public town.
@@ -452,44 +484,25 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
             }
     }
 
+    fun openSharedWeatherChooser() {
+        if (!embeddedLaunch || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        // The same canonical host page, without forwarding GPS, private geometry or
+        // silently changing its weather consent. The owner selects the region there.
+        val intent = android.content.Intent().setClassName(context.packageName,
+            "me.rerere.rikkahub.ui.activity.FarmWeatherHostActivity")
+        runCatching { context.startActivity(intent) }.onFailure {
+            vm.showToast(if (en) "Open Weather from Home to set its shared area." else "साझा क्षेत्र सेट करने के लिए होम से मौसम खोलें।")
+        }
+    }
+
     // Calendar needs a public-town selection, not a second weather dashboard.
     if (showCalendarTownPicker && currentRoute == "calendar") {
         CalendarPublicTownPicker(lang,onDismiss={showCalendarTownPicker=false},onSelect={ preset ->
             vm.selectRegionPreset(preset)
             showCalendarTownPicker=false
-        })
-    }
-    if (showFarmAsk && hostAskAvailable) {
-        FarmAskAiReview(lang,
-            weather = publicCalendarTown?.let { FarmAskDraft.weatherSummary(weather, it) },
-            observation = FarmPageAsk.selectedObservation(currentRoute, activeReport),
-            farms = FarmAskDraft.farmsSummary(farms),
-            diary = FarmAskDraft.diarySummary(diary),
-            initialQuestion = farmAskQuestion,
-            pageSummary = when (currentRoute) {
-                "calendar" -> farmAskCalendarSummary
-                "calculator" -> farmAskFertilizerSummary
-                "graincalc" -> farmAskGrainSummary
-                "natural" -> farmAskNaturalSummary
-                "reports" -> {
-                    val counts = summarizeSavedRecordCounts(reports, legacyPestReports, plots.size,
-                        calcs.size, grainLogs.size, tokens.size, diary.size)
-                    FarmAskDraft.recordsSummary(counts.observations, counts.plotRecords, calcs.size,
-                        grainLogs.size, counts.slips, counts.diaryEntries)
-                }
-                else -> null
-            },
-            regionSummary = publicCalendarTown?.takeIf { currentRoute == "calendar" }?.let { "Selected public town for crop advice (not device GPS): $it." },
-            onDismiss = { showFarmAsk = false },
-            onAskQuestion = ::sendFarmQuestion,
-            inlineReply = inlineQuestion,
-            onOpenDraft = { exact ->
-                if (FarmAskDraftContract.validDraft(exact) && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                    runCatching { context.startActivity(farmAskHostIntent(context).putExtra(FarmAskDraftContract.EXTRA_TEXT, exact)) }
-                        .onSuccess { showFarmAsk = false; onExit() }
-                        .onFailure { vm.showToast(if (en) "Ram Agro AI draft could not open. Retry." else "Ram Agro AI ड्राफ्ट नहीं खुला। दोबारा प्रयास करें।") }
-                }
-            })
+        }, savedWeatherTownId = hostWeatherSelection?.takeIf { sharedAreaReady }?.publicId,
+            onUseSavedArea = { id -> if (vm.selectSavedHostTown(id)) showCalendarTownPicker = false },
+            onOpenSharedWeather = if (embeddedLaunch) ({ showCalendarTownPicker = false; openSharedWeatherChooser() }) else null)
     }
 
     // Keep fields and save actions above the IME. No footer while typing.
@@ -505,6 +518,7 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
     }
     LaunchedEffect(currentRoute) {
         if (currentRoute != "calendar") showCalendarTownPicker = false
+        showFarmAsk = false
     }
 
     Scaffold(
@@ -600,6 +614,7 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
                             onRequestGps = { requestGps() },
                             gpsBusy = gpsBusy,
                             gpsFailure = gpsFailure,
+                            sharedAreaReady = sharedAreaReady,
                             onCancelGps = { locationJob?.cancel() },
                             onReuseHomeArea = if (embeddedLaunch) ({
                                 scope.launch {
@@ -620,24 +635,27 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
                             lang = lang,
                             initialMode = vm.scanMode,
                             initialImagePath = vm.scanInitialImage,
+                            requireOriginalReportPhoto = vm.scanInitialOfflineReview,
                             nimKeySet = false,
                             onClose = { goBack() },
                             onOpenReports = { navigate("reports") },
                             onAnalyze = { mode, crop, part, imgPath ->
-                                vm.analyzeAndSaveScan(mode, crop, part, imgPath)
+                                vm.analyzeAndSaveScan(mode, crop, part, imgPath, locationName.takeUnless { vm.scanInitialOfflineReview }.orEmpty())
                                 backStack.removeLastOrNull()
                                 navigate("report")
                             },
                             onShowToast = { vm.showToast(it) },
                             permissionsInHostSettings = embeddedLaunch,
+                            publicAreaLabel = locationName.takeUnless { vm.scanInitialOfflineReview }.orEmpty(),
                             onQuestion = askCallback,
-                            onVisionDraft = if (hostAskAvailable) ({ staged, prompt, selection ->
+                            onVisionDraft = if (hostAskAvailable && !vm.scanInitialOfflineReview) ({ staged, prompt, selection ->
                                 if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) false else runCatching {
                                     context.startActivity(farmAskHostIntent(context).apply {
-                                        action = FarmVisionContract.ACTION
+                                        action = FarmVisionContract.ACTION_LOCAL_SCAN
+                                        putExtra(FarmVisionContract.EXTRA_SCAN_ID, java.util.UUID.randomUUID().toString())
                                         putExtra(FarmAskDraftContract.EXTRA_TEXT, prompt)
                                         putExtra(FarmVisionContract.EXTRA_PHOTO, android.net.Uri.fromFile(staged).toString())
-                                        putExtra(FarmVisionContract.EXTRA_CONFIRMED_SEND, FarmVisionContract.isShortRequest(prompt))
+                                        // Local-only scanner action; no provider authorization extra.
                                         putExtra(FarmVisionContract.EXTRA_SELECTED_CROP, selection.crop)
                                         putExtra(FarmVisionContract.EXTRA_SELECTED_PART, selection.part)
                                         putExtra(FarmVisionContract.EXTRA_SELECTED_MODE, selection.mode)
@@ -646,7 +664,7 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
                                     true
                                 }.getOrDefault(false)
                             }) else null,
-                            onResumeVisionDraft = if (hostAskAvailable) ({ pending ->
+                            onResumeVisionDraft = if (hostAskAvailable && !vm.scanInitialOfflineReview) ({ pending ->
                                 if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) false else runCatching {
                                     context.startActivity(farmAskHostIntent(context).apply {
                                         action = FarmVisionContract.ACTION
@@ -671,6 +689,12 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
                                 else navigate("agrigpt")
                             },
                             onScanAgain = { mode -> navigate("scanner", FarmScannerEntry(mode = mode)) },
+                            onAnalyzePhoto = if (hostAskAvailable) ({ report ->
+                                // Bind to the currently displayed report; never substitute another record.
+                                if (activeReport?.id == report.id && report.imagePath.isNotBlank()) {
+                                    navigate("scanner", FarmScannerEntry(mode = report.category, image = report.imagePath))
+                                }
+                            }) else null,
                             onToggleSpeak = { id, text -> vm.toggleSpeak(id, text) }
                         )
 
@@ -699,6 +723,7 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
                                 farmAskCalendarSummary = summary
                             } },
                             publicTown = publicCalendarTown,
+                            publicAreaSource = selectedArea.mode.label(en).takeIf { publicCalendarTown != null },
                             onChooseTown = { showCalendarTownPicker = true }
                         )
 
@@ -711,6 +736,9 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
                             startMapMeasurement = vm.mapStartMeasure,
                             onMapFocusConsumed = { mapFocusRequested = false; vm.mapStartMeasure = false },
                             onRequestMapGps = { requestGps() },
+                            savedWeatherTownId = hostWeatherSelection?.takeIf { hostWeatherHydrated }?.publicId,
+                            sharedAreaReady = sharedAreaReady,
+                            onOpenSharedWeather = if (embeddedLaunch) ::openSharedWeatherChooser else null,
                             startWithAddFarm = addFarmRequested,
                             onInitialAddFormConsumed = { addFarmRequested = false },
                             onOpenCalculatorWithArea = { area ->
@@ -764,6 +792,7 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
                         "community" -> CommunityScreen(
                             vm = vm,
                             lang = lang,
+                            publicAreaLabel = locationName,
                             onBack = { goBack() }
                         )
 
@@ -818,6 +847,38 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
                 ) {
                     Text(toast, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
+            }
+            if (showFarmAsk && hostAskAvailable) {
+                FarmAskAiReview(lang,
+                    weather = publicCalendarTown?.takeIf { FarmPageAsk.supportsRegionalContext(currentRoute) }?.let { FarmAskDraft.weatherSummary(weather, it) },
+                    observation = FarmPageAsk.selectedObservation(currentRoute, activeReport),
+                    farms = FarmAskDraft.farmsSummary(farms),
+                    diary = FarmAskDraft.diarySummary(diary),
+                    initialQuestion = farmAskQuestion,
+                    pageSummary = when (currentRoute) {
+                        "calendar" -> farmAskCalendarSummary
+                        "calculator" -> farmAskFertilizerSummary
+                        "graincalc" -> farmAskGrainSummary
+                        "natural" -> farmAskNaturalSummary
+                        "reports" -> {
+                            val counts = summarizeSavedRecordCounts(reports, legacyPestReports, plots.size,
+                                calcs.size, grainLogs.size, tokens.size, diary.size)
+                            FarmAskDraft.recordsSummary(counts.observations, counts.plotRecords, calcs.size,
+                                grainLogs.size, counts.slips, counts.diaryEntries)
+                        }
+                        else -> null
+                    },
+                    regionSummary = FarmAskDraft.regionSummary(selectedArea, currentRoute, en),
+                    onDismiss = { showFarmAsk = false },
+                    onAskQuestion = ::sendFarmQuestion,
+                    inlineReply = inlineQuestion,
+                    onOpenDraft = { exact ->
+                        if (FarmAskDraftContract.validDraft(exact) && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                            runCatching { context.startActivity(farmAskHostIntent(context).putExtra(FarmAskDraftContract.EXTRA_TEXT, exact)) }
+                                .onSuccess { showFarmAsk = false; onExit() }
+                                .onFailure { vm.showToast(if (en) "Ram Agro AI draft could not open. Retry." else "Ram Agro AI ड्राफ्ट नहीं खुला। दोबारा प्रयास करें।") }
+                        }
+                    })
             }
             if (currentRoute != "home" && currentRoute != "scanner") {
                 FarmInlineReplyOverlay(inlineReply, lang)

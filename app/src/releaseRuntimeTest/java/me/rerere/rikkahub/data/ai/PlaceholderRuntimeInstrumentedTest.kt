@@ -195,7 +195,16 @@ class PlaceholderRuntimeInstrumentedTest {
             assertEquals("preserved legacy model", String(java.nio.file.Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.UTF_8))
             val permissions = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
                 .requestedPermissions.orEmpty()
-            assertFalse("Lite must not request microphone access", java.util.Arrays.asList(*permissions).contains(Manifest.permission.RECORD_AUDIO))
+            assertTrue("Build59 supports optional foreground dictation", permissions.contains(Manifest.permission.RECORD_AUDIO))
+            assertFalse("No microphone foreground service", permissions.contains("android.permission.FOREGROUND_SERVICE_MICROPHONE"))
+            assertFalse("No audio output capture", permissions.contains("android.permission.CAPTURE_AUDIO_OUTPUT"))
+            assertFalse("No background GPS permission", permissions.contains("android.permission.ACCESS_BACKGROUND_LOCATION"))
+            // Legacy assistant speech services must stay disabled in the stable variant.
+            listOf("LastChatVoiceInteractionService", "LastChatVoiceInteractionSessionService", "LastChatRecognitionService").forEach { service ->
+                val component = android.content.ComponentName(context.packageName, "me.rerere.rikkahub.service.assist.$service")
+                val info = context.packageManager.getServiceInfo(component, PackageManager.MATCH_DISABLED_COMPONENTS)
+                assertFalse("Legacy service must remain disabled: $service", info.enabled)
+            }
             val transport = RecordingHttpClient("", "")
             val manager = ProviderManager(transport, TextOnlyMediaEncoder, TextOnlyJwtSigner, nvidiaOnly = true)
             val obsolete = listOf(ProviderSetting.OpenAI(baseUrl = "https://example.invalid/v1"),

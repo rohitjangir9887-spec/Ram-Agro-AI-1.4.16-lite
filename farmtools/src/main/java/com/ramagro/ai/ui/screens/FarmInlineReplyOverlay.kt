@@ -64,7 +64,7 @@ fun FarmInlineReplyOverlay(
         onOpenDraft = { if (!controller.openUnsentDraft(context)) failedLaunch() })
 }
 
-/** Optional canonical Weather footer. Only an explicit editable plain-question send is allowed.
+/** Canonical Weather footer expands in place into an editable chat. Only explicit question send is allowed.
  * In particular, no GPS, weather selection, photos, records or private data are attached. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,7 +85,7 @@ fun FarmInlineWeatherAskDock(
     val surface = if (dark) Color(0xFF1F1F1F) else Color(0xFFF6F6F6)
     var editing by remember { mutableStateOf(false) }
     var question by remember { mutableStateOf("") }
-    Surface(
+    if (!editing || state.active) Surface(
         onClick = {
             if (!controller.reveal()) editing = true
         },
@@ -108,12 +108,16 @@ fun FarmInlineWeatherAskDock(
         }
     }
     if (editing && !state.active) {
-        // Pre-send review is deliberately explicit. The *reply* below is non-modal.
-        ModalBottomSheet(onDismissRequest = { editing = false }) {
-            Column(Modifier.fillMaxWidth().imePadding().padding(20.dp)
+        // Same in-place editable chat. No modal/form window or implicit send.
+        BackHandler { editing = false }
+        Surface(modifier = modifier.fillMaxWidth().imePadding().padding(8.dp)
+            .testTag("farm_weather_chat_composer"),
+            shape = RoundedCornerShape(24.dp), color = surface,
+            border = BorderStroke(1.dp, green.copy(alpha = .8f))) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).padding(16.dp)
                 .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(t("Ram Agro AI से पूछें", "Ask Ram Agro AI"), fontWeight = FontWeight.SemiBold,
+                Text("Ram Agro AI", fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.titleLarge)
                 val dictate = rememberFarmDictation(en) { words ->
                     question = (question.trimEnd() + " " + words).trim().take(FarmAskDraftContract.MAX_QUESTION_LENGTH)
@@ -258,15 +262,30 @@ internal fun FarmInlineReplySurface(
                     }
                 }
                 val body: @Composable () -> Unit = {
-                    if (state.question.isNotBlank()) Text(state.question,
-                        fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = fg)
-                    if (state.reply.isNotBlank()) Text(state.reply,
-                        style = MaterialTheme.typography.bodyMedium, color = fg)
+                    if (state.question.isNotBlank()) {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                            Surface(color = green.copy(alpha = .14f), shape = RoundedCornerShape(16.dp)) {
+                                Text(state.question, Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = fg)
+                            }
+                        }
+                    }
+                    if (state.reply.isNotBlank()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.Eco, null, tint = green, modifier = Modifier.size(20.dp))
+                            Text(state.reply, Modifier.weight(1f).testTag("farm_inline_live_text"),
+                                style = MaterialTheme.typography.bodyMedium, color = fg)
+                        }
+                    }
                     if (state.busy) {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             CircularProgressIndicator(Modifier.size(20.dp), color = green, strokeWidth = 2.dp)
-                            Text(t("जवाब आ रहा है…", "Replying…"), color = fg)
+                            Text(when {
+                                state.phase == FarmInlinePhase.Preparing -> t("AI चैट तैयार हो रही है…", "Preparing AI chat…")
+                                state.reply.isBlank() -> t("AI के पहले जवाब का इंतज़ार…", "Waiting for AI to start replying…")
+                                else -> t("जवाब आ रहा है…", "Replying…")
+                            }, color = fg)
                         }
                         Text(t("छिपाने से जवाब नहीं रुकेगा। Android बैकग्राउंड काम रोक सकता है।",
                             "Hiding does not stop this reply. Android may interrupt background work."),
@@ -277,8 +296,8 @@ internal fun FarmInlineReplySurface(
                             "AI setup is required. The question has not been sent."), color = muted)
                         FarmInlinePhase.Failed -> Text(t("अभी जवाब शुरू नहीं हो पाया या फिर से नहीं जुड़ पाया।",
                             "Could not start or reconnect. Please review chat history before retrying."), color = muted)
-                        FarmInlinePhase.NoReply -> Text(t("पूरा जवाब नहीं मिला। चैट में सहेजा सवाल देखें।",
-                            "No complete reply received. Open the chat to view the saved question."), color = muted)
+                        FarmInlinePhase.NoReply -> Text(t("जवाब नहीं आया। पूरी चैट में सवाल देखें, इंटरनेट जाँचें और ज़रूरत हो तो फिर प्रयास करें।",
+                            "No answer arrived. Open full chat to review the saved question, check your connection and retry if needed."), color = muted)
                         else -> Unit
                     }
                     if (state.hasThread) {
@@ -315,11 +334,19 @@ internal fun FarmInlineReplySurface(
                 // viewports. In exceptionally short or large-font windows everything
                 // remains reachable through the same scroll (no clipped controls).
                 val compact = maxPanelHeight < 225.dp || density.fontScale > 1.35f
+                val replyScroll = rememberScrollState()
+                var previousMax by remember { mutableIntStateOf(0) }
+                LaunchedEffect(replyScroll.maxValue) {
+                    val max = replyScroll.maxValue
+                    if (!compact && max != Int.MAX_VALUE && !replyScroll.isScrollInProgress &&
+                        replyScroll.value >= previousMax) replyScroll.scrollTo(max)
+                    if (max != Int.MAX_VALUE) previousMax = max
+                }
                 Column(Modifier.fillMaxSize().then(if (compact) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                     .padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     header()
                     Column(Modifier.fillMaxWidth().then(
-                        if (compact) Modifier else Modifier.weight(1f).verticalScroll(rememberScrollState())),
+                        if (compact) Modifier else Modifier.weight(1f).verticalScroll(replyScroll)),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) { body() }
                     actions()
                     Spacer(Modifier.height(2.dp))

@@ -39,6 +39,7 @@ fun ReportScreen(
     onAskGpt: (String) -> Unit,
     onScanAgain: (String) -> Unit,
     onToggleSpeak: (String, String) -> Unit,
+    onAnalyzePhoto: ((ScanReport) -> Unit)? = null,
 ) {
     if (report == null) return
     val c = AgroTheme.colors
@@ -181,6 +182,10 @@ fun ReportScreen(
         }
 
         item {
+            if (report.imagePath.isNotBlank() && onAnalyzePhoto != null) {
+                PrimaryButton(t("फ़ोटो की स्थानीय AI जाँच", "Analyze saved photo locally"),
+                    { onAnalyzePhoto(report) }, variant = ButtonVariant.SOFT, icon = Icons.Default.Search)
+            }
             PrimaryButton(t("दोबारा स्कैन करें", "Scan Again"), { onScanAgain(report.category) }, variant = ButtonVariant.OUTLINE, icon = Icons.Default.PhotoCamera)
         }
         item { Spacer(Modifier.height(8.dp)) }

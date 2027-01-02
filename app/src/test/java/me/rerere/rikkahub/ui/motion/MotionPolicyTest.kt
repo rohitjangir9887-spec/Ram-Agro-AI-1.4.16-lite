@@ -42,6 +42,17 @@ class MotionPolicyTest {
     }
 
     @Test
+    fun canonicalWeatherEntryNeverBlendsTheDepartingPageButOtherRoutesKeepMotion() {
+        assertTrue(shouldEnterWeatherDirectly("$CHAT_ROUTE_BASE/{id}", WEATHER_ROUTE))
+        assertTrue(shouldEnterWeatherDirectly(MENU_ROUTE, WEATHER_ROUTE))
+        assertTrue(shouldEnterWeatherDirectly(SETTING_ROUTE, WEATHER_ROUTE))
+        assertFalse(shouldEnterWeatherDirectly(WEATHER_ROUTE, WEATHER_ROUTE))
+        assertFalse(shouldEnterWeatherDirectly(WEATHER_ROUTE, CHAT_ROUTE_BASE))
+        assertFalse(shouldEnterWeatherDirectly(CHAT_ROUTE_BASE, SETTING_ROUTE))
+        assertFalse(shouldEnterWeatherDirectly(CHAT_ROUTE_BASE, null))
+    }
+
+    @Test
     fun sectionExpandIsFadeOnlyWhenReduceMotion() {
         assertTrue(MotionPolicy(reduceMotion = true).sectionExpandFadesOnly())
         assertFalse(MotionPolicy(reduceMotion = false).sectionExpandFadesOnly())

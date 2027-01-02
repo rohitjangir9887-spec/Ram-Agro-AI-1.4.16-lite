@@ -1,0 +1,34 @@
+<resources>
+    <string name="wx_regional_crops">Local crops</string>
+    <string name="wx_regional_title">Regional crop guide</string>
+    <string name="wx_regional_caution">Examples from ICAR seasonal and regional guidance, not a live district popularity ranking or a sowing date. Confirm variety, field moisture, irrigation and local KVK advice.</string>
+    <string name="wx_regional_choose_area">Choose an Indian town to see crops for the region.</string>
+    <string name="wx_regional_unknown_area">Regional crop information is not verified for this location. Choose a nearby Indian town with a known state.</string>
+    <string name="wx_regional_near">Near %1$s (regional estimate)</string>
+    <string name="wx_regional_state">Region: %1$s</string>
+    <string name="wx_regional_approximate">Nearby public town from the offline directory, not a verified GPS state boundary. Choose your town if it differs.</string>
+    <string name="wx_regional_rabi">Rabi / cool season</string>
+    <string name="wx_regional_kharif">Kharif / monsoon season</string>
+    <string name="wx_regional_zaid">Zaid / summer season</string>
+    <string name="wx_regional_navarai">Tamil Nadu rice calendar: Navarai / Kodai</string>
+    <string name="wx_regional_kar">Tamil Nadu rice calendar: Kar / Kuruvai</string>
+    <string name="wx_regional_samba">Tamil Nadu rice calendar: Samba / Thaladi</string>
+    <string name="wx_regional_tropical">Multiple seasons / locally grown crops</string>
+    <string name="wx_regional_calendar_today">Calendar overview for %1$s. Seasons overlap and vary by district and water supply; this is not the day to sow.</string>
+    <string name="wx_regional_missing">No weather/soil model data for this selection. Planting readiness unknown.</string>
+    <string name="wx_regional_stale">Saved forecast is stale. Planting readiness unknown until refreshed.</string>
+    <string name="wx_regional_incomplete">Weather available but soil model data incomplete. Planting readiness unknown.</string>
+    <string name="wx_regional_model_available">Regional weather and soil model available. Field suitability and planting readiness still require local verification.</string>
+    <string name="wx_regional_summer_examples">India-wide summer examples for suitable irrigated areas only; not a state-specific recommendation.</string>
+    <string name="wx_regional_no_season">No verified seasonal crop list for these conditions. Check your local agriculture adviser.</string>
+    <string name="wx_regional_crop_verify">Confirm local crop timing</string>
+    <string name="wx_regional_reference_only">General temperature references, not a regional crop list.</string>
+    <string name="wx_regional_source_icar_calendar">ICAR · seasonal crop calendar</string>
+    <string name="wx_regional_source_icar_rabi">ICAR · Rabi regional guide (2021–22)</string>
+    <string name="wx_regional_source_icar_kharif">ICAR · Kharif regional guide (2025)</string>
+    <string name="wx_regional_source_tnau">TNAU · district rice seasons</string>
+    <string name="wx_regional_source_des">Government of India · district crop statistics</string>
+    <string name="wx_regional_source_geonames">GeoNames · public settlement directory</string>
+    <string name="wx_regional_soil_temp">Model soil temperature (6 cm): %1$s</string>
+    <string name="wx_regional_soil_moisture">Model moisture (3–9 cm): %1$s, not measured field moisture</string>
+</resources>

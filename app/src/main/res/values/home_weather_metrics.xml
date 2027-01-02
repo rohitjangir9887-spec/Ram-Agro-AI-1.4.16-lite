@@ -8,4 +8,5 @@
     <string name="fh_day_phase_night">Night</string>
     <string name="fh_metric_unavailable">Unavailable</string>
     <string name="fh_weather_estimate_note">Open-Meteo regional estimates. Rain chance: today maximum; soil moisture: 0–1 cm, not a field sensor. Check the field before irrigation or spraying.</string>
+    <string name="fh_weather_stale_time">Saved weather (may be old) · %1$s</string>
 </resources>

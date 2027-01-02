@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +55,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
@@ -74,6 +76,7 @@ import me.rerere.rikkahub.weather.WeatherSnapshot
 import me.rerere.rikkahub.weather.WeatherPlace
 import me.rerere.rikkahub.weather.WeatherSelection
 import android.os.SystemClock
+import me.rerere.rikkahub.weather.ageAt
 import me.rerere.rikkahub.weather.homeDaylight
 import me.rerere.rikkahub.weather.homeRainChance
 import java.util.Date
@@ -185,6 +188,22 @@ internal fun FarmerHomeDashboard(
                 resumed = false
                 refreshing = false
                 refreshRequests.tryReceive()
+            }
+        }
+    }
+    // React to the authoritative saved forecast on the visible Home, including
+    // writes from the consent-bound worker. This is cache-only, not another fetch.
+    LaunchedEffect(lifecycle, context) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            WeatherAndroid.observeForecastChanges(context).collectLatest {
+                val repository = WeatherAndroid.repository(context)
+                val (selected, cached) = withContext(Dispatchers.IO) {
+                    repository.selection().let { it to repository.cachedHomeSnapshot()?.takeIf { report -> report.place == it.place } }
+                }
+                if (withContext(Dispatchers.IO) { repository.selection() == selected }) {
+                    hasPlace = selected.place != null
+                    weather = cached
+                }
             }
         }
     }
@@ -368,104 +387,126 @@ internal fun FarmerHomeDashboard(
     Surface(onClick = onClick, modifier = Modifier.fillMaxWidth().testTag("farm_home_tile_${R.string.fh_map}"),
         shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF8FBCFB).copy(alpha = .14f)),
-                contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Map, null, tint = Color(0xFF8FBCFB), modifier = Modifier.size(24.dp)) }
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.fh_map), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(R.string.fh_map_sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val artWidth = if (maxWidth < 275.dp || LocalDensity.current.fontScale > 1.25f) 62.dp else 98.dp
+            Row(Modifier.fillMaxWidth().heightIn(min = 66.dp).padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Schematic art, not a loaded tile or the farmer's own map or saved boundary.
+                HomeFieldMapArtwork(Modifier.width(artWidth).height(44.dp).clip(RoundedCornerShape(11.dp))
+                    .clearAndSetSemantics { })
+                VerticalDivider(Modifier.height(38.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.fh_map), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.fh_map_sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-/** One compact weather panel with every existing metric, no synthetic observations. */
+/** Charcoal Minimal: actual selected forecast metrics, beautiful local condition art, no synthetic observations. */
 @Composable private fun HomeWeatherCard(
     snapshot: WeatherSnapshot?, hasPlace: Boolean, now: Long, animationEnabled: Boolean, onWeather: () -> Unit, onUseLocation: () -> Unit
 ) {
     val context = LocalContext.current
     val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
     val use24 = DateFormat.is24HourFormat(context)
-    val daylight = homeDaylight(snapshot?.report, now)
+    // Apply the same cache age guard as the forecast, rather than depicting old rain or sunlight as live.
+    val weatherNow = if (snapshot != null && snapshot.fetchedAtMs > now) System.currentTimeMillis() else now
+    val current = snapshot?.ageAt(weatherNow)
+    val fresh = current != null && current.origin != WeatherOrigin.OfflineCache
+    val daylight = homeDaylight(current?.report, weatherNow)
+    val art = homeWeatherArt(current?.report?.now?.condition, daylight.isDay, fresh)
+    val tone = homeWeatherTone(art, daylight.isDay)
+    val base = MaterialTheme.colorScheme.surfaceContainer
+    val darkSurface = base.luminance() < .4f
+    val cardColor = if (tone == HomeWeatherTone.Neutral) base else
+        lerp(base, homeWeatherAccent(tone), if (darkSurface) .13f else .07f)
+    val detailAccent = if (darkSurface) Color(0xffb8ef62) else Color(0xff3f6212)
+    val metricTint = MaterialTheme.colorScheme.onSurfaceVariant
     Surface(modifier = Modifier.fillMaxWidth().testTag("home_weather_hero"),
-        shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(22.dp), color = cardColor,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Column(Modifier.fillMaxWidth()) {
-            // Weather has a distinct accessible tap target; tapping the mascot only replays its greeting.
+            // Whole forecast remains an accessible direct entry to canonical Weather.
             Column(Modifier.fillMaxWidth().testTag("home_weather_open")
                 .clickable(role = Role.Button, onClick = onWeather).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (snapshot != null) {
-                        val condition = snapshot.report.now.condition
-                        val offset = if (animationEnabled && condition != WeatherKind.Unknown) {
-                            val transition = rememberInfiniteTransition(label = "weather-glyph")
-                            val value by transition.animateFloat(-1.5f, 1.5f,
-                                infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "weather-drift")
-                            value
-                        } else 0f
-                        // The forecast observation's cached is_day may describe an earlier hour.
-                        // Use today's verified local sunrise/sunset and avoid a fake sun if unavailable.
-                        val glyphKind = if (daylight.isDay == null && condition in setOf(WeatherKind.Clear, WeatherKind.MainlyClear, WeatherKind.PartlyCloudy)) WeatherKind.Unknown else condition
-                        WeatherGlyph(glyphKind, daylight.isDay, Modifier.size(48.dp).graphicsLayer {
-                            translationY = offset.dp.toPx()
-                        })
-                        Column(Modifier.weight(1f)) {
-                            Text("${snapshot.report.now.temperatureC.roundToInt()}°C · ${stringResource(condition.label())}",
-                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(displayWeatherPlace(snapshot.place, locale.language),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(stringResource(if (snapshot.origin != WeatherOrigin.Network) R.string.wx_saved_weather_time else R.string.fh_weather_updated, DateFormat.getTimeFormat(context).apply { timeZone = java.util.TimeZone.getTimeZone(snapshot.report.zone.id) }.format(Date(snapshot.fetchedAtMs))),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val artSize = if (maxWidth < 245.dp || LocalDensity.current.fontScale > 1.25f) 55.dp else 86.dp
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (current != null) {
+                                val condition = current.report.now.condition
+                                Text("${number(current.report.now.temperatureC, locale, 0)}°C · ${stringResource(condition.label())}",
+                                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Rounded.LocationOn, null, tint = metricTint, modifier = Modifier.size(15.dp))
+                                    Text(displayWeatherPlace(current.place, locale.language), modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodySmall, color = metricTint)
+                                }
+                                val savedTime = Date(current.fetchedAtMs)
+                                val zone = java.util.TimeZone.getTimeZone(current.report.zone.id)
+                                val localTime = DateFormat.getTimeFormat(context).apply { timeZone = zone }.format(savedTime)
+                                val stamp = if (fresh) localTime else
+                                    DateFormat.getDateFormat(context).apply { timeZone = zone }.format(savedTime) + " · " + localTime
+                                val label = when (current.origin) {
+                                    WeatherOrigin.Network -> R.string.fh_weather_updated
+                                    WeatherOrigin.RecentCache -> R.string.wx_saved_weather_time
+                                    WeatherOrigin.OfflineCache -> R.string.fh_weather_stale_time
+                                }
+                                Text(stringResource(label, stamp), color = metricTint, style = MaterialTheme.typography.labelSmall)
+                            } else {
+                                Text(stringResource(R.string.fh_weather), style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold)
+                                Text(stringResource(if (hasPlace) R.string.fh_weather_refresh else R.string.fh_weather_set_location),
+                                    style = MaterialTheme.typography.bodyMedium, color = metricTint)
+                            }
                         }
-                    } else {
-                        Icon(Icons.Rounded.CloudQueue, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(42.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.fh_weather), style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold)
-                            Text(stringResource(if (hasPlace) R.string.fh_weather_refresh else R.string.fh_weather_set_location),
-                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        HomeWeatherArtwork(art, animationEnabled && fresh, Modifier.size(artSize).clearAndSetSemantics { })
                     }
-                    Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                val metrics = snapshot?.report?.now
-                val rainChance = homeRainChance(snapshot?.report, now)
+                val metrics = current?.report?.now
+                val rainChance = homeRainChance(current?.report, weatherNow)
                 val phase = daylight.isDay?.let { stringResource(if (it) R.string.fh_day_phase_day else R.string.fh_day_phase_night) }
                 HomeWeatherMetricTable(listOf(
-                    CompactHomeMetric(R.string.fh_humidity, Icons.Rounded.WaterDrop, Color(0xFF8BC9EB), metrics?.humidityPercent?.let { "$it%" }),
-                    CompactHomeMetric(R.string.fh_wind, Icons.Rounded.Air, Color(0xFF85C8B5), metrics?.windKmh?.let { "${number(it, locale)} km/h" }),
-                    CompactHomeMetric(R.string.fh_metric_rain_chance, Icons.Rounded.CloudQueue, Color(0xFF98BFF8), rainChance?.let { "$it%" }),
-                    CompactHomeMetric(R.string.fh_metric_soil, Icons.Rounded.Layers, Color(0xFFE3C789), metrics?.surfaceSoilMoisture?.let { "${number(it * 100.0, locale)}%" }),
-                    CompactHomeMetric(R.string.fh_metric_recent_rain, Icons.Rounded.WaterDrop, Color(0xFF8BC9EB), metrics?.precipitationMm?.let { "${number(it, locale)} mm" }),
-                    CompactHomeMetric(R.string.fh_metric_daylight, if (daylight.isDay == true) Icons.Rounded.WbSunny else Icons.Rounded.Schedule, Color(0xFFD5C3ED), phase),
+                    CompactHomeMetric(R.string.fh_humidity, Icons.Rounded.WaterDrop, metricTint, metrics?.humidityPercent?.let { "${number(it.toDouble(), locale, 0)}%" }),
+                    CompactHomeMetric(R.string.fh_wind, Icons.Rounded.Air, metricTint, metrics?.windKmh?.let { "${number(it, locale)} km/h" }),
+                    CompactHomeMetric(R.string.fh_metric_rain_chance, Icons.Rounded.CloudQueue, metricTint, rainChance?.let { "${number(it.toDouble(), locale, 0)}%" }),
+                    CompactHomeMetric(R.string.fh_metric_soil, Icons.Rounded.Layers, metricTint, metrics?.surfaceSoilMoisture?.let { "${number(it * 100.0, locale)}%" }),
+                    CompactHomeMetric(R.string.fh_metric_recent_rain, Icons.Rounded.WaterDrop, metricTint, metrics?.precipitationMm?.let { "${number(it, locale)} mm" }),
+                    CompactHomeMetric(R.string.fh_metric_daylight, if (daylight.isDay == true) Icons.Rounded.WbSunny else Icons.Rounded.Schedule, metricTint, phase),
                 ))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column {
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Rounded.WbSunny, null, tint = metricTint, modifier = Modifier.size(18.dp))
                         Text(stringResource(R.string.wx_rise), style = MaterialTheme.typography.labelSmall)
                         Text(timeLabel(daylight.sunrise, locale, use24), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     }
-                    DaylightArc(daylight.position, Modifier.weight(1f).height(32.dp))
-                    Column(horizontalAlignment = Alignment.End) {
+                    HomeVisibleDaylightArc(daylight.position, animationEnabled, Modifier.weight(1f).height(42.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Rounded.WbSunny, null, tint = metricTint, modifier = Modifier.size(18.dp))
                         Text(stringResource(R.string.wx_set), style = MaterialTheme.typography.labelSmall)
                         Text(timeLabel(daylight.sunset, locale, use24), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     }
                 }
+                // Keep the complete source, rain chance and soil sensor disclosure.
                 Text(stringResource(R.string.fh_weather_estimate_note), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = metricTint)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Row(Modifier.fillMaxWidth().testTag("home_forecast_entry"), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth().testTag("home_forecast_entry")
+                    .clickable(role = Role.Button, onClick = onWeather).heightIn(min = 44.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(stringResource(R.string.fh_four_day_forecast), modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text(stringResource(R.string.fh_forecast_details), style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Icon(Icons.Rounded.ChevronRight, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    VerticalDivider(Modifier.height(23.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    Text(stringResource(R.string.fh_forecast_details), style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold, color = detailAccent)
+                    Icon(Icons.Rounded.ChevronRight, null, modifier = Modifier.size(19.dp), tint = detailAccent)
                 }
             }
             if (!hasPlace) {

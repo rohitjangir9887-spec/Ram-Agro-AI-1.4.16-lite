@@ -2,6 +2,7 @@ package com.ramagro.ai.ui.screens
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import com.ramagro.ai.FarmPublicMapConsent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.io.ByteArrayOutputStream
@@ -42,7 +43,8 @@ internal object PublicMapLoader {
 
     /** One cancellable call; the caller supplies two workers and requests only visible XYZ tiles. */
     suspend fun load(context: Context, tile: PublicMapTile): ImageBitmap? = suspendCancellableCoroutine { continuation ->
-        if (tile.zoom !in PublicMapViewport.MIN_ZOOM..PublicMapViewport.MAX_ZOOM ||
+        if (!FarmPublicMapConsent.enabled(context) ||
+            tile.zoom !in PublicMapViewport.MIN_ZOOM..PublicMapViewport.MAX_ZOOM ||
             tile.x !in 0 until (1 shl tile.zoom) || tile.y !in 0 until (1 shl tile.zoom)
         ) { continuation.resume(null); return@suspendCancellableCoroutine }
         val request = Request.Builder().url(tile.url)

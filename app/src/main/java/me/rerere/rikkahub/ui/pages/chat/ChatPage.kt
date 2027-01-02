@@ -1337,6 +1337,20 @@ private fun ChatPageContent(
     val context = LocalContext.current
     val softwareKeyboardController = LocalSoftwareKeyboardController.current
     val modelRequiredMessage = context.getString(R.string.chat_model_required)
+    // Keep ordinary composer input intact until the user explicitly permits this reviewed photo.
+    // The service also gates provider generation; this protects the original receipt from edits.
+    val managedLocalPhoto = remember(conversation.id, conversation.messageNodes) {
+        conversation.currentMessages.flatMap { it.parts }.filterIsInstance<UIMessagePart.Image>()
+            .any { me.rerere.rikkahub.data.ai.FarmVisionOrigin.localScanOwners(context, it.url).isNotEmpty() }
+    }
+    val localScanJobs = remember(context) { me.rerere.rikkahub.service.scanner.SmartScanJobs.get(context) }
+    val localScanObservation by remember(conversation.id, localScanJobs) { localScanJobs.observeUi(conversation.id) }
+        .collectAsStateWithLifecycle(initialValue = me.rerere.rikkahub.service.scanner.SmartScanJobs.UiObservation())
+    val localScan = localScanObservation.job
+    val localScanUploadBlocked = managedLocalPhoto && (localScanObservation.unavailable || localScan?.onlineAuthorized != true)
+    fun showLocalScanReviewRequired() {
+        toaster.show(if (java.util.Locale.getDefault().language == "hi") "पहले फ़ोटो की ऑनलाइन अनुमति दें" else "Review online permission for this photo first", type = ToastType.Error)
+    }
     // The picker fallback previews exactly the user's selection locally; never attach it to chat.
     var pickedPhotoPreview by remember(conversation.id) { mutableStateOf<String?>(null) }
     var pendingLocalPhotoOwner by rememberSaveable { mutableStateOf<String?>(null) }
@@ -1811,7 +1825,9 @@ private fun ChatPageContent(
                                         }
                                     },
                                     onRegenerate = { message ->
-                                        if (message.role == me.rerere.ai.core.MessageRole.USER) {
+                                        if (localScanUploadBlocked) {
+                                            showLocalScanReviewRequired()
+                                        } else if (message.role == me.rerere.ai.core.MessageRole.USER) {
                                             // User message regeneration always truncates - show confirmation
                                             pendingUserRegenerateMessage = message
                                             showUserRegenerateConfirmDialog = true
@@ -1820,8 +1836,11 @@ private fun ChatPageContent(
                                         }
                                     },
                                     onEdit = {
-                                        inputState.editingMessage = it.id
-                                        inputState.setContents(it.parts)
+                                        if (managedLocalPhoto && it.id == conversation.id) showLocalScanReviewRequired()
+                                        else {
+                                            inputState.editingMessage = it.id
+                                            inputState.setContents(it.parts)
+                                        }
                                     },
                                     onGenerativeUiAction = { actionText ->
                                         vm.handleMessageSend(
@@ -2211,7 +2230,8 @@ private fun ChatPageContent(
                     mcpManager = vm.mcpManager,
                     chatSuggestions = conversation.chatSuggestions,
                     onClickSuggestion = { suggestion ->
-                        if (currentChatModel != null) {
+                        if (localScanUploadBlocked) showLocalScanReviewRequired()
+                        else if (currentChatModel != null) {
                             vm.handleMessageSend(
                                 listOf(me.rerere.ai.ui.UIMessagePart.Text(suggestion)),
                                 persistenceMode = activePersistenceMode
@@ -2236,6 +2256,10 @@ private fun ChatPageContent(
                         }
                     },
                     onSendClick = {
+                        if (localScanUploadBlocked) {
+                            showLocalScanReviewRequired()
+                            return@MinimalChatInput
+                        }
                         if (inputState.isEditing()) {
                             vm.handleMessageEdit(
                                 parts = inputState.getContents(),
@@ -2281,6 +2305,10 @@ private fun ChatPageContent(
                         inputState.clearInput()
                     },
                     onLongSendClick = {
+                        if (localScanUploadBlocked) {
+                            showLocalScanReviewRequired()
+                            return@MinimalChatInput
+                        }
                         if (inputState.isEditing()) {
                             vm.handleMessageEdit(
                                 parts = inputState.getContents(),

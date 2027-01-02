@@ -47,6 +47,13 @@ class FarmInlineReplyOverlayTest {
             }
         }
         ui.onNodeWithTag("farm_inline_reply").assertExists()
+        ui.onNodeWithText("Waiting for AI to start replying…").assertExists()
+        ui.onNodeWithTag("farm_inline_live_text").assertDoesNotExist()
+        ui.runOnIdle {
+            state.value = state.value.showContent(FarmInlineContent("Question", "Real partial reply", true))
+        }
+        ui.onNodeWithTag("farm_inline_live_text").assertTextEquals("Real partial reply")
+        ui.onNodeWithTag("farm_inline_stop").assertExists()
         ui.onNodeWithTag("underlying_action").performTouchInput { click() }
         ui.runOnIdle { assertEquals(1, underlyingClicks) }
         ui.onNodeWithTag("farm_inline_hide").performClick()

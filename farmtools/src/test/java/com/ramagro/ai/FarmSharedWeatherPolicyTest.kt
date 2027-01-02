@@ -23,6 +23,13 @@ class FarmSharedWeatherPolicyTest {
         assertFalse(FarmSharedWeatherPolicy.canInheritHostTown(null, "A", "A"))
         assertTrue(FarmSharedWeatherPolicy.canInheritHostTown("B", "A", "A"))
     }
+    @Test fun forgetOnlyRemovesActuallyInheritedAreaAndPreservesIndependentSelection() {
+        assertTrue(FarmSharedWeatherPolicy.shouldClearInheritedTown(null, "A", "A"))
+        assertFalse(FarmSharedWeatherPolicy.shouldClearInheritedTown("B", "A", "A"))
+        assertFalse(FarmSharedWeatherPolicy.shouldClearInheritedTown(null, "A", null))
+        assertFalse(FarmSharedWeatherPolicy.shouldClearInheritedTown(null, "B", "A"))
+        assertFalse(FarmSharedWeatherPolicy.shouldClearInheritedTown(null, null, "A"))
+    }
     @Test fun laterExplicitNativeChoiceDoesNotFollowHost() {
         assertFalse(FarmSharedWeatherPolicy.canInheritHostTown("B", "C", null))
         assertFalse(FarmSharedWeatherPolicy.canInheritHostTown("B", "A", null)) // explicit reselect of same town

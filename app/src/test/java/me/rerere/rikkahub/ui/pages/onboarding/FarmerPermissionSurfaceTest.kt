@@ -3,6 +3,8 @@ package me.rerere.rikkahub.ui.pages.onboarding
 import android.app.Application
 import android.app.NotificationManager
 import android.app.NotificationChannel
+import android.Manifest
+import android.location.LocationManager
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
@@ -20,6 +22,11 @@ import me.rerere.rikkahub.FarmerEditionPolicy
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.phoneuse.PhoneUseManager
 import me.rerere.rikkahub.ui.pages.chat.farmToolsLaunchIntent
+import me.rerere.rikkahub.weather.WeatherAndroid
+import me.rerere.rikkahub.weather.WeatherLocationSource
+import kotlinx.coroutines.CompletableDeferred
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.RuntimeEnvironment
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -201,4 +208,81 @@ class FarmerPermissionSurfaceTest {
         assertNull(rainfall.data)
         assertNull(rainfall.extras) // never forward exact coordinates, consent, or raw route extras
     }
+    private class PendingWeatherSource : WeatherLocationSource {
+        val pendingFix = CompletableDeferred<Pair<Double, Double>?>()
+        var requests = 0
+        var cancelled = false
+        override fun hasPermission() = true
+        override fun isEnabled() = true
+        override fun providers() = listOf(LocationManager.NETWORK_PROVIDER)
+        override suspend fun fix(provider: String): Pair<Double, Double>? {
+            requests++
+            return try { pendingFix.await() } finally { if (!pendingFix.isCompleted) cancelled = true }
+        }
+    }
+
+    private fun setupWizardAtLocation(source: PendingWeatherSource, grant: Boolean = true) {
+        val context = ui.activity
+        context.getSharedPreferences("lastchat_weather_v1", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        DevicePermissionPrefs.rememberStep(context, "LOCATION")
+        val application = shadowOf(RuntimeEnvironment.getApplication())
+        if (grant) application.grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+        else application.denyPermissions(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
+        shadowOf(context.getSystemService(LocationManager::class.java)).setLocationEnabled(true)
+        ui.setContent { MaterialTheme {
+            RamAgroPermissionWizard(onComplete = {}, onBack = {}, weatherLocationSource = { source }, hapticsEnabled = false)
+        } }
+    }
+
+    private fun startAndAdvanceWhileLocating(source: PendingWeatherSource) {
+        ui.onNodeWithText(ui.activity.getString(R.string.wizard_find_now)).performScrollTo().performClick()
+        ui.onNodeWithText(ui.activity.getString(R.string.wizard_loc_finding)).assertExists()
+        ui.runOnIdle { assertEquals(1, source.requests) }
+        ui.onNodeWithText(ui.activity.getString(R.string.wizard_next)).assertIsEnabled().performClick()
+        ui.onNodeWithText(ui.activity.getString(R.string.wizard_cam_title)).assertExists()
+        ui.onNodeWithText(ui.activity.getString(R.string.wizard_loc_continue_status)).assertExists()
+        ui.runOnIdle { assertFalse(source.cancelled) }
+    }
+
+    @Test fun pendingInitialWeatherFixDoesNotBlockNextAndSavesRoundedAreaOnFollowingStep() {
+        val source = PendingWeatherSource()
+        setupWizardAtLocation(source)
+        startAndAdvanceWhileLocating(source)
+        ui.runOnIdle { source.pendingFix.complete(27.123 to 76.678) }
+        ui.waitUntil(5_000) { WeatherAndroid.repository(ui.activity).selectedPlace() != null }
+        val area = requireNotNull(WeatherAndroid.repository(ui.activity).selectedPlace())
+        assertEquals(27.1, area.latitude, 0.00001)
+        assertEquals(76.7, area.longitude, 0.00001)
+        ui.onNodeWithText(ui.activity.getString(R.string.wizard_loc_found)).assertExists()
+        ui.onNodeWithText(ui.activity.getString(R.string.wizard_cancel_location)).assertDoesNotExist()
+        assertNull(WeatherAndroid.claimInitialLocation(ui.activity, true))
+    }
+
+    @Test fun pendingInitialWeatherFixCanBeCancelledFromFollowingStepWithoutLateSave() {
+        val source = PendingWeatherSource()
+        setupWizardAtLocation(source)
+        startAndAdvanceWhileLocating(source)
+        ui.onNodeWithText(ui.activity.getString(R.string.wizard_cancel_location)).performClick()
+        ui.runOnIdle {
+            assertTrue(source.cancelled)
+            source.pendingFix.complete(27.123 to 76.678)
+        }
+        ui.waitForIdle()
+        assertNull(WeatherAndroid.repository(ui.activity).selectedPlace())
+        assertNull(WeatherAndroid.claimInitialLocation(ui.activity, true))
+        ui.onNodeWithText(ui.activity.getString(R.string.wizard_loc_cancelled)).assertExists()
+    }
+
+    @Test fun deniedLocationCanSkipWithoutMakingLocationRequest() {
+        val source = PendingWeatherSource()
+        setupWizardAtLocation(source, grant = false)
+        ui.onNodeWithText(ui.activity.getString(R.string.wizard_find_now)).assertDoesNotExist()
+        ui.onNodeWithText(ui.activity.getString(R.string.wizard_skip)).assertIsEnabled().performClick()
+        ui.onNodeWithText(ui.activity.getString(R.string.wizard_cam_title)).assertExists()
+        ui.runOnIdle { assertEquals(0, source.requests) }
+        assertNull(WeatherAndroid.repository(ui.activity).selectedPlace())
+        assertNull(WeatherAndroid.claimInitialLocation(ui.activity, false))
+    }
+
 }

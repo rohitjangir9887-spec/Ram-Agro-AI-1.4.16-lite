@@ -2,6 +2,8 @@ package me.rerere.rikkahub.ui.pages.weather
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -135,6 +137,26 @@ class WeatherDashboardInteractionTest {
             } }
         }
     }
+    @Test fun defaultPlantingCardsUseSelectedIndianRegionEvenWithoutForecast() {
+        val selected = WeatherPlace(1,"Sikar","Rajasthan","India",27.61,75.14)
+        compose.setContent {
+            MaterialTheme { CompositionLocalProvider(LocalDarkMode provides true, LocalMotionPolicy provides MotionPolicy(true)) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    PlantingSection(null, Instant.parse("2027-01-02T03:00:00Z").toEpochMilli(), Locale.US, selected)
+                }
+            } }
+        }
+        compose.onNodeWithText("Local crops").assertExists()
+        compose.onNodeWithText("Mustard").assertExists()
+        compose.onNodeWithText("Wheat").assertExists()
+        compose.onNodeWithText("Chickpea").assertExists()
+        compose.onNodeWithText("Planting readiness unknown.", substring=true).assertExists()
+        compose.onNodeWithText("Garlic").assertDoesNotExist()
+        compose.onNodeWithText("Vegetables").performClick()
+        compose.onNodeWithText("Garlic").assertExists()
+        compose.onNodeWithText("Mustard").assertDoesNotExist()
+    }
+
     @Test fun pickerReadsOnlyAfterDisclosedLocationTapAndReturnsRoundedArea(){
         val reads = AtomicInteger()
         val chosen = AtomicReference<WeatherPlace?>(null)
@@ -334,6 +356,34 @@ class WeatherDashboardInteractionTest {
         heading(R.string.wx_choose_hint).assertIsDisplayed()
         unifiedHeadings().forEach(::assertHeadingNoClipping)
         heading(R.string.wx_unified_radar_unavailable).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp-xhdpi")
+    fun savedWeatherFirstCompositionShowsCanonicalLocationAndPendingNotFalseNoForecast() {
+        val saved = requireNotNull(fixture().place)
+        mount(ForecastUi(place = saved, awaitingSavedForecast = true))
+        compose.onNodeWithTag("canonical_weather_dashboard").assertIsDisplayed()
+        compose.onNodeWithTag("weather_location_picker").assertIsDisplayed().assertHasClickAction()
+            .assertTextContains("Fixture town", substring = true)
+        heading(R.string.wx_refreshing).assertIsDisplayed()
+        heading(R.string.wx_no_live).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp-xhdpi")
+    fun hourlyAndDaypartCardsHaveSeparateReachableCellsOnCompactWidth() {
+        mount()
+        val hourStrip = compose.onNodeWithTag("weather_hour_cards")
+        hourStrip.performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("weather_hour_${start}").assertIsDisplayed()
+        hourStrip.performScrollToIndex(11)
+        compose.onNodeWithTag("weather_hour_${start.plusHours(11)}").assertIsDisplayed()
+        Daypart.entries.forEach { part ->
+            compose.onNodeWithTag("weather_daypart_${part.name}").performScrollTo().assertIsDisplayed()
+        }
+        listOf(R.string.wx_unified_morning, R.string.wx_unified_afternoon,
+            R.string.wx_unified_evening, R.string.wx_unified_night).forEach(::assertHeadingNoClipping)
     }
 
     /** Optional visual evidence in the existing CI render directory. Clearly label

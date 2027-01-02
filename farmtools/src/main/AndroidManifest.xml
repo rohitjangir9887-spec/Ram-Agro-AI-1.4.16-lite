@@ -1,7 +1,21 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Normal status permission; no new runtime permission or background access. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Optional foreground dictation only. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <queries>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>
     <application>
+        <!-- Scanner external sharing has its own provider; the original/private directories are not exposed. -->
+        <provider android:name="com.ramagro.ai.FarmImageShareProvider"
+            android:authorities="${applicationId}.farmimageshare"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/farm_image_share_paths" />
+        </provider>
         <activity android:name="com.ramagro.ai.FarmToolsActivity"
             android:exported="false" android:label="@string/farm_tools_title"
             android:theme="@android:style/Theme.Material.NoActionBar" android:windowSoftInputMode="adjustResize" />

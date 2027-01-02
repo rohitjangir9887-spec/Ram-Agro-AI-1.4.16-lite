@@ -9,6 +9,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ramagro.ai.FarmForegroundLocation
+import com.ramagro.ai.FarmPublicArea
 import com.ramagro.ai.FarmForecastCatalog
 import com.ramagro.ai.FarmPublicMapConsent
 import com.ramagro.ai.FarmHostSetup
@@ -56,6 +57,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -118,6 +121,10 @@ internal fun FieldMapSection(
     vm: MainViewModel,
     lang: String,
     session: FieldMapSession,
+    savedWeatherTownId: String? = null,
+    parentVisible: Boolean = true,
+    sharedAreaReady: Boolean = true,
+    onOpenSharedWeather: (() -> Unit)? = null,
     onRequestGps: () -> Unit,
     onUseAreaInCalc: (Double) -> Unit
 ) {
@@ -126,17 +133,22 @@ internal fun FieldMapSection(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
-    val coords by vm.coords.collectAsState()
-    val selectedTown by vm.selectedTownIndex.collectAsState()
-    val accuracyM by vm.gpsAccuracyM.collectAsState()
-    val locationName by vm.locationName.collectAsState()
+    val persistedArea by vm.publicArea.collectAsState()
+    val publicArea = persistedArea.takeIf { sharedAreaReady }?.forLanguage(lang) ?: FarmPublicArea.empty()
+    val coords = publicArea.center
+    val selectedTown = publicArea.townIndex
+    val locationName = publicArea.label
+    // Accuracy is meaningful only for an actual precise field fix in this local map session.
+    var accuracyM by remember { mutableStateOf<Float?>(null) }
     val prefs by vm.prefs.collectAsState()
+    val networkValidated by vm.isOnline.collectAsState()
 
     var center by session.center
     var zoom by session.zoom
     var panOffset by session.pan
     var publicPanOffset by session.publicPan
     var mapSize by remember { mutableStateOf(IntSize(1, 1)) }
+    var panelVisible by remember { mutableStateOf(false) }
 
     var mapStyle by remember { mutableStateOf(MapStyleMode.NORMAL) }
     var showLayersSheet by remember { mutableStateOf(false) }
@@ -154,11 +166,15 @@ internal fun FieldMapSection(
     var onlineOptIn by remember(context) { mutableStateOf(FarmPublicMapConsent.enabled(context)) }
     var tileRetry by remember { mutableIntStateOf(0) }
     val tileImages = remember { mutableStateMapOf<PublicMapTile, ImageBitmap>() }
+    val tileLoadedAt = remember { mutableMapOf<PublicMapTile, Long>() }
+    var handledRetry by remember { mutableIntStateOf(0) }
     var tileLoading by remember { mutableStateOf(false) }
     // Online maps never reuse a private GPS/imported-map center or a measured boundary.
     val publicTown = selectedTown?.let(FarmForecastCatalog::at)
     val onlineAvailable = PublicMapViewport.allowed(true, publicTown != null, measureMode, localAnchor, polygonPoints.isNotEmpty())
-    val onlineActive = onlineOptIn && onlineAvailable && zoom <= PublicMapViewport.MAX_ZOOM
+    // Restore the embedded host area's current provenance before using cached native
+    // selection. Never briefly request a previously inherited but forgotten town.
+    val onlineActive = sharedAreaReady && onlineOptIn && onlineAvailable && zoom <= PublicMapViewport.MAX_ZOOM
     val visibleCenter = if (onlineActive && publicTown != null) GeoPoint(publicTown.lat, publicTown.lng) else center
     val visiblePan = if (onlineActive) publicPanOffset else panOffset
     val tileScale = if (onlineActive && LocalDensity.current.density >= 2f) 2f else 1f
@@ -171,6 +187,9 @@ internal fun FieldMapSection(
         if (onlineActive) PublicMapViewport.visible(zoom, tileLeft, tileTop, tileWidth, tileHeight) else emptyList()
     }
     val loadedTileCount = tileRequests.count { tileImages.containsKey(it) }
+    val mayRequestTiles = PublicMapRefreshPolicy.mayRequest(
+        onlineOptIn, onlineActive, parentVisible && panelVisible, networkValidated
+    )
     fun changeMapZoom(publicMode: Boolean, delta: Int, pivot: Offset = Offset(mapSize.width / 2f, mapSize.height / 2f)) {
         val next = (zoom + delta).coerceIn(PublicMapViewport.MIN_ZOOM, if (publicMode) PublicMapViewport.MAX_ZOOM else 18)
         if (next == zoom) return
@@ -244,7 +263,7 @@ internal fun FieldMapSection(
         }
     }
     fun setMeasurementMode(enabled: Boolean) {
-        walkRecordMode = false; singleFix = false; measureMode = enabled
+        walkRecordMode = false; singleFix = false; accuracyM = null; measureMode = enabled
         if (enabled) {
             val draft = pausedFieldDraft
             if (draft != null) {
@@ -287,27 +306,49 @@ internal fun FieldMapSection(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(tileRequests.toSet(), tileRetry, lifecycle) {
-        // Cancel previous viewport requests on pan/zoom, screen exit or app background.
-        tileImages.keys.toList().filterNot(tileRequests::contains).forEach { tileImages.remove(it) }
-        if (tileRequests.isEmpty()) { tileLoading = false; return@LaunchedEffect }
+    LaunchedEffect(tileRequests.toSet(), tileRetry, lifecycle, mayRequestTiles) {
+        // Cancel previous viewport requests on pan/zoom, scrolling away, screen exit,
+        // consent withdrawal, loss of the network or backgrounding. No prefetch.
+        tileImages.keys.toList().filterNot(tileRequests::contains).forEach {
+            tileImages.remove(it)
+            tileLoadedAt.remove(it)
+        }
+        if (!mayRequestTiles || tileRequests.isEmpty()) { tileLoading = false; return@LaunchedEffect }
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            tileLoading = true
-            try {
-                delay(200) // avoid fetching intermediate viewports
-                withTimeoutOrNull(15_000L) { coroutineScope {
-                    repeat(2) { worker ->
-                        launch {
-                            for (i in worker until tileRequests.size step 2) {
-                                val tile = tileRequests[i]
-                                if (!tileImages.containsKey(tile)) {
-                                    PublicMapLoader.load(context, tile)?.let { tileImages[tile] = it }
+            var retryRequested = tileRetry != handledRetry
+            handledRetry = tileRetry
+            // Revisit a currently displayed viewport on entry/reconnect and bounded age
+            // checks; the loader honors HTTP Cache-Control, never forces a refresh.
+            while (isActive && FarmPublicMapConsent.enabled(context)) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                val pending = tileRequests.filter {
+                    PublicMapRefreshPolicy.needsLookup(tileLoadedAt[it], now, retryRequested)
+                }
+                retryRequested = false
+                if (pending.isNotEmpty()) {
+                    tileLoading = true
+                    try {
+                        delay(200) // avoid fetching intermediate viewports
+                        withTimeoutOrNull(15_000L) { coroutineScope {
+                            repeat(2) { worker ->
+                                launch {
+                                    for (i in worker until pending.size step 2) {
+                                        if (!FarmPublicMapConsent.enabled(context)) break
+                                        val tile = pending[i]
+                                        PublicMapLoader.load(context, tile)?.let {
+                                            tileImages[tile] = it
+                                            tileLoadedAt[tile] = android.os.SystemClock.elapsedRealtime()
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    }
-                } }
-            } finally { tileLoading = false }
+                        } }
+                    } finally { tileLoading = false }
+                }
+                // While this map stays onscreen, check again at a conservative interval.
+                // Resume or reconnect restarts this block, not a background job.
+                delay(PublicMapRefreshPolicy.CHECK_INTERVAL_MS)
+            }
         }
     }
     DisposableEffect(lifecycle) {
@@ -321,6 +362,7 @@ internal fun FieldMapSection(
             do {
                 val fix = FarmForegroundLocation.current(context, precise = true)
                 if (fix != null && fix.hasAccuracy() && fix.accuracy <= 25f && GeoMath.isValidCoordinate(fix.latitude, fix.longitude)) {
+                    accuracyM = fix.accuracy
                     val next = GeoPoint(fix.latitude, fix.longitude)
                     val last = polygonPoints.lastOrNull()
                     if (last == null) { center = next; panOffset = Offset.Zero; zoom = max(zoom, 16); localAnchor = true }
@@ -337,7 +379,7 @@ internal fun FieldMapSection(
             AppHeader(
                 title = if (en) "Field map & measurement" else "खेत का नक्शा और माप",
                 right = {
-                    IconButton(onClick = { searchQuery = ""; showRegionSheet = true }) {
+                    IconButton(enabled = !measureMode && !localAnchor && polygonPoints.isEmpty(), onClick = { searchQuery = ""; showRegionSheet = true }) {
                         Icon(Icons.Default.LocationCity, contentDescription = if (en) "Change public map area" else "सार्वजनिक नक्शे का इलाका बदलें", tint = c.primary)
                     }
                 }
@@ -352,6 +394,10 @@ internal fun FieldMapSection(
                 if (en) "Online map: public area only (OpenStreetMap). Private field measurements stay offline."
                 else "ऑनलाइन नक्शा: केवल सार्वजनिक इलाका (OpenStreetMap)। निजी खेत की माप ऑफ़लाइन।",
                 color = c.textMuted, fontSize = 11.sp
+            )
+            if (!measureMode && publicArea.publicId != null) Text(
+                publicArea.mode.label(en), color = c.textMuted, fontSize = 11.sp,
+                modifier = Modifier.testTag("map_public_area_source")
             )
             Text(if (measureMode) {
                 if (en) "Private measurement is offline. Drag/pinch; exit to return to public map." else "निजी माप ऑफ़लाइन है। खींचें/पिंच करें; बाहर निकलकर ऑनलाइन नक्शा देखें।"
@@ -442,6 +488,7 @@ internal fun FieldMapSection(
                 .border(1.dp, c.border, RoundedCornerShape(16.dp))
                 .background(if (mapStyle == MapStyleMode.DARK || (mapStyle == MapStyleMode.NORMAL && c.isDark)) Color(0xFF0E1B16) else Color(0xFFE5EFE9))
                 .onSizeChanged { mapSize = it }
+                .onGloballyPositioned { panelVisible = it.isAttached && !it.boundsInWindow().isEmpty }
                 .pointerInput(measureMode, onlineActive) {
                     var pinch = 1f
                     detectTransformGestures { centroid, pan, gestureZoom, _ ->
@@ -539,6 +586,11 @@ internal fun FieldMapSection(
                 MapCtrlBtn(Icons.Default.Explore, "North / Reset") { if (onlineActive) publicPanOffset = Offset.Zero else panOffset = Offset.Zero }
                 MapCtrlBtn(Icons.Default.Add, "Zoom in") { changeMapZoom(onlineActive, 1) }
                 MapCtrlBtn(Icons.Default.Remove, "Zoom out") { changeMapZoom(onlineActive, -1) }
+                if (onlineActive && networkValidated) {
+                    MapCtrlBtn(Icons.Default.Refresh, if (en) "Refresh public map" else "सार्वजनिक नक्शा रीफ़्रेश करें") {
+                        if (!tileLoading) tileRetry++
+                    }
+                }
                 if (measureMode) {
                     MapCtrlBtn(Icons.Default.AddLocationAlt, if (en) "Add local GPS corner" else "GPS से कोना जोड़ें") { requestLocalMeasurement("corner") }
                 }
@@ -553,9 +605,10 @@ internal fun FieldMapSection(
                     if (loaded != tileRequests.size || loaded == 0) {
                         Text(
                             if (tileLoading) { if (en) "Loading map…" else "नक्शा लोड हो रहा है…" }
+                            else if (!networkValidated) { if (en) "Offline · reconnect to load map" else "ऑफ़लाइन · नक्शे के लिए इंटरनेट जोड़ें" }
                             else if (loaded == 0) { if (en) "Online map unavailable · Tap to retry" else "ऑनलाइन नक्शा उपलब्ध नहीं · फिर कोशिश करें" }
                             else { if (en) "Map partly loaded · Tap to retry" else "नक्शा अधूरा · फिर कोशिश करें" },
-                            modifier = Modifier.clickable(enabled = !tileLoading) { tileRetry++ },
+                            modifier = Modifier.clickable(enabled = !tileLoading && networkValidated) { tileRetry++ },
                             color = c.textMuted, fontSize = 10.sp
                         )
                     }
@@ -730,9 +783,38 @@ internal fun FieldMapSection(
                 item {
                     SearchBar(value = searchQuery, onValueChange = { searchQuery = it },
                         placeholder = if (en) "Search offline districts…" else "ऑफ़लाइन ज़िला खोजें…",
-                        onSubmit = { if (vm.searchLocation(searchQuery)) {
+                        onSubmit = { if (!measureMode && !localAnchor && polygonPoints.isEmpty() && vm.searchLocation(searchQuery)) {
                             panOffset = Offset.Zero; publicPanOffset = Offset.Zero; showRegionSheet = false
                         } })
+                }
+                savedWeatherTownId?.let(FarmForecastCatalog::indexOfPublicId)?.let(FarmForecastCatalog::at)?.let { savedTown ->
+                    item {
+                        TextButton(
+                            enabled = !measureMode && !localAnchor && polygonPoints.isEmpty(),
+                            modifier = Modifier.testTag("map_use_saved_weather_area"),
+                            onClick = {
+                                if (vm.selectSavedHostTown(savedTown.publicId)) {
+                                    center = GeoPoint(savedTown.lat, savedTown.lng)
+                                    panOffset = Offset.Zero; publicPanOffset = Offset.Zero; showRegionSheet = false
+                                }
+                            }) {
+                            Icon(Icons.Default.Place, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(if (en) "Use saved weather area" else "सहेजा मौसम क्षेत्र इस्तेमाल करें")
+                                Text(FarmForecastCatalog.label(savedTown, lang), fontSize = 11.sp, color = c.textMuted)
+                            }
+                        }
+                    }
+                }
+                onOpenSharedWeather?.let { open ->
+                    item {
+                        TextButton(enabled = !measureMode && !localAnchor && polygonPoints.isEmpty(),
+                            modifier = Modifier.testTag("map_set_shared_weather_area"),
+                            onClick = { showRegionSheet = false; open() }) {
+                            Text(if (en) "Set shared weather area in Weather" else "मौसम में साझा क्षेत्र सेट करें")
+                        }
+                    }
                 }
                 item {
                     TextButton(enabled = !measureMode && !localAnchor && polygonPoints.isEmpty(), onClick = {
@@ -740,15 +822,18 @@ internal fun FieldMapSection(
                     }) {
                         Icon(Icons.Default.MyLocation, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (en) "Use nearby public town" else "निकटतम सार्वजनिक नगर चुनें")
+                        Text(if (en) "Find another nearby public town" else "दूसरा निकटतम सार्वजनिक नगर खोजें")
                     }
                 }
                 items(if (searchQuery.trim().length >= 2) FarmForecastCatalog.matches(searchQuery, 80) else FarmForecastCatalog.places.sortedByDescending { it.population }.take(80), key = { it.publicId }) { preset ->
                     RaCard(onClick = {
-                        vm.selectRegionPreset(preset)
-                        if (!localAnchor) center = GeoPoint(preset.lat, preset.lng)
-                        panOffset = Offset.Zero; publicPanOffset = Offset.Zero
-                        showRegionSheet = false
+                        if (measureMode || localAnchor || polygonPoints.isNotEmpty()) {
+                            vm.showToast(if (en) "Finish private measurement before changing the public area." else "सार्वजनिक क्षेत्र बदलने से पहले निजी माप पूरा करें।")
+                        } else {
+                            vm.selectRegionPreset(preset)
+                            panOffset = Offset.Zero; publicPanOffset = Offset.Zero
+                            showRegionSheet = false
+                        }
                     }, padding = 12.dp) {
                         Text(FarmForecastCatalog.label(preset, lang), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = c.text)
                     }

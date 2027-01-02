@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.adaptive.currentWindowDpSize
@@ -92,6 +93,7 @@ enum class SettingsDestination {
     Workspaces,
     FarmTools,
     Weather,
+    OwnerDashboard,
 }
 
 @Composable
@@ -335,6 +337,10 @@ private fun settingsPaneGroups(): List<SettingsPaneGroup> = if (!FarmerEditionPo
         SettingsPaneEntry(SettingsDestination.Models, R.string.farmer_ai_service, null, Icons.Rounded.AutoAwesome, Screen.SettingModels),
         SettingsPaneEntry(SettingsDestination.AndroidIntegration, R.string.device_permission_title, null, Icons.Rounded.PhoneAndroid, Screen.SettingAndroidIntegration),
     )),
+    SettingsPaneGroup(R.string.owner_dashboard_group, listOf(
+        SettingsPaneEntry(SettingsDestination.OwnerDashboard, R.string.owner_dashboard_title, null,
+            Icons.Rounded.Shield, Screen.SettingOwnerDashboard),
+    )),
     SettingsPaneGroup(R.string.farmer_data_storage, listOf(
         SettingsPaneEntry(SettingsDestination.ChatStorage, R.string.farmer_chat_storage, null, Icons.Rounded.Storage, Screen.SettingChatStorage),
     )),
@@ -349,6 +355,10 @@ private fun settingsPaneGroups(): List<SettingsPaneGroup> = if (!FarmerEditionPo
         SettingsPaneEntry(SettingsDestination.Models, if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) R.string.setting_page_default_model else R.string.farmer_ai_service, null, Icons.Rounded.AccountTree, Screen.SettingModels),
         SettingsPaneEntry(SettingsDestination.Providers, R.string.setting_page_providers, null, Icons.Rounded.Cloud, Screen.SettingProvider),
         SettingsPaneEntry(SettingsDestination.AndroidIntegration, R.string.device_permission_title, null, Icons.Rounded.PhoneAndroid, Screen.SettingAndroidIntegration),
+    )),
+    SettingsPaneGroup(R.string.owner_dashboard_group, listOf(
+        SettingsPaneEntry(SettingsDestination.OwnerDashboard, R.string.owner_dashboard_title, null,
+            Icons.Rounded.Shield, Screen.SettingOwnerDashboard),
     )),
     SettingsPaneGroup(R.string.setting_page_data_settings, listOf(
         SettingsPaneEntry(SettingsDestination.ChatStorage, R.string.setting_page_chat_storage, null, Icons.Rounded.Storage, Screen.SettingChatStorage),

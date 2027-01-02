@@ -2,6 +2,10 @@ package com.ramagro.ai
 
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.Dispatchers
 import android.net.Uri
 import android.provider.Settings
 import android.content.res.Configuration
@@ -47,14 +51,17 @@ object FarmHostSetup {
         if (id <= 0L || name.isBlank() || name.any { it.isISOControl() }) return null
         val lat = item.getDouble("latitude")
         val lng = item.getDouble("longitude")
-        if (!com.ramagro.ai.util.GeoMath.isValidCoordinate(lat, lng)) return null
+        if (!com.ramagro.ai.util.GeoMath.isValidCoordinate(lat, lng) ||
+            (id == Long.MAX_VALUE && !FarmPublicAreaLookup.alreadyRoundedWeatherPoint(lat, lng))) return null
         // Prefer the exact public GeoNames ID when present; otherwise use the existing nearby catalogue lookup.
         val point = com.ramagro.ai.data.model.GeoPoint(lat, lng)
         val exact = FarmForecastCatalog.indexOfPublicId(id.toString())
             ?.takeIf { index -> FarmForecastCatalog.at(index)?.let { town ->
                 com.ramagro.ai.util.GeoMath.distanceMeters(point, com.ramagro.ai.data.model.GeoPoint(town.lat, town.lng)) <= 25_000.0
             } == true }
-        val index = exact ?: FarmForecastCatalog.nearest(point) ?: return null
+        // Unknown or approximate host locations may only resolve to a nearby town,
+        // not the nearest distant catalogue city. This is a local lookup.
+        val index = exact ?: FarmPublicAreaLookup.nearPublicTown(point) ?: return null
         val town = FarmForecastCatalog.at(index) ?: return null
         // A user-selected/named village is a label, not a claim that its forecast is exact.
         val namedArea = name.take(80).takeIf { exact == null &&
@@ -62,6 +69,20 @@ object FarmHostSetup {
             !it.equals(town.nameEn, ignoreCase = true) && it != town.village }
         SavedWeatherSelection(town.publicId, namedArea)
     }.getOrNull()
+
+    /** While an embedded farm page is visible, observe the one persisted host selection.
+     * Register before the initial read to avoid missing a concurrent clear or replacement.
+     * Only the public mapping/label returns, never device coordinates. */
+    internal fun observeSavedWeatherSelection(context: Context): Flow<SavedWeatherSelection?> = callbackFlow {
+        val preferences = context.applicationContext.getSharedPreferences("lastchat_weather_v1", Context.MODE_PRIVATE)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == "selected" || key == "selection_revision_v1") trySend(Unit)
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        trySend(Unit)
+        awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.conflate().map { savedWeatherSelectionOnRequest(context) }
+        .distinctUntilChanged().flowOn(Dispatchers.IO)
 
     private fun weatherDecisions(context: Context) =
         context.getSharedPreferences("ram_agro_weather_consent_v1", Context.MODE_PRIVATE)

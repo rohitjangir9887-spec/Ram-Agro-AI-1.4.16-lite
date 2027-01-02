@@ -26,8 +26,8 @@ def matches(e,labels):
     # Compose can flatten the caption and description of a single clickable row.
     def hit(v,l):
         if l=="@history_count": return bool(re.fullmatch(r"View model history \([0-9]+\)",v))
-        if l in ("@permission_row","@permissions_hub","@farmer_ai_entry","@farmer_display_entry","@farmer_storage_entry","@farmer_notification_row","@farmer_connection_row","@prompt_row","@style_anchor"):
-            title={"@permission_row":"Accessibility permission","@permissions_hub":"Permissions & Connections","@farmer_ai_entry":"AI service","@farmer_display_entry":"Display & theme","@farmer_storage_entry":"Chat storage","@farmer_notification_row":"Notifications","@farmer_connection_row":"AI connection","@prompt_row":"Prompt","@style_anchor":"Adaptive"}[l]
+        if l in ("@permission_row","@permissions_hub","@farmer_ai_entry","@farmer_display_entry","@farmer_storage_entry","@farmer_notification_row","@farmer_connection_row","@owner_dashboard_entry","@prompt_row","@style_anchor"):
+            title={"@permission_row":"Accessibility permission","@permissions_hub":"Permissions & Connections","@farmer_ai_entry":"AI service","@farmer_display_entry":"Display & theme","@farmer_storage_entry":"Chat storage","@farmer_notification_row":"Notifications","@farmer_connection_row":"AI connection","@owner_dashboard_entry":"Admin Dashboard","@prompt_row":"Prompt","@style_anchor":"Adaptive"}[l]
             return v==title or v.startswith((title+"\n",title+", "))
         return v==l
     return any(hit(v,l) for v in (e.get("text",""),e.get("content-desc","")) for l in labels)
@@ -40,7 +40,7 @@ def find(root,p,labels):
         re.search(r"Ram Agro AI Phone Control[^\w]*(?:Off|On)\b",v) for v in vals))
     def legacy_row(title):
         return any(v==title or v.startswith((title+"\n",title+", ")) for v in vals)
-    farmer_rows=("@permissions_hub","All AGRO AI Features","@farmer_ai_entry","Language & appearance","@farmer_display_entry","Data & storage","@farmer_storage_entry","About")
+    farmer_rows=("@owner_dashboard_entry","@permissions_hub","All AGRO AI Features","@farmer_ai_entry","Language & appearance","@farmer_display_entry","Data & storage","@farmer_storage_entry","About")
     farmer_root=has("Settings") and sum(has(v) for v in farmer_rows)>=2 and not any(legacy_row(v) for v in ("Default Models","Providers","Characters","Add-ons","Plugins","Web Access","Skills","Lorebooks","Advanced Settings"))
     for l in labels:
         if l=="@settings_root":
@@ -50,6 +50,14 @@ def find(root,p,labels):
             if farmer_root: return True
         elif l=="@phone_card":
             if phone_card: return True
+        elif l=="@owner_dashboard_unconfigured":
+            # A visible Settings entry is not owner privilege. Require locked
+            # unconfigured route + explicit disabled browser action and sign-in.
+            parents={child:owner for owner in root.iter() for child in owner}
+            buttons=[e for e in root.iter("node") if local(e,p) and matches(e,["Open secure dashboard"])]
+            if (has("Admin Dashboard") and has("Owner dashboard not connected") and
+                has("Owner sign-in and multi-factor authentication are required on the separate dashboard.") and
+                not has("Settings") and len(buttons)==1 and not enabled(chain(buttons[0],parents))): return True
         elif l=="@farmer_permissions":
             if has("@permissions_hub") and has("Core permissions") and has("Choose only what you need. Photos use the Android chooser; no broad storage permission.") and not phone_card and not has("Accessibility permission","Legacy notification access"): return True
         elif l=="@farmer_permission_channels":
@@ -119,6 +127,10 @@ def find(root,p,labels):
             title=section_titles.get(l)
             if title and all(has(v) for v in ("Weather & Farm Tools","Weather options",title)) and not has("Search places","Enter a town instead"):
                 if l!="@weather_section_radar" or has("Not connected"): return True
+        elif l=="@weather_background_off":
+            if (all(has(v) for v in ("Background weather & alerts","Unavailable · choose a public town first","Choose public town","Close")) and
+                any("No background GPS" in v and "Open-Meteo" in v for v in vals) and
+                not has("Enable background forecasts","Background forecast schedule registered","Stop background forecasts","Automatic farm weather notices")): return True
         elif l=="@weather_picker":
             if has("Choose a location") and has("Town or village") and has("Search places") and has("Cancel"): return True
         elif l=="@weather_device_consent":
@@ -311,6 +323,10 @@ if cmd=="self-test":
                 "Ram Agro AI rounds the coordinates before sending them to Open-Meteo."),p,["@weather_device_consent"])
     assert not find(fixture("Use my location","Town or village","Search places","Cancel"),p,["@weather_device_consent"])
     assert find(fixture("Choose a location","Search places","Town or village","Cancel"),p,["@weather_picker"])
+    bgweather=("Background weather & alerts","Unavailable · choose a public town first","Choose public town","Close","Only the selected public town coordinates are sent to Open-Meteo. No background GPS.")
+    assert find(fixture(*bgweather),p,["@weather_background_off"])
+    assert not find(fixture(*bgweather,"Background forecast schedule registered"),p,["@weather_background_off"])
+    assert not find(fixture(*bgweather[:-1]),p,["@weather_background_off"])
     assert not find(fixture("Choose a location","Cancel"),p,["@weather_picker"])
     assert find(fixture("Crop Calendar","Kharif","Rabi","Zaid"),p,["@weather_calendar"])
     other=ET.SubElement(root_drawer,"node",{"package":"com.android.systemui","text":"01:01","bounds":"[0,0][100,20]"})
@@ -387,6 +403,15 @@ if cmd=="self-test":
     assert find(fixture("Permissions & Connections","Core connections","Notifications"),p,["@integration"])
     assert not find(fixture("Permissions & Connections","Core connections"),p,["@integration"])
     assert find(fixture("Permissions & Connections\n0 of 3 core ready"),p,["@permissions_hub"])
+    owner=fixture("Admin Dashboard","Owner dashboard not connected","Owner sign-in and multi-factor authentication are required on the separate dashboard.","Open secure dashboard")
+    owner_button=next(e for e in owner.iter("node") if e.get("text")=="Open secure dashboard")
+    owner_button.set("enabled","false")
+    assert find(owner,p,["@owner_dashboard_unconfigured"])
+    owner_button.set("enabled","true")
+    assert not find(owner,p,["@owner_dashboard_unconfigured"])
+    owner_button.set("enabled","false")
+    assert not find(fixture("Settings","Admin Dashboard","Owner dashboard not connected"),p,["@owner_dashboard_unconfigured"])
+    assert find(fixture("Settings","Admin Dashboard\nOwner dashboard not connected","@permissions_hub","Permissions & Connections"),p,["@farmer_settings_root"])
     assert find(fixture("App notifications","Current active Ram Agro AI notifications only (up to 100). Dismissed notifications are not retained here. Other apps are never read.","No active app notifications.","Notification settings"),p,["@app_notices"])
     assert not find(fixture("App notifications"),p,["@app_notices"])
     assert find(fixture("Characters","AGRO AI"),p,["@characters"])
@@ -534,8 +559,11 @@ tap_here() {
     "Skip") ui find "$LAST" "$app" @onboarding_name @wizard_notifications @wizard_location @wizard_camera @wizard_storage @wizard_battery @wizard_map || return 1 ;;
     "Continue") ui find "$LAST" "$app" @final_summary || return 1 ;;
     "Check previous app exit") ui find "$LAST" "$app" "About" || return 1 ;;
+    "View forecast") ui find "$LAST" "$app" @farmer_quick || return 1 ;;
+    "Background weather & alerts") ui find "$LAST" "$app" "Weather options" || return 1 ;;
+    "Close") ui find "$LAST" "$app" @weather_background_off || return 1 ;;
     "@farmer_notification_row"|"@farmer_connection_row") ui find "$LAST" "$app" @permissions_hub || return 1 ;;
-    "English"|"Skip intro"|"@permissions_hub"|"@farmer_ai_entry"|"@farmer_display_entry"|"@farmer_storage_entry"|"Manage connection"|"Manage key and diagnostics"|"Set up later"|"Manage key and connection diagnostics"|"Messages"|"Settings"|"Providers"|"NVIDIA NIM"|"@history_count"|"More Options"|"AI Power"|"Cancel"|"App notifications"|\
+    "English"|"Skip intro"|"@permissions_hub"|"@farmer_ai_entry"|"@farmer_display_entry"|"@farmer_storage_entry"|"@owner_dashboard_entry"|"Manage connection"|"Manage key and diagnostics"|"Set up later"|"Manage key and connection diagnostics"|"Messages"|"Settings"|"Providers"|"NVIDIA NIM"|"@history_count"|"More Options"|"AI Power"|"Cancel"|"App notifications"|\
     "Advanced Settings"|"Characters"|"Add-ons"|"Default Models"|"Plugins"|"Web Access"|\
     "Workspace"|"Chat Storage"|"About"|"Statistics"|"Imagine"|"Weather"|"Farm Tools"|"All AGRO AI Features"|"Reports"|"Scan"|"Tools"|"Profile"|"Choose a location"|"Weather options"|"Change location"|"Use my location"|"Enter a town instead"|"Next 12 hours"|"Next 24 hours"|"@permission_row"|"AGRO AI"|"@prompt_row"|"@style_anchor") ;;
     *) return 1;;
@@ -826,6 +854,15 @@ host_bottom_sweep() {
 }
 if [[ "$flavor" == stable ]]; then host_bottom_sweep; fi
 capture_named_scroll_section home-quick @farmer_quick @home || die home-quick "Both question modes, crop scanner and forecast required on Home"
+if [[ "$flavor" == stable ]]; then
+  deadline=$((deadline+25))
+  tap_from @farmer_quick "View forecast" && show home-direct-weather @weather_home ||
+    die home-direct-weather "Home forecast did not reach canonical Weather"
+  if ui find "$LAST" "$app" @weather_picker; then
+    die home-direct-weather "Home forecast opened an unsolicited GPS picker"
+  fi
+  back_expect @home || die home-direct-weather-return "Back did not return to original Home"
+fi
 capture_named_scroll_section home-scanner-tools @farmer_tools @home || die home-scanner-tools "Farm tools and crop calendar required after scrolling Home"
 # Restore Home's actual top without opening or transmitting anything.
 for home_up in 1 2 3 4 5; do
@@ -850,6 +887,9 @@ back_expect @home || die ai-power-return "Could not return to fresh chat"
 tap_from @home "Messages" && show conversation-drawer @drawer || die conversation-drawer "Verified drawer required"
 if [[ "$flavor" == stable ]]; then
   tap_here "Settings" && show settings @farmer_settings_root || die settings "Simplified farmer Settings were not verified"
+  deadline=$((deadline+25)) # bounded time for new passive owner route
+  seek_tap @farmer_settings_root "@owner_dashboard_entry" && show owner-dashboard @owner_dashboard_unconfigured || die owner-dashboard "Owner portal not connected or browser action not disabled"
+  back_expect @farmer_settings_root || die owner-dashboard-return "Owner dashboard Back did not return to Settings"
   seek_tap @farmer_settings_root "@farmer_display_entry" && show display-theme @farmer_display || die display-theme "Display & theme did not open"
   capture_background_replies
   back_expect @farmer_settings_root || die display-theme-return "Could not return to farmer Settings"
@@ -973,6 +1013,12 @@ for row in "Weather"; do
     show weather-device-consent @weather_picker || die weather-device-consent "Could not capture the disclosed one-step location picker"
     record weather-device-action PASS "Disclosed and uniquely actionable location button; no real location request from smoke test"
     tap_here Cancel && show weather-home @weather_home || die weather-picker-back "Could not return to native forecast without a location request"
+    if [[ "$flavor" == stable ]]; then
+      deadline=$((deadline+30))
+      tap_here "Weather options" && expect "Background weather & alerts" && tap_here "Background weather & alerts" &&
+        show weather-background-off @weather_background_off || die weather-background-off "Default-off consent panel or no-GPS disclosure was not verified"
+      tap_here Close && expect @weather_home || die weather-background-return "Could not close background forecast consent without side effects"
+    fi
     # The scroll traverses the canonical page, including viewports without
     # the initial brand/hourly anchors. Keep the persistent toolbar guard.
     seek_tap @weather_scaffold "Next 12 hours" && expect "Next 24 hours" && tap_here "Next 24 hours" &&

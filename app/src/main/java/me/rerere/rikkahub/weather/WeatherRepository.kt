@@ -4,6 +4,10 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 
 /** No account, precise device coordinates, trackers, API secret, or chat content. Public open-access plan is non-commercial and rate-limited. */
 internal object WeatherEndpoints {
@@ -58,7 +62,54 @@ internal fun WeatherSnapshot.ageAt(nowMs: Long): WeatherSnapshot? {
         !report.hasCurrentModelTime(nowMs)) copy(origin = WeatherOrigin.OfflineCache) else this
 }
 
-internal class WeatherRepository(private val wire: WeatherTransport, private val store: WeatherStore, private val clock: () -> Long = System::currentTimeMillis) {
+/** Share between host Home, Weather and the consent-bound background runner.
+ * Only one forecast request may run at a time. The queued caller revalidates its
+ * revision and cache after acquiring the lock, so a concurrent refresh can reuse
+ * the actual saved response. Never coalesce air quality or explicit town search. */
+internal class WeatherRequestCoordinator {
+    internal val mutex = Mutex()
+    private data class Failure(val selection: WeatherSelection, val issue: WeatherIssue,
+        val at: Long, val retryAt: Long, val count: Int)
+    private var failure: Failure? = null
+    private var rateLimit: Pair<Long, Long>? = null
+
+    // All methods below are called only while holding mutex.
+    internal fun blocked(selection: WeatherSelection, now: Long): WeatherIssue? {
+        rateLimit?.let { (at, until) ->
+            if (now >= at && now < until) return WeatherIssue.RateLimited
+            if (now < at || now >= until) rateLimit = null
+        }
+        return failure?.takeIf { it.selection == selection && now >= it.at && now < it.retryAt }?.issue
+    }
+
+    internal fun recordFailure(selection: WeatherSelection, issue: WeatherIssue, now: Long) {
+        val count = (failure?.takeIf { it.selection == selection && it.issue == issue && now >= it.at }
+            ?.count?.plus(1) ?: 1).coerceAtMost(6)
+        val base = when (issue) {
+            WeatherIssue.RateLimited -> 15 * 60_000L
+            WeatherIssue.InvalidData -> 5 * 60_000L
+            WeatherIssue.Service -> 60_000L
+            WeatherIssue.Network -> 30_000L
+        }
+        val wait = (base * (1L shl (count - 1))).coerceAtMost(60 * 60_000L)
+        failure = Failure(selection, issue, now, now + wait, count)
+        if (issue == WeatherIssue.RateLimited) rateLimit = now to (now + wait)
+    }
+    internal fun recordSuccess() {
+        failure = null
+        rateLimit = null
+    }
+}
+
+internal data class WeatherPlaceSearch(val places: List<WeatherPlace>, val offlineDirectory: Boolean)
+
+internal class WeatherRepository(
+    private val wire: WeatherTransport,
+    private val store: WeatherStore,
+    private val requests: WeatherRequestCoordinator = WeatherRequestCoordinator(),
+    private val localSearch: (String, String) -> List<WeatherPlace> = { _, _ -> emptyList() },
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
     companion object {
         private const val FRESH_MS = 15 * 60 * 1000L
         private const val MAX_OFFLINE_MS = 48 * 60 * 60 * 1000L
@@ -103,10 +154,19 @@ internal class WeatherRepository(private val wire: WeatherTransport, private val
     fun choose(place: WeatherPlace) = store.select(place)
     fun forget() = store.clear()
 
-    suspend fun search(query: String, language: String): List<WeatherPlace> {
-        val url = WeatherEndpoints.search(query, language) ?: return emptyList()
-        return try { WeatherJson.places(wire.read(url)) } catch (e: WeatherFailure) { throw e }
+    suspend fun search(query: String, language: String): List<WeatherPlace> = searchWithSource(query, language).places
+
+    /** Explicit query only; try the local public directory before the disclosed provider. */
+    suspend fun searchWithSource(query: String, language: String): WeatherPlaceSearch {
+        val term = query.trim().take(100)
+        val url = WeatherEndpoints.search(term, language) ?: return WeatherPlaceSearch(emptyList(), false)
+        val local = localSearch(term, language).filter {
+            it.id != Long.MAX_VALUE && !it.isApproximateWeatherArea()
+        }.distinctBy { it.id }.take(6)
+        if (local.isNotEmpty()) return WeatherPlaceSearch(local, true)
+        val remote = try { WeatherJson.places(wire.read(url)) } catch (e: WeatherFailure) { throw e }
         catch (e: IOException) { throw WeatherFailure(WeatherIssue.Network) }
+        return WeatherPlaceSearch(remote, false)
     }
 
     /** Separate explicit user gesture only, using the already selected public/coarse area.
@@ -122,7 +182,10 @@ internal class WeatherRepository(private val wire: WeatherTransport, private val
         return result
     }
 
-    suspend fun load(place: WeatherPlace, forceRefresh: Boolean = false, selected: WeatherSelection = selection()): WeatherSnapshot {
+    suspend fun load(place: WeatherPlace, forceRefresh: Boolean = false, selected: WeatherSelection = selection()): WeatherSnapshot =
+        requests.mutex.withLock { loadSerialized(place, forceRefresh, selected) }
+
+    private suspend fun loadSerialized(place: WeatherPlace, forceRefresh: Boolean, selected: WeatherSelection): WeatherSnapshot {
         val now = clock()
         if (selected.place != place || selection() != selected) throw WeatherFailure(WeatherIssue.InvalidData)
         val old = store.read()?.takeIf {
@@ -135,8 +198,16 @@ internal class WeatherRepository(private val wire: WeatherTransport, private val
             if (selection() != selected) throw WeatherFailure(WeatherIssue.InvalidData)
             return old
         }
+        requests.blocked(selected, now)?.let { issue ->
+            if (selection() != selected) throw WeatherFailure(WeatherIssue.InvalidData)
+            return old?.ageAt(now)?.copy(origin = WeatherOrigin.OfflineCache, refreshIssue = issue)
+                ?: throw WeatherFailure(issue)
+        }
         try {
+            coroutineContext.ensureActive()
+            if (selection() != selected) throw WeatherFailure(WeatherIssue.InvalidData)
             val raw = wire.read(WeatherEndpoints.forecast(place))
+            coroutineContext.ensureActive()
             val report = WeatherJson.forecast(raw)
             val received = clock()
             if (!report.hasCurrentModelTime(received)) throw WeatherFailure(WeatherIssue.InvalidData)
@@ -144,11 +215,13 @@ internal class WeatherRepository(private val wire: WeatherTransport, private val
             if (selection() != selected) throw WeatherFailure(WeatherIssue.InvalidData)
             if (!store.writeIfCurrent(StoredWeather(place, received, raw), selected))
                 throw WeatherFailure(WeatherIssue.InvalidData)
+            requests.recordSuccess()
             return WeatherSnapshot(place, report, received, WeatherOrigin.Network)
         } catch (e: CancellationException) { throw e }
         catch (e: IOException) {
             if (selection() != selected) throw WeatherFailure(WeatherIssue.InvalidData)
             val issue = (e as? WeatherFailure)?.issue ?: WeatherIssue.Network
+            requests.recordFailure(selected, issue, clock())
             return old?.ageAt(clock())?.copy(origin = WeatherOrigin.OfflineCache, refreshIssue = issue) ?: throw WeatherFailure(issue)
         }
     }

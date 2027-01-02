@@ -151,8 +151,9 @@ class FarmToolsNavigationTest {
         ui.onNodeWithTag("farm_home_list").performScrollToNode(hasTestTag("farm_home_map_card"))
         ui.onNodeWithTag("farm_home_map_card").assertHasClickAction().performClick()
         ui.onNodeWithTag("farm_route_farms").assertExists()
-        ui.onNodeWithTag("farm_diary_list").performScrollToNode(hasTestTag("farm_inline_map_section"))
-        ui.onNodeWithTag("farm_inline_map_section").assertExists()
+        // Field Map opens its canonical combined page with the map already visible.
+        ui.onNodeWithTag("farm_inline_map_section").assertIsDisplayed()
+        ui.onNodeWithTag("farm_map_panel").assertIsDisplayed()
         ui.runOnUiThread { ui.activity.onBackPressedDispatcher.onBackPressed() }
         ui.onNodeWithTag("farm_route_home").assertExists()
         ui.onNodeWithTag("farm_home_list").performScrollToNode(hasTestTag("farm_home_service_mandi"))
@@ -338,6 +339,18 @@ class FarmToolsNavigationTest {
     @Test fun typedCalendarDirectEntryShowsCalendar() = assertTypedEntry(FarmEntry.CropCalendar) {
         ui.onNode(hasText("Crop Calendar", substring = false) or hasText("फसल कैलेंडर", substring = false)).assertIsDisplayed()
         ui.onNode(hasText("Manage farms and sowing dates", substring = false) or hasText("खेत और बुवाई की तिथियाँ सँभालें", substring = false)).assertIsEnabled()
+    }
+
+    @Test fun typedFieldMapDirectEntryShowsExactlyOneCanonicalMapWithoutNewPermission() = assertTypedEntry(FarmEntry.FieldMap) {
+        // No scroll action before these assertions: the direct entry must not display farms first.
+        ui.onNodeWithTag("farm_inline_map_section").assertIsDisplayed()
+        ui.onNodeWithTag("farm_map_panel").assertIsDisplayed()
+        ui.onAllNodesWithTag("farm_inline_map_section").assertCountEquals(1)
+        ui.onNodeWithTag("map_online_toggle").assertHasClickAction()
+        ui.onNodeWithTag("farm_diary_list").performScrollToNode(hasTestTag("farms_section_heading"))
+        ui.onNodeWithTag("farms_section_heading").assertIsDisplayed()
+        ui.onNodeWithTag("farm_diary_list").performScrollToNode(hasTestTag("farm_inline_map_section"))
+        ui.onNodeWithTag("farm_map_panel").assertIsDisplayed()
     }
 
     @Test fun typedDiaryDirectEntryShowsDiaryForm() = assertTypedEntry(FarmEntry.FarmDiary) {

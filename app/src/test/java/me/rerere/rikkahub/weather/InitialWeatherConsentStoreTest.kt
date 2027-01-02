@@ -133,4 +133,19 @@ class InitialWeatherConsentStoreTest {
         assertFalse(WeatherAndroid.chooseInitialLocation(context, area, first))
         assertTrue(WeatherAndroid.chooseInitialLocation(context, area, next))
     }
+    @Test fun wizardOneShotConsentCannotReplayAfterTimeoutAndCanBeRetriedOnlyByNewAction() {
+        val now = 1_000_000L
+        WeatherAndroid.allowInitialLocation(context, now, maxAttempts = 1)
+        val first = requireNotNull(WeatherAndroid.claimInitialLocation(context, true, now))
+        WeatherAndroid.releaseInitialLocation(context, first)
+        assertNull(WeatherAndroid.claimInitialLocation(context, true, now + 60_000L))
+        WeatherAndroid.allowInitialLocation(context, now + 61_000L, maxAttempts = 1)
+        val second = requireNotNull(WeatherAndroid.claimInitialLocation(context, true, now + 61_000L))
+        val area = approximateWeatherPlace(27.123, 76.678, "Current area")!!
+        assertFalse(WeatherAndroid.chooseInitialLocation(context, area, first))
+        assertTrue(WeatherAndroid.chooseInitialLocation(context, area, second))
+        assertEquals(area, WeatherAndroid.repository(context).selectedPlace())
+        assertNull(WeatherAndroid.claimInitialLocation(context, true, now + 122_000L))
+    }
+
 }

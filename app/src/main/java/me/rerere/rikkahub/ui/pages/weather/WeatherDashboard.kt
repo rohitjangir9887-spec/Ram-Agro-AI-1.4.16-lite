@@ -40,9 +40,11 @@ import java.util.Locale
     state: ForecastUi, hours:Int, setHours:(Int)->Unit, locale:Locale, use24:Boolean,
     choose:()->Unit, refresh:()->Unit, open:(WeatherDetail,Int)->Unit,
     loadAirQuality: () -> Unit = {},
+    backgroundSettings: (@Composable () -> Unit)? = null,
 ) {
     val snapshot = state.snapshot?.takeIf { it.place == state.place }
     val data = snapshot?.report
+    val forecastPending = state.place != null && data == null && state.isForecastPending
     val nowMs = rememberDaylightNow()
     val aqi = state.airQuality?.takeIf { it.hasCurrentModelTime(nowMs) && state.place != null }
     val days = data?.days.orEmpty()
@@ -54,7 +56,8 @@ import java.util.Locale
     val today = days.firstOrNull { it.date == data?.now?.time?.toLocalDate() }
     val first = data?.let(::forecastAtHour)
     val uv = first?.uvIndex
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=12.dp),
+    CompositionLocalProvider(LocalForecastWindowPending provides forecastPending) {
+    Column(Modifier.fillMaxSize().testTag("canonical_weather_dashboard").verticalScroll(rememberScrollState()).padding(horizontal=12.dp),
         verticalArrangement=Arrangement.spacedBy(10.dp)) {
         // Preserve the existing native weather page typography, toolbar and card system.
         Column(Modifier.padding(start=9.dp,top=5.dp,bottom=1.dp)) {
@@ -73,9 +76,13 @@ import java.util.Locale
                         Icon(Icons.Rounded.KeyboardArrowDown,null,Modifier.size(18.dp),tint=muted)
                     }
                 }
+                state.place?.let { place ->
+                    Hint(stringResource(if (place.isApproximateWeatherArea()) R.string.wx_bg_saved_approximate
+                        else R.string.wx_bg_saved_public), Modifier.testTag("weather_saved_location_source"))
+                }
                 // The no-place guidance belongs beside the location action, not below
                 // the full metric grid where it is hidden on small phones.
-                if (state.place == null) WeatherStatus(state.copy(snapshot = null), choose, refresh)
+                if (state.place == null || forecastPending) WeatherStatus(state.copy(snapshot = null), choose, refresh)
                 val nightOrDayArt = LocalDarkMode.current && data?.now?.isDay != null
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))) {
                     if (nightOrDayArt) WeatherFarmBackdrop(Modifier.matchParentSize(), data?.now?.isDay)
@@ -86,7 +93,7 @@ import java.util.Locale
                                 style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Bold)
                             Text(if (data!=null) measure(data.now.temperatureC,"°C",locale,0) else "—",
                                 color=ink,fontSize=37.sp,lineHeight=43.sp,fontWeight=FontWeight.Bold)
-                            Text(stringResource(data?.now?.condition?.label()?:R.string.wx_no_live),
+                            if (!forecastPending) Text(stringResource(data?.now?.condition?.label()?:R.string.wx_no_live),
                                 color=ink,style=MaterialTheme.typography.titleSmall)
                             if (data?.now?.feelsLikeC != null) Hint(stringResource(R.string.wx_unified_feels,
                                 measure(data.now.feelsLikeC,"°C",locale,0)))
@@ -133,12 +140,13 @@ import java.util.Locale
                             " · "+stringResource(R.string.wx_gust)+" "+measure(now.windGustKmh," km/h",locale))
                     }
                 }
-                if (state.place != null) {
+                if (state.place != null && !forecastPending) {
                     HorizontalDivider(color=border)
                     WeatherStatus(state.copy(snapshot = snapshot), choose, refresh)
                 }
             }
         }
+        backgroundSettings?.invoke()
         SunMoonSection(state,data,nowMs,locale,use24,open)
         HourlyForecastSection(data,aqi,hours,setHours,locale,use24,open)
         DaypartsSection(data,aqi,locale,use24)
@@ -146,7 +154,7 @@ import java.util.Locale
         SelectedDaySection(data,selected,aqi,locale,use24,open)
         WaterBalanceSection(data,locale)
         SoilProfileSection(data,locale,open)
-        PlantingSection(snapshot,nowMs,locale)
+        PlantingSection(snapshot,nowMs,locale,state.place)
         // Keep original planning and safe farm-tool detail actions accessible within
         // the canonical weather page. The mascot animation is reused, not replaced.
         WxCard(Modifier.fillMaxWidth()) {
@@ -172,6 +180,7 @@ import java.util.Locale
             Text(stringResource(R.string.wx_about),textAlign=TextAlign.Center)
         }
         Spacer(Modifier.height(8.dp))
+    }
     }
 }
 @Composable internal fun dayLabel(date:LocalDate,today:LocalDate,locale:Locale)=when(date) {

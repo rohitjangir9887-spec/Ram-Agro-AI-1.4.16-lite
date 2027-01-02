@@ -65,6 +65,10 @@
     <string name="wizard_loc_title">Instant Weather Location</string>
     <string name="wizard_loc_desc">Automatically find your local area for instant weather, rain forecasts and spray guidance. Rounded area only — no background tracking.</string>
     <string name="wizard_loc_finding">Finding your local weather area…</string>
+    <string name="wizard_loc_continue_hint">Tap Next to continue setup while this one-time search runs.</string>
+    <string name="wizard_loc_continue_status">Finding the weather area while setup continues…</string>
+    <string name="wizard_loc_cancelled">Location search cancelled. Retry or choose a town anytime.</string>
+    <string name="wizard_loc_search_stopped">Location search stopped when setup left the foreground. Retry in Weather.</string>
     <string name="wizard_loc_found">Local weather area saved</string>
     <string name="wizard_loc_failed_turn_on">Location service is off. Turn on GPS or pick your town in Weather anytime.</string>
     <string name="wizard_cam_title">Camera for Crop Scan</string>

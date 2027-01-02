@@ -67,7 +67,7 @@ fun NotificationsScreen(vm: MainViewModel, lang: String, onBack: () -> Unit) {
             item {
                 RaCard {
                     Text(if (en) "On-device notices only" else "केवल स्थानीय सूचनाएँ", fontWeight = FontWeight.Bold, color = c.text)
-                    Text(if (en) "Weather notices are checked only on a visible forecast refresh, not scheduled or official government alerts. The local inbox can contain notices even when Android delivery is blocked." else "मौसम सूचनाएँ केवल खुले पेज पर पूर्वानुमान अपडेट के समय जाँची जाती हैं, निर्धारित या सरकारी चेतावनी नहीं हैं। Android सूचना बंद होने पर भी स्थानीय सूची में सूचना रह सकती है।", color = c.textMuted, fontSize = 12.sp)
+                    Text(if (en) "This switch controls visible refresh notices only. Automatic town notices require separate opt-in in Weather. All notices are regional model estimates, not government warnings. Inbox entries do not prove Android delivered them." else "यह विकल्प केवल खुले पेज के रिफ्रेश पर सूचना देता है। स्वचालित नगर सूचना के लिए मौसम पेज पर अलग सहमति दें। सूचनाएँ क्षेत्रीय मॉडल अनुमान हैं, सरकारी चेतावनी नहीं। सूची में होने से Android वितरण सिद्ध नहीं होता।", color = c.textMuted, fontSize = 12.sp)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         Text(if (en) "Weather notice preference" else "मौसम सूचना विकल्प", modifier = Modifier.weight(1f), color = c.text)
                         Switch(checked = prefs.weatherAlert, onCheckedChange = { vm.toggleWeatherAlert() })
@@ -114,6 +114,17 @@ fun NotificationsScreen(vm: MainViewModel, lang: String, onBack: () -> Unit) {
                                 Text(n.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = c.text)
                                 Spacer(Modifier.height(2.dp))
                                 Text(n.body, fontSize = 12.5.sp, color = c.text2)
+                                if (n.type.startsWith("weather")) {
+                                    val receipt = when (n.type) {
+                                        "weather_requested" -> if (en) "Android post requested · receipt unconfirmed" else "Android को भेजने का अनुरोध · प्राप्ति की पुष्टि नहीं"
+                                        "weather_quiet" -> if (en) "Inbox only · quiet hours" else "केवल सूची · शांत समय"
+                                        "weather_suppressed" -> if (en) "Inbox only · delivery blocked" else "केवल सूची · वितरण बंद"
+                                        "weather_failed" -> if (en) "Inbox only · post failed" else "केवल सूची · भेजना विफल"
+                                        "weather_pending", "weather_post_unknown" -> if (en) "Inbox · post status unknown" else "सूची · भेजने की स्थिति अज्ञात"
+                                        else -> if (en) "Inbox · receipt unconfirmed" else "सूची · प्राप्ति की पुष्टि नहीं"
+                                    }
+                                    Text("$receipt · ${n.createdAt}", style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+                                }
                             }
                         }
                     }

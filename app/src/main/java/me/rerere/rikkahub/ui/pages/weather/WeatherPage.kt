@@ -26,8 +26,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ramagro.ai.FarmInlineReplyController
 import com.ramagro.ai.ui.screens.FarmInlineReplyOverlay
 import com.ramagro.ai.ui.screens.FarmInlineWeatherAskDock
+import com.ramagro.ai.ui.screens.ScheduledWeatherAlertControls
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.ui.motion.LocalMotionPolicy
@@ -55,6 +59,7 @@ import java.time.format.FormatStyle
     var dayIndex by rememberSaveable { mutableIntStateOf(0) }
     var hours by rememberSaveable { mutableIntStateOf(12) }
     var city by rememberSaveable { mutableStateOf(false) }
+    var publicTownOnly by rememberSaveable { mutableStateOf(false) }
     // An unset place shows the real Choose location action. Never reopen a modal
     // automatically after a denial, timeout, cancellation, or entering Weather again.
     var forget by rememberSaveable { mutableStateOf(false) }
@@ -63,6 +68,58 @@ import java.time.format.FormatStyle
     var menu by remember { mutableStateOf(false) }
     var moon by rememberSaveable { mutableStateOf(false) }
     var autoLocating by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var backgroundReview by remember { mutableStateOf<WeatherSelection?>(null) }
+    var backgroundSelection by remember(context) { mutableStateOf(WeatherAndroid.repository(context).selection()) }
+    var backgroundState by remember(context) { mutableStateOf(runCatching {
+        WeatherBackgroundSync.state(context)
+    }.getOrDefault(WeatherBackgroundState.SchedulerUnavailable)) }
+    var backgroundGrant by remember(context) { mutableStateOf<WeatherBackgroundGrant?>(
+        runCatching { WeatherBackgroundSync.currentGrant(context) }.getOrNull()) }
+    var backgroundBusy by remember { mutableStateOf(false) }
+
+    fun reloadBackgroundStatus() {
+        backgroundSelection = WeatherAndroid.repository(context).selection()
+        backgroundState = runCatching { WeatherBackgroundSync.state(context) }
+            .getOrDefault(WeatherBackgroundState.SchedulerUnavailable)
+        backgroundGrant = runCatching { WeatherBackgroundSync.currentGrant(context) }.getOrNull()
+    }
+    val openBackgroundSettings: () -> Unit = {
+        reloadBackgroundStatus()
+        // Capture the exact reviewed selection revision, not just its label.
+        backgroundReview = backgroundSelection
+    }
+    val openLocationPicker: () -> Unit = { publicTownOnly = false; vm.resetSearch(); city = true }
+    fun setBackgroundEnabled(enabled: Boolean, expected: WeatherSelection) {
+        if (backgroundBusy) return
+        backgroundBusy = true
+        scope.launch {
+            try {
+                backgroundState = WeatherBackgroundSync.setEnabled(context, enabled, expected)
+                reloadBackgroundStatus()
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                backgroundState = WeatherBackgroundState.SchedulerUnavailable
+                backgroundGrant = null
+            } finally { backgroundBusy = false }
+        }
+    }
+    LaunchedEffect(lifecycle, context, state.place, backgroundReview != null) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // Registration status, not network/notification delivery. No transport calls.
+            do {
+                reloadBackgroundStatus()
+                if (backgroundReview == null && backgroundState != WeatherBackgroundState.Pending) break
+                delay(1_500L)
+            } while (true)
+        }
+    }
+    LaunchedEffect(lifecycle, context) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // Surface a fresh worker cache without starting another network refresh.
+            WeatherAndroid.observeForecastChanges(context).collect { vm.observeSavedForecast() }
+        }
+    }
     // ViewModel generation is cancelled whenever this screen leaves the foreground.
     // Picker state must not accidentally start a duplicate forecast refresh.
     LaunchedEffect(lifecycle) {
@@ -74,8 +131,8 @@ import java.time.format.FormatStyle
             finally { vm.stopVisibleWork() }
         }
     }
-    LaunchedEffect(lifecycle, context, city, forget, rename) {
-        if (!city && !forget && !rename) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+    LaunchedEffect(lifecycle, context, city, forget, rename, backgroundReview != null) {
+        if (!city && !forget && !rename && backgroundReview == null) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val source = AndroidWeatherLocation(context.applicationContext)
             // No automatic permission request: only a disclosed, already-granted initial
             // area selection can be claimed here, and only while this page is visible.
@@ -111,7 +168,7 @@ import java.time.format.FormatStyle
             else -> { detail = null }
         }
     }
-    BackHandler(enabled = (moon || detail != null) && !city && !forget, onBack = back)
+    BackHandler(enabled = (moon || detail != null) && !city && !forget && backgroundReview == null, onBack = back)
     Scaffold(containerColor = paper, contentColor = ink, bottomBar = {
         if (replyController.available) {
             // The Dock owns its editable review sheet; keep it composed while that sheet's
@@ -144,8 +201,9 @@ import java.time.format.FormatStyle
                 Box {
                     IconButton(onClick={ menu=true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.wx_menu), tint=ink) }
                     DropdownMenu(expanded=menu, onDismissRequest={menu=false}) {
-                        DropdownMenuItem(text={Text(stringResource(R.string.wx_change))},onClick={menu=false;vm.resetSearch();city=true})
-                        DropdownMenuItem(text={Text(stringResource(R.string.wx_refresh))},enabled=state.place!=null && !state.loading,
+                        DropdownMenuItem(text={Text(stringResource(R.string.wx_change))},onClick={menu=false;openLocationPicker()})
+                        DropdownMenuItem(text={Text(stringResource(R.string.wx_bg_title))},onClick={menu=false;openBackgroundSettings()})
+                        DropdownMenuItem(text={Text(stringResource(R.string.wx_refresh))},enabled=state.place!=null && !state.isForecastPending,
                             onClick={menu=false;vm.refresh()})
                         DropdownMenuItem(text={Text(stringResource(R.string.wx_moon_title))},onClick={menu=false;moon=true})
                         DropdownMenuItem(text={Text(stringResource(R.string.wx_source))},onClick={menu=false;moon=false;go(WeatherDetail.Sources,0)})
@@ -168,17 +226,18 @@ import java.time.format.FormatStyle
             val duration = if (LocalMotionPolicy.current.reduceMotion) 0 else 170
             if (moon) MoonWeatherDetail(state, locale, use24,
                 selectedDate = if (detail == WeatherDetail.Day) state.snapshot?.report?.days?.getOrNull(dayIndex)?.date else null,
-                onChoose = { vm.resetSearch(); city = true }, modifier = Modifier.fillMaxSize())
+                onChoose = openLocationPicker, modifier = Modifier.fillMaxSize())
             else Crossfade(targetState=detail, modifier=Modifier.fillMaxSize(),
                 animationSpec=tween(duration), label="weather_detail") { shown ->
                 if (shown == null) holder.SaveableStateProvider("dashboard") {
-                    ForecastDashboard(visibleForecastState,hours,{hours=it},locale,use24,{vm.resetSearch();city=true},vm::refresh,go,
-                        loadAirQuality = vm::loadAirQuality)
+                    ForecastDashboard(visibleForecastState,hours,{hours=it},locale,use24,openLocationPicker,vm::refresh,go,
+                        loadAirQuality = vm::loadAirQuality,
+                        backgroundSettings = { WeatherBackgroundSettingsLink(backgroundState, openBackgroundSettings) })
                 } else holder.SaveableStateProvider(shown.name + if (shown==WeatherDetail.Day) dayIndex else "") {
                     if (shown == WeatherDetail.Sun) Column(Modifier.fillMaxSize()) {
                         TextButton(onClick = { moon = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.wx_moon_title)) }
-                        Box(Modifier.weight(1f)) { WeatherDetails(shown,dayIndex,state,hours,{hours=it},locale,use24,{vm.resetSearch();city=true},go) }
-                    } else WeatherDetails(shown,dayIndex,state,hours,{hours=it},locale,use24,{vm.resetSearch();city=true},go)
+                        Box(Modifier.weight(1f)) { WeatherDetails(shown,dayIndex,state,hours,{hours=it},locale,use24,openLocationPicker,go) }
+                    } else WeatherDetails(shown,dayIndex,state,hours,{hours=it},locale,use24,openLocationPicker,go)
                 }
             }
             FarmInlineReplyOverlay(replyController, farmReplyLanguage)
@@ -186,9 +245,38 @@ import java.time.format.FormatStyle
     }
     if (city) WeatherPlacePicker(
         results = results, language = locale.language, search = vm::search, reset = vm::resetSearch,
-        onDismiss = { city = false; vm.resetSearch() },
-        onChoose = { place -> WeatherAndroid.cancelInitialLocation(context); vm.choose(place); city = false },
+        onDismiss = { city = false; publicTownOnly = false; vm.resetSearch() },
+        onChoose = { place -> WeatherAndroid.cancelInitialLocation(context); vm.choose(place); city = false; publicTownOnly = false },
+        allowDeviceLocation = !publicTownOnly,
     )
+    backgroundReview?.let { reviewed ->
+        val grant = backgroundGrant?.takeIf {
+            it.selectionRevision == reviewed.revision && it.publicPlaceId == reviewed.place?.id
+        }
+        WeatherBackgroundSettingsDialog(
+            state = backgroundState,
+            reviewedPlaceLabel = reviewed.place?.let { displayWeatherPlace(it, locale.language) },
+            hasPublicTown = reviewed.hasPublicBackgroundTown(),
+            reviewCurrent = reviewed == backgroundSelection,
+            busy = backgroundBusy,
+            onEnable = { setBackgroundEnabled(true, reviewed) },
+            onDisable = { setBackgroundEnabled(false, reviewed) },
+            onChoosePublicTown = {
+                backgroundReview = null
+                publicTownOnly = true
+                vm.resetSearch(); city = true
+            },
+            onClose = { backgroundReview = null },
+            alertControls = {
+                ScheduledWeatherAlertControls(
+                    publicTownId = grant?.publicPlaceId?.toString(),
+                    generation = grant?.generation,
+                    language = farmReplyLanguage,
+                    syncEnabled = grant != null && backgroundState == WeatherBackgroundState.Enabled,
+                )
+            },
+        )
+    }
     if (rename) AlertDialog(onDismissRequest={rename=false}, title={Text(stringResource(R.string.wx_rename_area))},
         text={ Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.wx_rename_hint))
@@ -207,7 +295,7 @@ import java.time.format.FormatStyle
 @Composable internal fun WeatherStatus(state: ForecastUi, onChoose: ()->Unit, onRetry:(()->Unit)?=null) {
     val snap=state.snapshot
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        if (state.loading) {
+        if (state.isForecastPending) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Hint(stringResource(R.string.wx_refreshing))
         }
@@ -221,7 +309,7 @@ import java.time.format.FormatStyle
             snap.refreshIssue?.let { Hint(stringResource(it.label())) }
         } else if (state.place==null) {
             Hint(stringResource(R.string.wx_choose_hint))
-        } else if (!state.loading && state.issue!=null) {
+        } else if (!state.isForecastPending && state.issue!=null) {
             Hint(stringResource(state.issue.label()))
             if (onRetry!=null) OutlinedButton(onClick=onRetry){Text(stringResource(R.string.wx_retry))}
         }

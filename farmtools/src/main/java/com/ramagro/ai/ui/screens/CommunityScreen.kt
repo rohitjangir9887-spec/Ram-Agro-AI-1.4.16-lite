@@ -34,6 +34,7 @@ import com.ramagro.ai.ui.theme.AgroTheme
 fun CommunityScreen(
     vm: MainViewModel,
     lang: String,
+    publicAreaLabel: String = "",
     onBack: () -> Unit
 ) {
     val c = AgroTheme.colors
@@ -143,6 +144,12 @@ fun CommunityScreen(
                                 modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(10.dp))
                             )
                         }
+                        Text(if (publicAreaLabel.isBlank()) {
+                            if (en) "No location will be saved." else "स्थान नहीं सहेजेंगे।"
+                        } else {
+                            if (en) "Local note public town: $publicAreaLabel · stays on this phone."
+                            else "स्थानीय नोट का सार्वजनिक नगर: $publicAreaLabel · फ़ोन पर ही रहेगा।"
+                        }, style = MaterialTheme.typography.bodySmall, color = c.text2)
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PrimaryButton(
@@ -161,7 +168,7 @@ fun CommunityScreen(
                                 compact = true,
                                 onClick = {
                                     if (newTitle.isNotBlank()) {
-                                        vm.addCommunityPost(newCrop, newTitle, newBody, newPhoto)
+                                        vm.addCommunityPost(newCrop, newTitle, newBody, newPhoto, publicAreaLabel)
                                         newTitle = ""
                                         newBody = ""
                                         newPhoto = ""

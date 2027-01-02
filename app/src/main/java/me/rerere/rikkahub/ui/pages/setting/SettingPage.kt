@@ -207,6 +207,15 @@ fun SettingPage(
                 }
             }
 
+            // This entry never grants owner access: actual identity and MFA live on the separate server.
+            item("owner_dashboard") {
+                OwnerDashboardSettingsEntry(
+                    configuredUrl = me.rerere.rikkahub.BuildConfig.OWNER_DASHBOARD_URL,
+                    contentPadding = mainSettingItemPadding,
+                    onClick = { navController.navigate(Screen.SettingOwnerDashboard) { launchSingleTop = true } },
+                )
+            }
+
             // Agriculture & Weather Section
             item("agriculture") {
                 SettingsGroup(title = stringResource(R.string.settings_group_agriculture)) {
@@ -237,6 +246,9 @@ fun SettingPage(
                         contentPadding = mainSettingItemPadding,
                         onClick = { navController.navigate(Screen.SettingModels) })
                 }
+            }
+            if (!me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) item("smart_scan_settings") {
+                SmartScanSettingsSection()
             }
             if (me.rerere.rikkahub.FarmerEditionPolicy.legacyIntegrationEnabled) item("models_services") {
                 SettingsGroup(title = stringResource(R.string.setting_page_model_and_services)) {

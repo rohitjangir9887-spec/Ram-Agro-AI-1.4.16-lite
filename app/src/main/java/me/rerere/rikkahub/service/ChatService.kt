@@ -1323,6 +1323,8 @@ class ChatService(
         messageId: Uuid,
     ): Conversation? {
         val currentConversation = ensureConversationLoaded(conversationId) ?: return null
+        // A copied attachment has a new identity; never let the fork inherit local-photo consent.
+        if (me.rerere.rikkahub.service.scanner.SmartScanJobs.get(context).hasLocalScan(conversationId)) return null
         val forkConversation = withContext(Dispatchers.IO) {
             buildForkConversationSnapshot(
                 conversation = currentConversation,
@@ -1338,6 +1340,7 @@ class ChatService(
         conversationId: Uuid,
         messageId: Uuid,
     ) {
+        if (messageId == conversationId) stopSmartScanTextOverview(conversationId)
         generationTasks.mutate(conversationId) {
             val currentConversation = ensureConversationLoaded(conversationId) ?: return@mutate
             val message = currentConversation.messageNodes
@@ -1519,7 +1522,7 @@ class ChatService(
             role = MessageRole.USER,
             parts = listOf(UIMessagePart.Text(request), UIMessagePart.Image(imageUrl)),
         )
-        val conversation = Conversation.ofId(requestId, assistantId, listOf(user.toMessageNode()))
+        val conversation = Conversation.ofId(requestId, assistantId, listOf(user.toMessageNode())).copy(title = request.take(60), enabledLorebookIds = emptySet(), enabledAdditionalContextIds = emptySet())
         // The repository verifies the actual attachment metadata and commits references plus
         // conversation in one Room transaction. Before this point nothing may reach NVIDIA.
         val committed = withContext(Dispatchers.IO) {
@@ -1548,6 +1551,62 @@ class ChatService(
                 _errorFlow.emit(failure)
             }
         }
+    }
+
+    private val smartScanTextJobs = java.util.concurrent.ConcurrentHashMap<Uuid, Job>()
+
+    /** One explicitly reviewed text turn, separate in-memory context, result mirrored to original receipt. */
+    internal fun startSmartScanTextOverview(
+        id: Uuid, revision: Long, token: String, reviewed: String, assistantId: Uuid,
+    ): Boolean {
+        if (!com.ramagro.ai.FarmAskDraftContract.validQuestion(reviewed)) return false
+        val jobs = me.rerere.rikkahub.service.scanner.SmartScanJobs.get(context)
+        val temporary = Uuid.random()
+        val task = appScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            var result: String? = null
+            addConversationReference(temporary, scheduleMemoryMaintenance = false)
+            try {
+                val current = jobs.checkedLocalResult(id, revision) ?: error("Scan receipt changed")
+                check(current.overviewToken == token &&
+                    current.overviewPhase == me.rerere.rikkahub.service.scanner.SmartScanOverviewPhase.RUNNING)
+                val settings = settingsStore.settingsFlow.first { !it.init }
+                val target = me.rerere.rikkahub.ui.activity.resolveConfirmedFarmPhotoAssistant(settings)
+                check(target?.id == assistantId) { "Text provider changed" }
+                val turn = UIMessage(role = MessageRole.USER, parts = listOf(UIMessagePart.Text(reviewed)))
+                val isolated = Conversation.ofId(temporary, assistantId, listOf(turn.toMessageNode()))
+                    .copy(enabledLorebookIds = emptySet(), enabledAdditionalContextIds = emptySet())
+                setConversationPersistenceMode(temporary, ChatPersistenceMode.TEMPORARY)
+                saveConversation(temporary, isolated, preserveConsolidation = true)
+                handleMessageComplete(temporary, suppressCompletionNotification = true,
+                    isolatedFarmQuestion = true, onIsolatedAnswer = { result = it })
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Report actual failure on the receipt card; never synthesize an answer. */ }
+            finally {
+                withContext(NonCancellable) {
+                    try {
+                        jobs.completeTextOverview(id, revision, token, result)
+                    } catch (_: Exception) {
+                        // Conditional exact token cancellation cannot modify a newer/committed result.
+                        runCatching { jobs.cancelTextOverview(id, revision, token) }
+                    }
+                    finally {
+                        removeConversationReference(temporary, scheduleMemoryMaintenance = false)
+                        cleanupConversation(temporary)
+                    }
+                }
+            }
+        }
+        if (smartScanTextJobs.putIfAbsent(id, task) != null) {
+            task.cancel()
+            return false
+        }
+        task.invokeOnCompletion { smartScanTextJobs.remove(id, task) }
+        task.start()
+        return true
+    }
+
+    internal fun stopSmartScanTextOverview(id: Uuid) {
+        smartScanTextJobs[id]?.cancel()
     }
 
     fun sendMessage(
@@ -1855,7 +1914,13 @@ class ChatService(
         suppressCompletionNotification: Boolean = false,
         assistantRegeneration: AssistantRegenerationContext? = null,
         isolatedFarmQuestion: Boolean = false,
+        onIsolatedAnswer: ((String) -> Unit)? = null,
     ) {
+        // Local scan receipts are never sent by incidental composer, retry or regeneration actions.
+        if (!me.rerere.rikkahub.service.scanner.SmartScanJobs.get(context).maySendReviewedPhoto(conversationId)) {
+            _errorFlow.emit(IllegalStateException("Review and authorize this photo before online analysis."))
+            return
+        }
         val settings = settingsStore.settingsFlow.first()
 
         // Track generation start time for tokens/sec calculation
@@ -2173,7 +2238,12 @@ class ChatService(
             }?.let { proof?.persistedFinalReply(it.id) }
 
             // A question-only farm handoff must not trigger title/suggestion/summary provider calls.
-            if (isolatedFarmQuestion) return@onSuccess
+            if (isolatedFarmQuestion) {
+                finalConversation.currentMessages.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }
+                    ?.parts?.filterIsInstance<UIMessagePart.Text>()?.joinToString("\n") { it.text }
+                    ?.takeIf { it.isNotBlank() }?.let { onIsolatedAnswer?.invoke(it) }
+                return@onSuccess
+            }
             addConversationReference(conversationId) // 添加引用
             appScope.launch {
                 coroutineScope {
@@ -2602,6 +2672,7 @@ class ChatService(
         conversation: Conversation,
         force: Boolean = false
     ) {
+        if (me.rerere.rikkahub.service.scanner.SmartScanJobs.get(context).hasLocalScan(conversationId)) return
         val shouldGenerate = when {
             force -> true
             conversation.title.isBlank() -> true
@@ -2774,6 +2845,7 @@ class ChatService(
         conversation: Conversation,
         preserveConsolidation: Boolean = false,
     ) {
+        if (me.rerere.rikkahub.service.scanner.SmartScanJobs.get(context).hasLocalScan(conversationId)) return
         runCatching {
             val settings = settingsStore.settingsFlow.first()
             val model = settings.findModelById(settings.suggestionModelId) ?: return
@@ -2826,7 +2898,10 @@ class ChatService(
      * Stops generation and blocks persist/re-insert for [conversationId]. Used by delayed
      * assistant wipe so a streaming checkpoint cannot resurrect chats that were just deleted.
      */
+    internal fun isConversationDeletionTombstoned(conversationId: Uuid): Boolean = conversationDeletionLedger.isTombstoned(conversationId)
+
     fun tombstoneConversation(conversationId: Uuid) {
+        stopSmartScanTextOverview(conversationId)
         cancelContextCompression(conversationId)
         conversationDeletionLedger.cancelJob(conversationId)?.cancel()
         conversationDeletionLedger.tombstone(conversationId)
@@ -2838,6 +2913,7 @@ class ChatService(
     }
 
     fun deleteConversation(conversation: Conversation) {
+        stopSmartScanTextOverview(conversation.id)
         // Tombstone + cancel first so onCompletion persist cannot re-insert the row.
         cancelContextCompression(conversation.id)
         conversationDeletionLedger.cancelJob(conversation.id)?.cancel()

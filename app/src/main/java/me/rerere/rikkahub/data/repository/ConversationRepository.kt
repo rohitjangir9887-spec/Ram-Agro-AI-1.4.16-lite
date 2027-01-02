@@ -301,6 +301,10 @@ class ConversationRepository(
         memoryRepository.deleteEpisodesByConversationId(conversationId.toString())
         chatAttachmentRepository.removeConversationReferences(conversationId)
         me.rerere.rikkahub.service.scheduling.TaskScheduler.get(context).purgeConversation(conversationId.toString())
+        // The durable chat deletion and attachment cleanup are complete. Scan cache removal must not run during the undo window.
+        try { me.rerere.rikkahub.service.scanner.SmartScanJobs.get(context).forgetDeletedConversation(conversationId) }
+        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { Log.w(TAG, "Local scan cleanup deferred") }
     }
 
     suspend fun deleteConversationOfAssistant(assistantId: Uuid) {

@@ -16,8 +16,8 @@ import org.junit.Test
 
 class FarmConnectionReliabilityTest {
     @Test fun publicCatalogueCoverageAndAmbiguousSearch() {
-        assertEquals(6486, FarmForecastCatalog.places.size)
-        assertEquals(6486, FarmForecastCatalog.places.map { it.publicId }.toSet().size)
+        assertEquals(7402, FarmForecastCatalog.places.size)
+        assertEquals(7402, FarmForecastCatalog.places.map { it.publicId }.toSet().size)
         val sikar = FarmForecastCatalog.search("Sikar")!!
         assertEquals("1256320", FarmForecastCatalog.at(sikar)?.publicId)
         assertEquals(sikar, FarmForecastCatalog.indexOfPublicId("1256320"))

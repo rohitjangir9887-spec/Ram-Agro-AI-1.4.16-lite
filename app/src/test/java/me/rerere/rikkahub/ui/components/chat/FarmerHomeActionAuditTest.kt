@@ -137,6 +137,16 @@ class FarmerHomeActionAuditTest {
         ui.runOnIdle { assertEquals(listOf(FarmEntry.SavedRecords), opened) }
     }
 
+    @Test fun seeDetailsUsesOnlyCanonicalWeatherCallbackOnce() {
+        ui.onNodeWithTag("home_forecast_entry", useUnmergedTree = true)
+            .performScrollTo().assertHasClickAction().performClick()
+        ui.runOnIdle {
+            assertEquals(1, weatherOpened)
+            assertTrue(opened.isEmpty())
+            assertNull(draft)
+        }
+    }
+
     @Test fun mapPrecedesWeatherAndEveryCompactMetricRemainsReachable() {
         val map = ui.onNodeWithTag("farm_home_tile_${R.string.fh_map}")
         val weather = ui.onNodeWithTag("home_weather_hero")

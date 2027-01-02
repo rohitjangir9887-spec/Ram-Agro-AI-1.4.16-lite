@@ -2,7 +2,8 @@
 
 The core services are **in-memory reference contracts**. The separate local-only
 ASGI boundary and `../admin-web/` owner workspace are implemented for isolated
-review, not production or an enabled Android feature. There is no listener or
+review, not production. Android includes a fail-closed owner dashboard entry;
+no server is exposed or login enabled by that entry. There is no listener or
 login enabled by default. Tests use fake identities and a deterministic provider;
 they send no network requests, contain no secrets or real users, and do not claim
 any NVIDIA model is available. The repository's old embedded Android web server is unrelated and
@@ -13,6 +14,24 @@ Run the deterministic standard-library tests from the repository root:
 ```sh
 python3 -B -m unittest discover -s backend/tests -v
 ```
+
+## Android owner entry
+
+The stable Settings page has a separate Admin Dashboard link. It reports
+"Owner dashboard not connected" by default. It cannot provision an owner, grant
+access, connect to the phone's embedded web server, or send login credentials.
+
+After an owner-approved HTTPS admin service is deployed, a trusted release
+builder can provision the exact public HTTPS /admin/ address with
+`-Pramagro.ownerDashboardUrl=https://approved-host.example.com/admin/`
+(the shown domain is an example only; use the actual approved host). The app
+validates the address, displays its host and uses an explicit external browser
+action. No URL is editable in farmer Settings, and no token or farmer information
+is put in the intent. The server remains solely responsible for identity, role,
+tenant isolation, recent MFA, session expiry, CSRF, and authorization. This
+entry point does not deploy or convert the loopback staging server to a
+production service. Until actual approved hosting and IdP are available,
+no live dashboard is claimed.
 
 ## Implemented reference behavior
 

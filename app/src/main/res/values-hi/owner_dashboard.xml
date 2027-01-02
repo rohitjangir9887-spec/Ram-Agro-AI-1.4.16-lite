@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="owner_dashboard_group">मालिक की पहुँच</string>
+    <string name="owner_dashboard_title">एडमिन डैशबोर्ड</string>
+    <string name="owner_dashboard_disconnected">मालिक का डैशबोर्ड जुड़ा नहीं है</string>
+    <string name="owner_dashboard_configured">मालिक का साइन इन आवश्यक है</string>
+    <string name="owner_dashboard_address">डैशबोर्ड का पता: %1$s</string>
+    <string name="owner_dashboard_setup">इस बिल्ड में अलग मालिक डैशबोर्ड का सुरक्षित पता सेट नहीं है या वह उपलब्ध नहीं कराया गया है। नए रिलीज़ में स्वीकृत डैशबोर्ड पता जोड़ने के लिए ऐप प्रशासक से संपर्क करें। अभी यहाँ मालिक के नियंत्रण उपलब्ध नहीं हैं।</string>
+    <string name="owner_dashboard_browser_explanation">अलग होस्ट किए गए मालिक डैशबोर्ड को ब्राउज़र में खोलें। पता सेट होने का मतलब यह नहीं कि सेवा उपलब्ध है।</string>
+    <string name="owner_dashboard_sign_in">अलग डैशबोर्ड पर मालिक का साइन इन और बहु-कारक प्रमाणीकरण आवश्यक है।</string>
+    <string name="owner_dashboard_open">सुरक्षित डैशबोर्ड खोलें</string>
+    <string name="owner_dashboard_open_failed">ब्राउज़र में डैशबोर्ड नहीं खुला। ब्राउज़र इंस्टॉल है या नहीं जाँचें और फिर प्रयास करें।</string>
+    <string name="owner_dashboard_no_data">इस लिंक को खोलते समय ऐप खेत के रिकॉर्ड, AI कुंजी, फोटो, स्थान, पहचान या लॉगिन टोकन नहीं भेजता।</string>
+</resources>

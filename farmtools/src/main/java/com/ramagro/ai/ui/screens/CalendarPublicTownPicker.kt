@@ -17,7 +17,9 @@ import com.ramagro.ai.ui.theme.AgroTheme
 /** Calendar only needs an offline public-town choice. It never opens a second
  * forecast page, reads GPS, or submits an online forecast request. */
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun CalendarPublicTownPicker(lang: String, onDismiss: () -> Unit, onSelect: (RegionPreset) -> Unit) {
+@Composable internal fun CalendarPublicTownPicker(lang: String, onDismiss: () -> Unit, onSelect: (RegionPreset) -> Unit,
+    savedWeatherTownId: String? = null, onUseSavedArea: ((String) -> Unit)? = null,
+    onOpenSharedWeather: (() -> Unit)? = null) {
     val c=AgroTheme.colors
     val en=lang=="en"
     fun t(hi: String,english: String)=if(en) english else hi
@@ -35,6 +37,20 @@ import com.ramagro.ai.ui.theme.AgroTheme
                 OutlinedTextField(query,{query=it.take(160)},singleLine=true,
                     label={Text(t("राज्य / ज़िला / नगर खोजें","Search state / district / town"))},
                     modifier=Modifier.fillMaxWidth().testTag("calendar_town_query"))
+            }
+            val savedTown = savedWeatherTownId?.let(FarmForecastCatalog::indexOfPublicId)?.let(FarmForecastCatalog::at)
+            if (savedTown != null && onUseSavedArea != null) item {
+                TextButton(onClick = { onUseSavedArea(savedTown.publicId) }, modifier = Modifier.testTag("calendar_use_saved_weather_area")) {
+                    Column {
+                        Text(t("सहेजा मौसम क्षेत्र इस्तेमाल करें","Use saved weather area"))
+                        Text(FarmForecastCatalog.label(savedTown, lang), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            if (onOpenSharedWeather != null) item {
+                TextButton(onClick = onOpenSharedWeather, modifier = Modifier.testTag("calendar_set_shared_weather_area")) {
+                    Text(t("मौसम में साझा क्षेत्र सेट करें","Set shared weather area in Weather"))
+                }
             }
             items(places,key={it.publicId}) { place ->
                 RaCard(onClick={onSelect(place)},modifier=Modifier.fillMaxWidth().testTag("calendar_public_town_${place.publicId}")) {

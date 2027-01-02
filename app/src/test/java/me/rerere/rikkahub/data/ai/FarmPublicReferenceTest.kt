@@ -17,7 +17,7 @@ class FarmPublicReferenceTest {
     }
     @Test fun commonsRequestsAreBoundedPublicMetadataAndGoogleLinksDiscloseBrowserOnly() {
         val endpoint = checkNotNull(FarmPublicReference.commonsEndpoint("Agave americana"))
-        assertTrue(endpoint.contains("gsrlimit=4"))
+        assertTrue(endpoint.contains("gsrlimit=18"))
         assertTrue(endpoint.contains("iiextmetadatafilter=LicenseShortName%7CArtist%7CCredit"))
         assertNull(FarmPublicReference.commonsEndpoint("private user data"))
         val en = checkNotNull(FarmPublicReference.render("Agave americana", null, false))
@@ -39,8 +39,22 @@ class FarmPublicReferenceTest {
         assertTrue(text.contains("does not confirm"))
     }
 
+    @Test fun publicPestAndPathogenQueriesRequireExactKingdomAndNoPrivateText() {
+        assertEquals("Spodoptera frugiperda", FarmPublicReference.publicNameInAnswer("Possible Spodoptera frugiperda"))
+        assertNull(FarmPublicReference.publicNameInAnswer("Spodoptera frugiperda or Triticum aestivum"))
+        assertNull(FarmPublicReference.publicNameInAnswer("xSpodoptera frugiperda"))
+        assertNull(FarmPublicReference.publicNameInAnswer("कSpodoptera frugiperda"))
+        assertTrue(checkNotNull(FarmPublicReference.endpoint("Spodoptera frugiperda")).endsWith("kingdom=Animalia"))
+        assertTrue(checkNotNull(FarmPublicReference.endpoint("Alternaria solani")).endsWith("kingdom=Fungi"))
+        assertNull(FarmPublicReference.endpoint("Spodoptera frugiperda private photo"))
+        val sample = """{"usage":{"key":"42","canonicalName":"Spodoptera frugiperda"},"classification":[{"rank":"KINGDOM","name":"Animalia"}],"diagnostics":{"matchType":"EXACT"}}"""
+        assertEquals("42", FarmPublicReference.exactTaxonKey("Spodoptera frugiperda", sample))
+        assertNull(FarmPublicReference.exactTaxonKey("Spodoptera frugiperda", sample.replace("Animalia", "Plantae")))
+        assertNull(FarmPublicReference.exactTaxonKey("Private name", sample))
+    }
+
     @Test fun publicPhotoRequiresExactNameOfficialUrlsLicenseAndAuthor() {
-        val sample = """{"query":{"pages":{"1":{"title":"File:Agave americana flower.jpg","imageinfo":[{"mime":"image/jpeg","thumburl":"https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Agave.jpg/640px-Agave.jpg?utm_source=test","descriptionurl":"https://commons.wikimedia.org/wiki/File:Agave.jpg","extmetadata":{"LicenseShortName":{"value":"CC BY-SA 4.0"},"Artist":{"value":"<a>Example Author</a>"}}}]}}}}"""
+        val sample = """{"query":{"pages":{"1":{"title":"File:Agave americana flower.jpg","imageinfo":[{"mime":"image/jpeg","thumburl":"https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Agave_americana_flower.jpg/640px-Agave_americana_flower.jpg?utm_source=test","descriptionurl":"https://commons.wikimedia.org/wiki/File:Agave_americana_flower.jpg","extmetadata":{"LicenseShortName":{"value":"CC BY-SA 4.0"},"Artist":{"value":"<a>Example Author</a>"}}}]}}}}"""
         val photo = checkNotNull(FarmPublicReference.exactCommonsPhoto("Agave americana", sample))
         assertEquals("Example Author", photo.author)
         assertFalse(photo.thumbnail.contains("utm_source"))
@@ -52,5 +66,34 @@ class FarmPublicReferenceTest {
         val rendered = checkNotNull(FarmPublicReference.render("Agave americana", "123", false, photo))
         assertTrue(rendered.contains("![Agave americana]("))
         assertTrue(rendered.contains("[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)"))
+    }
+
+    @Test fun multiplePhotosRequireSameTaxonMatchingFileSourceDistinctPathsAndLicenses() {
+        fun page(title: String, license: String = "CC BY 4.0", author: String = "Public Author", host: String = "upload.wikimedia.org", sourceFile: String = title): String {
+            val encoded = title.replace(' ', '_')
+            return """{"title":"File:$title","imageinfo":[{"mime":"image/jpeg","thumburl":"https://$host/wikipedia/commons/thumb/a/aa/$encoded/640px-$encoded","descriptionurl":"https://commons.wikimedia.org/wiki/File:${sourceFile.replace(' ', '_')}","extmetadata":{"LicenseShortName":{"value":"$license"},"Artist":{"value":"$author"}}}]}"""
+        }
+        val pages = listOf(page("Cynodon dactylon 1.jpg"), page("Cynodon dactylon 2.jpg"), page("Cynodon dactylon 3.jpg"),
+            page("Cynodon dactylon 1.jpg"), page("Aloe vera.jpg"), page("Cynodon dactylon and Aloe vera.jpg"),
+            page("Cynodon dactylon 4.jpg", "Unknown"), page("Cynodon dactylon 5.jpg", host = "bad.example"),
+            page("Cynodon dactylon 6.jpg", sourceFile = "Other file.jpg"),
+            page("Cynodon dactylon 7.jpg"), page("Cynodon dactylon 8.jpg"), page("Cynodon dactylon 9.jpg"), page("Cynodon dactylon 10.jpg"))
+        val raw = """{"query":{"pages":{${pages.mapIndexed { i, p -> "\"$i\":$p" }.joinToString(",")}}}}"""
+        val valid = FarmPublicReference.exactCommonsPhotos("Cynodon dactylon", raw)
+        assertEquals(6, valid.size)
+        assertEquals(6, valid.map { it.source }.distinct().size)
+        assertEquals(setOf("Cynodon dactylon 1.jpg", "Cynodon dactylon 2.jpg", "Cynodon dactylon 3.jpg",
+            "Cynodon dactylon 7.jpg", "Cynodon dactylon 8.jpg", "Cynodon dactylon 9.jpg"), valid.map { it.title }.toSet())
+        assertNull(FarmPublicReference.endpoint("Grass"))
+        assertNull(FarmPublicReference.endpoint("Plant"))
+        assertEquals(emptyList<FarmPublicReference.PublicPhoto>(), FarmPublicReference.exactCommonsPhotos("Grass", raw))
+        assertTrue(FarmPublicReference.supportedNames().contains("Cynodon dactylon"))
+    }
+
+    @Test fun onlyBoundedExpectedImageHeadersPass() {
+        assertTrue(FarmPublicReference.validImageHeader(byteArrayOf(0xff.toByte(),0xd8.toByte(),0xff.toByte(),1), "image/jpeg"))
+        assertFalse(FarmPublicReference.validImageHeader(byteArrayOf(0xff.toByte(),0xd8.toByte(),0xff.toByte(),1), "text/html"))
+        assertFalse(FarmPublicReference.validImageHeader(ByteArray(1_048_577), "image/png"))
+        assertFalse(FarmPublicReference.validImageHeader(byteArrayOf(1,2,3), "image/png"))
     }
 }

@@ -930,6 +930,13 @@ private fun SharedTransitionScope.ChatListNormal(
                     }
                 }
 
+                if (!selecting && conversation.currentMessages.any { it.id == conversation.id &&
+                        it.parts.any { part -> part is UIMessagePart.Image } }) {
+                    item("smart-scan-local-" + conversation.id) {
+                        SmartScanChatCard(conversation, settings, loading)
+                    }
+                }
+
                 if (!replyStatus.isNullOrBlank() && !selecting) {
                     item("reply-status") {
                         Surface(

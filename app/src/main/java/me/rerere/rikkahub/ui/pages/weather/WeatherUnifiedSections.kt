@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -46,7 +47,26 @@ import java.util.Locale
 private val rainBlue = Color(0xff54b8ee)
 private val etOrange = Color(0xffffb548)
 
-@Composable internal fun WeatherMissing() = Hint(stringResource(R.string.wx_unified_missing))
+/** Only the forecast's initial cache/network hydration is pending; optional
+ * services such as AQI retain their own independent availability status. */
+internal val LocalForecastWindowPending = staticCompositionLocalOf { false }
+@Composable internal fun WeatherMissing(forecastRelated: Boolean = true) =
+    Hint(if (forecastRelated && LocalForecastWindowPending.current) "—"
+        else stringResource(R.string.wx_unified_missing))
+
+internal fun weatherHourlyCardWidthDp(fontScale: Float): Int = if (fontScale > 1.25f) 148 else 108
+internal fun weatherDaypartColumns(widthDp: Float, fontScale: Float): Int =
+    if (widthDp < 300f || fontScale > 1.25f) 2 else 4
+
+@Composable private fun ForecastCellValue(label: String, value: String) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, color = muted, textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelSmall)
+        Text(value, color = ink, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.bodyMedium)
+    }
+}
 
 @Composable internal fun WxValue(label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -75,7 +95,7 @@ private val etOrange = Color(0xffffb548)
             }
             if (state.airQualityLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
             state.airQualityIssue?.let { Hint(stringResource(it.label())) }
-            if (aqi == null) WeatherMissing() else {
+            if (aqi == null) WeatherMissing(forecastRelated = false) else {
                 WxValue(stringResource(R.string.wx_aqi_us), number(aqi.usAqi?.toDouble(), locale, 0))
                 WxValue("PM2.5", measure(aqi.pm25, " µg/m³", locale))
                 WxValue("PM10", measure(aqi.pm10, " µg/m³", locale))
@@ -141,23 +161,28 @@ private val etOrange = Color(0xffffb548)
             }
             val period = data?.upcomingHours(hours).orEmpty()
             if (period.isEmpty()) WeatherMissing() else {
-                val small = LocalDensity.current.fontScale > 1.25f
+                val cardWidth = weatherHourlyCardWidthDp(LocalDensity.current.fontScale).dp
                 FullHourlyTrend(period, locale, use24)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LazyRow(Modifier.fillMaxWidth().testTag("weather_hour_cards"),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     items(period) { hour ->
-                        Column(Modifier.widthIn(min = if (small) 112.dp else 84.dp, max = if (small) 160.dp else 112.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Hint(hour.time.toLocalDate().format(DateTimeFormatter.ofPattern("EEE d", locale)))
-                            Text(timeLabel(hour.time, locale, use24), color = ink, fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.bodySmall)
-                            WeatherVisualIcon(hour.condition, hour.isDay, Modifier.size(35.dp))
-                            Text(measure(hour.temperatureC, "°C", locale, 0), color = ink, fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.bodyMedium)
-                            WxValue(stringResource(R.string.wx_unified_rain_chance), measure(hour.precipitationChancePercent?.toDouble(), "%", locale, 0))
-                            WxValue(stringResource(R.string.wx_unified_hourly_amount), measure(hour.precipitationMm, " mm", locale))
-                            WxValue(stringResource(R.string.wx_wind), measure(hour.windKmh, " km/h", locale, 0))
-                            if (hour.windDirectionDegrees != null) Hint(measure(hour.windDirectionDegrees?.toDouble(), "°", locale, 0))
-                            WxValue(stringResource(R.string.wx_unified_aqi_hour), number(aqi?.usAqiAt(hour.time, data!!.zone)?.toDouble(), locale, 0))
+                        WxCard(Modifier.width(cardWidth).testTag("weather_hour_${hour.time}"), color = tile) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 9.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(hour.time.toLocalDate().format(DateTimeFormatter.ofPattern("EEE d", locale)),
+                                    color = muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
+                                Text(timeLabel(hour.time, locale, use24), color = ink, fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                                WeatherVisualIcon(hour.condition, hour.isDay, Modifier.size(35.dp))
+                                Text(measure(hour.temperatureC, "°C", locale, 0), color = ink, fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+                                HorizontalDivider(color = border)
+                                ForecastCellValue(stringResource(R.string.wx_unified_rain_chance), measure(hour.precipitationChancePercent?.toDouble(), "%", locale, 0))
+                                ForecastCellValue(stringResource(R.string.wx_unified_hourly_amount), measure(hour.precipitationMm, " mm", locale))
+                                ForecastCellValue(stringResource(R.string.wx_wind), measure(hour.windKmh, " km/h", locale, 0))
+                                if (hour.windDirectionDegrees != null) Hint(measure(hour.windDirectionDegrees?.toDouble(), "°", locale, 0))
+                                ForecastCellValue(stringResource(R.string.wx_unified_aqi_hour), number(aqi?.usAqiAt(hour.time, data!!.zone)?.toDouble(), locale, 0))
+                            }
                         }
                     }
                 }
@@ -210,11 +235,11 @@ private val etOrange = Color(0xffffb548)
             Heading(stringResource(R.string.wx_unified_dayparts))
             Hint(stringResource(R.string.wx_unified_daypart_note))
             if (data == null) WeatherMissing() else BoxWithConstraints {
-                val columns = if (maxWidth < 280.dp || LocalDensity.current.fontScale > 1.25f) 2 else 4
+                val columns = weatherDaypartColumns(maxWidth.value, LocalDensity.current.fontScale)
                 val parts = Daypart.entries
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     parts.chunked(columns).forEach { group ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             group.forEach { part ->
                                 val sample = data.daypartSample(data.now.time.toLocalDate(), part)
                                 val label = when (part) {
@@ -223,16 +248,21 @@ private val etOrange = Color(0xffffb548)
                                     Daypart.Evening -> R.string.wx_unified_evening
                                     Daypart.Night -> R.string.wx_unified_night
                                 }
-                                Column(Modifier.weight(1f).padding(3.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(stringResource(label), color = muted, textAlign = TextAlign.Center,
-                                        style = MaterialTheme.typography.labelMedium)
-                                    WeatherVisualIcon(sample?.condition, sample?.isDay, Modifier.size(35.dp))
-                                    Text(measure(sample?.temperatureC, "°C", locale, 0), color = ink, fontWeight = FontWeight.Bold)
-                                    Hint(timeLabel(sample?.time, locale, use24))
-                                    WxValue(stringResource(R.string.wx_unified_rain_chance), measure(sample?.precipitationChancePercent?.toDouble(), "%", locale, 0))
-                                    WxValue(stringResource(R.string.wx_wind), measure(sample?.windKmh, " km/h", locale, 0))
-                                    WxValue(stringResource(R.string.wx_unified_us_aqi), number(sample?.let { aqi?.usAqiAt(it.time,data.zone) }?.toDouble(), locale, 0))
+                                WxCard(Modifier.weight(1f).fillMaxHeight().testTag("weather_daypart_${part.name}"), color = tile) {
+                                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Text(stringResource(label), color = muted, textAlign = TextAlign.Center,
+                                            style = MaterialTheme.typography.labelSmall)
+                                        WeatherVisualIcon(sample?.condition, sample?.isDay, Modifier.size(35.dp))
+                                        Text(measure(sample?.temperatureC, "°C", locale, 0), color = ink,
+                                            textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
+                                        Text(timeLabel(sample?.time, locale, use24), color = muted,
+                                            textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
+                                        HorizontalDivider(color = border)
+                                        ForecastCellValue(stringResource(R.string.wx_unified_rain_chance), measure(sample?.precipitationChancePercent?.toDouble(), "%", locale, 0))
+                                        ForecastCellValue(stringResource(R.string.wx_wind), measure(sample?.windKmh, " km/h", locale, 0))
+                                        ForecastCellValue(stringResource(R.string.wx_unified_us_aqi), number(sample?.let { aqi?.usAqiAt(it.time,data.zone) }?.toDouble(), locale, 0))
+                                    }
                                 }
                             }
                         }
@@ -446,67 +476,76 @@ private fun PlantingStatus.caption(): Int = when (this) {
     PlantingStatus.StaleForecast -> R.string.wx_unified_stale
 }
 
-@Composable internal fun PlantingSection(snapshot: WeatherSnapshot?, nowMs: Long, locale: Locale) {
-    var flowers by rememberSaveable { mutableStateOf(false) }
-    val readiness = remember(snapshot, flowers, nowMs) {
-        snapshot.plantingReadiness(if (flowers) PlantingGroup.Flowers else PlantingGroup.Vegetables, nowMs)
+@Composable internal fun PlantingSection(snapshot: WeatherSnapshot?, nowMs: Long, locale: Locale, place: WeatherPlace? = snapshot?.place) {
+    var category by rememberSaveable { mutableStateOf("regional") }
+    val readiness = remember(snapshot, category, nowMs) {
+        snapshot.plantingReadiness(if (category == "flowers") PlantingGroup.Flowers else PlantingGroup.Vegetables, nowMs)
     }
     val uri = LocalUriHandler.current
     var sourceFailed by remember { mutableStateOf(false) }
     WxCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Heading(stringResource(R.string.wx_unified_planting_readiness))
-            Hint(stringResource(R.string.wx_unified_planting_note))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                FilterChip(selected = !flowers, onClick = { flowers = false }, label = { Text(stringResource(R.string.wx_unified_vegetables)) })
-                FilterChip(selected = flowers, onClick = { flowers = true }, label = { Text(stringResource(R.string.wx_unified_flowers)) })
+                FilterChip(selected = category == "regional", onClick = { category = "regional" },
+                    label = { Text(stringResource(R.string.wx_regional_crops)) })
+                FilterChip(selected = category == "vegetables", onClick = { category = "vegetables" },
+                    label = { Text(stringResource(R.string.wx_unified_vegetables)) })
+                FilterChip(selected = category == "flowers", onClick = { category = "flowers" },
+                    label = { Text(stringResource(R.string.wx_unified_flowers)) })
             }
-            // Small phones and large accessibility fonts get a single-column list, no clipped status.
-            BoxWithConstraints {
-                val columns = if (maxWidth < 280.dp || LocalDensity.current.fontScale > 1.20f) 1 else 2
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    readiness.chunked(columns).forEach { group ->
-                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            group.forEach { entry ->
-                                WxCard(Modifier.weight(1f).fillMaxHeight(), color = tile) {
-                                    Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                            CropVisual(entry.crop.name.lowercase(Locale.ROOT), Modifier.size(35.dp))
-                                            Text(stringResource(entry.crop.caption()), Modifier.weight(1f), color = ink,
-                                                fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                                        }
-                                        val statusColor = if (entry.status == PlantingStatus.CheckField) {
-                                            if (LocalDarkMode.current) Color(0xffa8e58d) else MaterialTheme.colorScheme.primary
-                                        } else if (entry.status in setOf(PlantingStatus.CoolSoil,PlantingStatus.HotSoil,PlantingStatus.FrostRisk)) {
-                                            if (LocalDarkMode.current) etOrange else MaterialTheme.colorScheme.error
-                                        } else muted
-                                        Text(stringResource(entry.status.caption()), color = statusColor, style = MaterialTheme.typography.bodySmall)
-                                        entry.minimumSoilC?.let { Hint(stringResource(R.string.wx_unified_soil_minimum, measure(it, "°C", locale))) }
-                                        entry.observedSoilC?.let { Hint(stringResource(R.string.wx_unified_soil_observed, measure(it, "°C", locale))) }
-                                        entry.nextReviewDate?.let {
-                                            Hint(stringResource(R.string.wx_unified_review_date, it.format(DateTimeFormatter.ofPattern("EEE d",locale))))
+            if (category == "regional") {
+                RegionalCropCards(place, snapshot, nowMs, locale)
+            } else {
+                Hint(stringResource(R.string.wx_regional_reference_only))
+                Hint(stringResource(R.string.wx_unified_planting_note))
+                // Small phones and large accessibility fonts get a single-column list, no clipped status.
+                BoxWithConstraints {
+                    val columns = if (maxWidth < 280.dp || LocalDensity.current.fontScale > 1.20f) 1 else 2
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        readiness.chunked(columns).forEach { group ->
+                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                group.forEach { entry ->
+                                    WxCard(Modifier.weight(1f).fillMaxHeight(), color = tile) {
+                                        Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                                CropVisual(entry.crop.name.lowercase(Locale.ROOT), Modifier.size(35.dp))
+                                                Text(stringResource(entry.crop.caption()), Modifier.weight(1f), color = ink,
+                                                    fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                            }
+                                            val statusColor = if (entry.status == PlantingStatus.CheckField) {
+                                                if (LocalDarkMode.current) Color(0xffa8e58d) else MaterialTheme.colorScheme.primary
+                                            } else if (entry.status in setOf(PlantingStatus.CoolSoil,PlantingStatus.HotSoil,PlantingStatus.FrostRisk)) {
+                                                if (LocalDarkMode.current) etOrange else MaterialTheme.colorScheme.error
+                                            } else muted
+                                            Text(stringResource(entry.status.caption()), color = statusColor, style = MaterialTheme.typography.bodySmall)
+                                            entry.minimumSoilC?.let { Hint(stringResource(R.string.wx_unified_soil_minimum, measure(it, "°C", locale))) }
+                                            entry.observedSoilC?.let { Hint(stringResource(R.string.wx_unified_soil_observed, measure(it, "°C", locale))) }
+                                            entry.nextReviewDate?.let {
+                                                Hint(stringResource(R.string.wx_unified_review_date, it.format(DateTimeFormatter.ofPattern("EEE d",locale))))
+                                            }
                                         }
                                     }
                                 }
+                                repeat(columns-group.size) { Spacer(Modifier.weight(1f)) }
                             }
-                            repeat(columns-group.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
+                Hint(stringResource(R.string.wx_unified_planting_sources_note))
+                Column {
+                    TextButton(onClick = { sourceFailed = runCatching { uri.openUri(WeatherPlantingSources.UW_EXTENSION) }.isFailure }) {
+                        Text(stringResource(R.string.wx_unified_planting_source_uw))
+                    }
+                    TextButton(onClick = { sourceFailed = runCatching { uri.openUri(WeatherPlantingSources.UMN_EXTENSION) }.isFailure }) {
+                        Text(stringResource(R.string.wx_unified_planting_source_umn))
+                    }
+                    TextButton(onClick = { sourceFailed = runCatching { uri.openUri(WeatherPlantingSources.ICAR) }.isFailure }) {
+                        Text(stringResource(R.string.wx_unified_planting_source_icar))
+                    }
+                }
+                if (sourceFailed) Hint(stringResource(R.string.wx_source_failed))
             }
-            Hint(stringResource(R.string.wx_unified_planting_sources_note))
-            Column {
-                TextButton(onClick = { sourceFailed = runCatching { uri.openUri(WeatherPlantingSources.UW_EXTENSION) }.isFailure }) {
-                    Text(stringResource(R.string.wx_unified_planting_source_uw))
-                }
-                TextButton(onClick = { sourceFailed = runCatching { uri.openUri(WeatherPlantingSources.UMN_EXTENSION) }.isFailure }) {
-                    Text(stringResource(R.string.wx_unified_planting_source_umn))
-                }
-                TextButton(onClick = { sourceFailed = runCatching { uri.openUri(WeatherPlantingSources.ICAR) }.isFailure }) {
-                    Text(stringResource(R.string.wx_unified_planting_source_icar))
-                }
-            }
-            if (sourceFailed) Hint(stringResource(R.string.wx_source_failed))
         }
     }
 }

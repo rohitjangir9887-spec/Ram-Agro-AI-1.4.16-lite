@@ -65,6 +65,10 @@
     <string name="wizard_loc_title">तुरंत मौसम और स्थान</string>
     <string name="wizard_loc_desc">आपके इलाके का मौसम, बारिश का पूर्वानुमान और छिड़काव सलाह तुरंत पाएँ। सिर्फ़ गोल किया गया क्षेत्र सेव होता है — बैकग्राउंड ट्रैकिंग नहीं।</string>
     <string name="wizard_loc_finding">आपका मौसम क्षेत्र खोजा जा रहा है…</string>
+    <string name="wizard_loc_continue_hint">आगे दबाकर सेटअप जारी रखें। एक बार की स्थान खोज चलती रहेगी।</string>
+    <string name="wizard_loc_continue_status">सेटअप के साथ मौसम क्षेत्र खोजा जा रहा है…</string>
+    <string name="wizard_loc_cancelled">स्थान खोज रद्द हुई। दोबारा कोशिश करें या कभी भी नगर चुनें।</string>
+    <string name="wizard_loc_search_stopped">सेटअप स्क्रीन से बाहर जाने पर स्थान खोज रुक गई। मौसम में फिर कोशिश करें।</string>
     <string name="wizard_loc_found">स्थानीय मौसम क्षेत्र सेव है</string>
     <string name="wizard_loc_failed_turn_on">फ़ोन का GPS बंद है। GPS चालू करें या कभी भी मौसम पेज में गाँव/कस्बा चुनें।</string>
     <string name="wizard_cam_title">कैमरा (फ़सल स्कैन)</string>

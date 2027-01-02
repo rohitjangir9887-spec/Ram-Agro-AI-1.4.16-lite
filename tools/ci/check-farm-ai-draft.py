@@ -103,7 +103,8 @@ def keyless_unsent_overlay(root):
         return False
     if not any(any(v in NEEDS_SETUP for v in values(n)) for n in nodes):
         return False
-    if any(matches(n, ("Replying…", "जवाब आ रहा है…", "Full chat", "पूरी चैट",
+    if any(matches(n, ("Replying…", "जवाब आ रहा है…", "Preparing AI chat…", "AI चैट तैयार हो रही है…",
+                       "Waiting for AI to start replying…", "AI के पहले जवाब का इंतज़ार…", "Full chat", "पूरी चैट",
                        "Stop", "रोकें")) for n in nodes):
         return False
     return target(root, OPEN_DRAFT) is not None
@@ -221,9 +222,11 @@ def self_test():
     assert not keyless_unsent_overlay(ET.fromstring(overlay_xml.replace(QUESTION,QUESTION+" extra")))
     assert not keyless_unsent_overlay(ET.fromstring(overlay_xml.replace('enabled="true"', 'enabled="false"')))
     assert not keyless_unsent_overlay(ET.fromstring(overlay_xml.replace('class="android.widget.TextView" text="'+QUESTION,'class="android.widget.EditText" text="'+QUESTION)))
-    extra = ET.SubElement(overlay[0], "node", {"package":APP,"text":"Replying…","bounds":"[15,395][280,425]"})
-    assert not keyless_unsent_overlay(overlay)
-    overlay[0].remove(extra)
+    for status in ("Replying…", "Preparing AI chat…", "Waiting for AI to start replying…",
+                   "जवाब आ रहा है…", "AI चैट तैयार हो रही है…", "AI के पहले जवाब का इंतज़ार…"):
+        extra = ET.SubElement(overlay[0], "node", {"package":APP,"text":status,"bounds":"[15,395][280,425]"})
+        assert not keyless_unsent_overlay(overlay)
+        overlay[0].remove(extra)
     ET.SubElement(overlay[0], "node", {"package":APP,"text":OPEN_DRAFT[0],"clickable":"true","bounds":"[180,455][310,505]"})
     assert not keyless_unsent_overlay(overlay)
     print("Farm AI host UI parser fixtures passed: guarded keyless Ask, unsent overlay, exact editable fallback, sent-bubble rejection, Send prohibition")

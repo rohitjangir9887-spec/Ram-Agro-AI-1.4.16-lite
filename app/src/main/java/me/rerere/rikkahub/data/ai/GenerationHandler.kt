@@ -629,6 +629,27 @@ class GenerationHandler(
         val provider = secretKeyManager.populateProviderSecrets(
             model.findProvider(settings.providers) ?: error("Provider not found")
         )
+        // Gate every historical and current image before any provider, OCR or tool can consume it.
+        // A copied URI cannot inherit its original scan's consent; a matching durable receipt
+        // and the exact conversation are required. Legacy non-local images keep their normal path.
+        val images = messages.flatMap { it.parts.filterIsInstance<UIMessagePart.Image>() }
+        var protectedLocalScan = false
+        if (images.isNotEmpty()) {
+            val jobs = me.rerere.rikkahub.service.scanner.SmartScanJobs.get(context)
+            val localConversation = activeConversationId?.let { jobs.hasLocalScan(it) } == true
+            val receiptAllowed = activeConversationId?.let { jobs.maySendReviewedPhoto(it, requireLocal = localConversation) } ?: !localConversation
+            for (image in images) {
+                val owners = FarmVisionOrigin.localScanOwners(context, image.url)
+                val attachmentAllowed = jobs.maySendPhotoAttachment(image, activeConversationId)
+                require(localScanTransportAllowed(owners, activeConversationId?.toString(), localConversation, receiptAllowed, attachmentAllowed)) {
+                    "Local scan photo has not been authorized for online review in this conversation."
+                }
+                protectedLocalScan = protectedLocalScan || owners.isNotEmpty() || localConversation
+            }
+            if (protectedLocalScan) require(model.isNvidiaAuto() && provider.isNvidiaNim()) {
+                "Local scan online review requires Automatic NVIDIA."
+            }
+        }
         val latestUser = messages.lastOrNull { it.role == MessageRole.USER }
         val reviewedPhotoPrompt = latestUser?.parts?.any { part ->
             when (part) {
@@ -653,7 +674,7 @@ class GenerationHandler(
             require(model.isNvidiaAuto() && provider.isNvidiaNim())
             require(FarmAskDraftContract.validQuestion((latestUser?.parts?.singleOrNull() as? UIMessagePart.Text)?.text))
         }
-        val restrictedReview = reviewedPhotoPrompt || reviewedFarmSummary || implicitPhotoPrompt || isolatedFarmQuestion
+        val restrictedReview = protectedLocalScan || reviewedPhotoPrompt || reviewedFarmSummary || implicitPhotoPrompt || isolatedFarmQuestion
         val providerImpl = providerManager.getProviderByType(provider)
 
         var messages: List<UIMessage> = messages
@@ -788,7 +809,7 @@ class GenerationHandler(
                 messages = messages.take(userIndex + 1) + UIMessage.assistant(note)
                 send(GenerationChunk.Messages(messages))
                 // Only explicitly typed descriptive text, never pixels/OCR/private history, may reach a text model.
-                if (!reviewedPhotoPrompt && typed.length in 20..1000 && issue != NvidiaReplyIssue.AUTH && issue != NvidiaReplyIssue.LIMIT) {
+                if (!protectedLocalScan && !reviewedPhotoPrompt && typed.length in 20..1000 && issue != NvidiaReplyIssue.AUTH && issue != NvidiaReplyIssue.LIMIT) {
                     val textOnly = withTimeoutOrNull(6_000L) {
                         try {
                             providerImpl.generateText(provider, listOf(UIMessage.user("No image is available. Answer only from the following user-provided text; state the uncertainty, never invent visual observations or diagnosis.\n" + typed)),
@@ -820,7 +841,7 @@ class GenerationHandler(
             messages = messages.recoverInlineAskUserToolCall(json)
             val toolCalls = messages.last().getToolCalls()
             // A model must not be able to invoke undeclared tools after reviewed photo/OCR.
-            if (reviewedPhotoPrompt) FarmVisionContract.requireNoToolCalls(toolCalls.size)
+            if (protectedLocalScan || reviewedPhotoPrompt) FarmVisionContract.requireNoToolCalls(toolCalls.size)
             else if (implicitPhotoPrompt) require(toolCalls.isEmpty()) {
                 "The image review returned an unsupported tool request. No external tool was used."
             }
@@ -846,20 +867,7 @@ class GenerationHandler(
                     messages = stripped
                     send(GenerationChunk.Messages(messages))
                 }
-                // The visual answer is already emitted. Only an explicitly disclosed new direct scan
-                // can trigger a bounded public-name reference; OCR and old attachments never do.
-                if (reviewedPhotoPrompt && latestUser?.parts?.filterIsInstance<UIMessagePart.Text>()
-                        ?.any { FarmVisionContract.wantsPublicReference(it.text) } == true &&
-                    latestUser.parts.filterIsInstance<UIMessagePart.Image>().any { FarmVisionOrigin.allowsPublicReference(context, it.url) }) {
-                    val last = messages.lastOrNull()
-                    val answer = last?.takeIf { it.role == MessageRole.ASSISTANT }?.toContentText().orEmpty()
-                    val hindi = latestUser.parts.filterIsInstance<UIMessagePart.Text>().any { part -> part.text.any { it in '\u0900'..'\u097f' } }
-                    val reference = FarmPublicReference.fromAnswer(answer, hindi)
-                    if (last != null && reference != null) {
-                        messages = messages.dropLast(1) + last.copy(parts = last.parts + UIMessagePart.Text(reference))
-                        send(GenerationChunk.Messages(messages))
-                    }
-                }
+                // Public references require their own explicit action in the displayed reply.
                 // no tool calls, break
                 break
             }

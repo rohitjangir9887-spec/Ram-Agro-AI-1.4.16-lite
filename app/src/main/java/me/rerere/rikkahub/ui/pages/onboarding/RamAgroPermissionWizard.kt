@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.pages.onboarding
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -110,6 +111,7 @@ import me.rerere.rikkahub.ui.theme.AppShapes
 import me.rerere.rikkahub.weather.AndroidWeatherLocation
 import me.rerere.rikkahub.weather.DeviceLocationResult
 import me.rerere.rikkahub.weather.WeatherAndroid
+import me.rerere.rikkahub.weather.WeatherLocationSource
 import me.rerere.rikkahub.ui.pages.weather.ManualWeatherTownChooser
 import me.rerere.rikkahub.weather.locateForWeather
 
@@ -135,10 +137,12 @@ internal fun RamAgroPermissionWizard(
     onComplete: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    weatherLocationSource: (Context) -> WeatherLocationSource = { AndroidWeatherLocation(it.applicationContext) },
+    hapticsEnabled: Boolean? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val haptics = rememberPremiumHaptics()
+    val haptics = rememberPremiumHaptics(hapticsEnabled)
     val scope = rememberCoroutineScope()
     val areaLabel = stringResource(R.string.wx_current_area)
 
@@ -158,6 +162,7 @@ internal fun RamAgroPermissionWizard(
     var requesting by remember { mutableStateOf(false) }
 
     var weatherFinding by remember { mutableStateOf(false) }
+    var weatherAttemptedThisWizard by remember { mutableStateOf(false) }
     var weatherJob by remember { mutableStateOf<Job?>(null) }
     var weatherGeneration by remember { mutableIntStateOf(0) }
     var pendingWeatherStart by remember { mutableStateOf(false) }
@@ -171,18 +176,6 @@ internal fun RamAgroPermissionWizard(
         .getOrDefault(false)
     var weatherFound by remember { mutableStateOf(areaSaved()) }
     var weatherStatusHint by rememberSaveable { mutableStateOf<String?>(null) }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                revision++
-                weatherFound = areaSaved()
-            }
-            if (event == Lifecycle.Event.ON_PAUSE) weatherJob?.cancel()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
     val notificationRuntimeSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val notificationsReady = remember(context, revision) {
@@ -230,12 +223,34 @@ internal fun RamAgroPermissionWizard(
             Toast.makeText(context, R.string.device_permission_open_failed, Toast.LENGTH_LONG).show()
         }
     }
-    fun cancelWeather() {
+    fun cancelWeather(status: Int? = null) {
         pendingWeatherStart = false
         weatherGeneration++
         weatherJob?.cancel()
+        weatherJob = null
         weatherFinding = false
         WeatherAndroid.cancelInitialLocation(context)
+        weatherStatusHint = status?.let { context.getString(it) }
+    }
+
+    // Changing wizard steps does not cancel the shared one-shot foreground request.
+    // A permission dialog may pause the visible activity. Only leaving the visible
+    // activity (ON_STOP), disposing the wizard, or an explicit cancellation stops it.
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                revision++
+                weatherFound = areaSaved()
+            }
+            if (event == Lifecycle.Event.ON_STOP && (weatherFinding || pendingWeatherStart)) {
+                cancelWeather(R.string.wizard_loc_search_stopped)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            if (weatherFinding || pendingWeatherStart) cancelWeather()
+        }
     }
     fun markSkippedStep(step: PermissionWizardStep) {
         when (step) {
@@ -256,6 +271,7 @@ internal fun RamAgroPermissionWizard(
     fun completeReview() {
         if (completing) return
         completing = true
+        if (weatherFinding || pendingWeatherStart) cancelWeather()
         DevicePermissionPrefs.markSetupReviewed(context)
         onComplete()
     }
@@ -289,15 +305,22 @@ internal fun RamAgroPermissionWizard(
         }
         if (areaSaved()) { weatherFound = true; return }
         weatherFinding = true
+        weatherAttemptedThisWizard = true
         weatherStatusHint = null
         val generation = ++weatherGeneration
         weatherJob = scope.launch {
             var claim: String? = null
             try {
-                WeatherAndroid.allowInitialLocation(context)
-                val source = AndroidWeatherLocation(context.applicationContext)
+                // The wizard's search is one explicit attempt; a failed/cancelled
+                // result cannot schedule later reads from Home or Weather.
+                val source = weatherLocationSource(context)
+                if (!source.hasPermission() || !source.isEnabled()) {
+                    weatherStatusHint = context.getString(R.string.wizard_loc_unavailable)
+                    return@launch
+                }
+                WeatherAndroid.allowInitialLocation(context, maxAttempts = 1)
                 // Claim synchronously before starting a bounded foreground fix.
-                claim = WeatherAndroid.claimInitialLocation(context, source.hasPermission())
+                claim = WeatherAndroid.claimInitialLocation(context, true)
                 val token = claim
                 if (token == null) {
                     weatherStatusHint = context.getString(R.string.wizard_loc_unavailable)
@@ -306,7 +329,9 @@ internal fun RamAgroPermissionWizard(
                 when (val result = locateForWeather(source, areaLabel, overallTimeoutMs = 12_000L)) {
                     is DeviceLocationResult.Area -> {
                         ensureActive()
-                        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !source.hasPermission()) return@launch
+                        if (weatherGeneration != generation ||
+                            !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
+                            !source.hasPermission() || !source.isEnabled()) return@launch
                         val saved = WeatherAndroid.chooseInitialLocation(context, result.place, token)
                         weatherFound = saved || WeatherAndroid.repository(context).selectedPlace() != null
                         weatherStatusHint = if (weatherFound) context.getString(R.string.wizard_loc_found)
@@ -321,7 +346,11 @@ internal fun RamAgroPermissionWizard(
             finally {
                 claim?.let { WeatherAndroid.releaseInitialLocation(context, it) }
                 if (weatherGeneration == generation) {
+                    // If setup/claim threw before returning a token, do not leave
+                    // persistent consent for a later automatic location attempt.
+                    if (claim == null) WeatherAndroid.cancelInitialLocation(context)
                     weatherFinding = false
+                    weatherJob = null
                     revision++
                 }
             }
@@ -329,8 +358,7 @@ internal fun RamAgroPermissionWizard(
     }
 
     LaunchedEffect(revision, pendingWeatherStart, stepIndex) {
-        if (pendingWeatherStart && steps[stepIndex] == PermissionWizardStep.LOCATION &&
-            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+        if (pendingWeatherStart && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             pendingWeatherStart = false
             findWeatherImmediately()
         }
@@ -354,7 +382,7 @@ internal fun RamAgroPermissionWizard(
             results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted && steps.getOrNull(savedStep) == PermissionWizardStep.LOCATION) pendingWeatherStart = true
         revision++
-        // Remain on Location until the visible result, or an explicit Next/Skip.
+        // Start the disclosed one-shot request; Next may move on while it runs.
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(
@@ -719,7 +747,14 @@ internal fun RamAgroPermissionWizard(
                         }
                     }
                     if (step == PermissionWizardStep.LOCATION && weatherFinding) {
-                        TextButton(onClick = ::cancelWeather) { Text(stringResource(R.string.wizard_cancel_location)) }
+                        Text(
+                            stringResource(R.string.wizard_loc_continue_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center,
+                        )
+                        TextButton(onClick = { cancelWeather(R.string.wizard_loc_cancelled) }) {
+                            Text(stringResource(R.string.wizard_cancel_location))
+                        }
                     }
 
                     if (step == PermissionWizardStep.BATTERY) {
@@ -749,6 +784,34 @@ internal fun RamAgroPermissionWizard(
                                     },
                                     modifier = Modifier.semantics { contentDescription = context.getString(R.string.device_permission_public_map) })
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // A compact, dismissible progress row stays visible on following permission
+        // steps until the request ends. No background location permission is used.
+        if (currentStep != PermissionWizardStep.LOCATION && weatherAttemptedThisWizard &&
+            (weatherFinding || weatherStatusHint != null)) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                shape = AppShapes.CardLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (weatherFinding) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = if (weatherFinding) stringResource(R.string.wizard_loc_continue_status)
+                            else weatherStatusHint.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (weatherFinding) {
+                        TextButton(onClick = { cancelWeather(R.string.wizard_loc_cancelled) }) {
+                            Text(stringResource(R.string.wizard_cancel_location))
                         }
                     }
                 }
@@ -788,7 +851,7 @@ internal fun RamAgroPermissionWizard(
                 else -> stringResource(R.string.wizard_next)
             }
             Button(
-                enabled = !weatherFinding && !requesting && !mapSaving && !completing,
+                enabled = !requesting && !mapSaving && !completing,
                 onClick = {
                     if (requesting || mapSaving || completing || savedStep != stepIndex || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@Button
                     haptics.perform(HapticPattern.Pop)

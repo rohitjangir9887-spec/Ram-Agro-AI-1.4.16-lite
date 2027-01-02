@@ -18,6 +18,10 @@ class FarmQuickActionsTest {
         assertEquals("Triticum aestivum", pictureTopic("सीकर में गेहूँ की पत्तियाँ"))
         assertEquals("Oryza sativa", pictureTopic("Paddy crop"))
         assertNull(pictureTopic("wheat or rice"))
+        assertEquals("Spodoptera frugiperda", pictureTopic("Possible Spodoptera frugiperda"))
+        assertNull(pictureTopic("Wheat or Spodoptera frugiperda"))
+        assertNull(pictureTopic("Possible Aloe vera or Spodoptera frugiperda"))
+        assertNull(pictureTopic("Wheat or Aloe vera or Spodoptera frugiperda"))
         assertNull(pictureTopic("price data"))
         assertNull(pictureTopic("private address"))
     }
