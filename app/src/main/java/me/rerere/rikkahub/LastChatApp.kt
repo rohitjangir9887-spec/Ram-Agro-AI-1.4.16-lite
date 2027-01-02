@@ -135,6 +135,11 @@ class LastChatApp : Application(), SingletonImageLoader.Factory, com.ramagro.ai.
             )
         }
         get<AppScope>().launch(Dispatchers.IO) {
+            // The retired scanner API credential cannot be read/exported/imported again.
+            // Delete only that exact encrypted slot after Keystore initialization.
+            try { get<me.rerere.rikkahub.data.datastore.SecureStore>().purgeRetiredScannerCredential() }
+            catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+            catch (_: Exception) { Log.w("LocalScan", "Retired scanner credential cleanup unavailable; retry after restart") }
             try { me.rerere.rikkahub.service.scanner.SmartScanJobs.get(this@LastChatApp).reconcileAll { id -> get<me.rerere.rikkahub.service.ChatService>().isConversationDeletionTombstoned(id) } }
             catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
             catch (_: Exception) { Log.w("LocalScan", "Local scan recovery unavailable") }

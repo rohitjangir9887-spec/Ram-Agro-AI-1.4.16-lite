@@ -61,15 +61,13 @@ class UserPrefsStore(private val context: Context) {
     }
 
     /**
-     * Embedded launch has already passed host onboarding. Set the initial language
-     * and completion together without changing an existing farmer profile or consent.
+     * Host language is authoritative on every embedded launch, including existing profiles.
+     * Sync only the language/completion; never overwrite a farmer profile or consent.
      */
     suspend fun completeEmbeddedSetup(hostLanguage: String?) {
         context.dataStore.edit { prefs ->
-            if (prefs[Keys.ONBOARDED] != true) {
-                if (hostLanguage == "en" || hostLanguage == "hi") prefs[Keys.LANG] = hostLanguage
-                prefs[Keys.ONBOARDED] = true
-            }
+            if (hostLanguage == "en" || hostLanguage == "hi") prefs[Keys.LANG] = hostLanguage
+            if (prefs[Keys.ONBOARDED] != true) prefs[Keys.ONBOARDED] = true
         }
     }
 

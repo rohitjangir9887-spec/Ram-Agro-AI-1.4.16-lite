@@ -3,6 +3,7 @@ package me.rerere.rikkahub.ui.pages.onboarding
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -59,6 +60,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Shield
@@ -174,6 +176,17 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
         DevicePermissionPrefs.isNotificationsEnabled(context)
     }
     val cameraGranted = remember(context, revision) { DevicePermissionPrefs.isCameraGranted(context) }
+    // Voice is optional and not in the first-launch or batch permission plan.
+    // Show status only when the installed variant actually declares the mic permission.
+    val showVoiceStatus = remember(context, firstLaunch) {
+        !firstLaunch && runCatching {
+            context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+                .requestedPermissions.orEmpty().contains(Manifest.permission.RECORD_AUDIO)
+        }.getOrDefault(false)
+    }
+    val voiceGranted = remember(context, revision, showVoiceStatus) {
+        showVoiceStatus && DevicePermissionPrefs.isPermissionGranted(context, Manifest.permission.RECORD_AUDIO)
+    }
     val locationGranted = remember(context, revision) { DevicePermissionPrefs.isLocationGranted(context) }
     val locationServiceEnabled = remember(context, revision) { DevicePermissionPrefs.isLocationServiceEnabled(context) }
     val locationReady = locationGranted && locationServiceEnabled
@@ -379,6 +392,15 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
                     cameraGranted, Manifest.permission.CAMERA).label), cameraGranted) {
                 Text(stringResource(R.string.device_permission_camera_use), style = MaterialTheme.typography.bodySmall)
                 FarmerPermissionAction(requestCamera, onClick = ::setupCamera)
+            }
+            if (showVoiceStatus) FarmerPermissionRow(Icons.Rounded.Mic, Color(0xFF8BD7A9),
+                stringResource(R.string.device_permission_voice),
+                stringResource(if (voiceGranted) R.string.device_permission_granted else R.string.device_permission_off),
+                voiceGranted) {
+                Text(stringResource(R.string.device_permission_voice_use), style = MaterialTheme.typography.bodySmall)
+                FarmerPermissionAction(false, onClick = {
+                    if (canRequest()) openPermissionSettings(context, notifications = false)
+                }, label = stringResource(R.string.device_permission_settings))
             }
             FarmerPermissionRow(Icons.Rounded.FolderOpen, Color(0xFFF1AA73),
                 stringResource(R.string.device_permission_storage),
@@ -633,6 +655,17 @@ internal fun DevicePermissionSetupPanel(modifier: Modifier = Modifier, firstLaun
             statusOverride = stringResource(DevicePermissionPrefs.status(context, DevicePermissionPrefs.KEY_CAMERA,
                 cameraGranted, Manifest.permission.CAMERA).label),
             onSetup = ::setupCamera,
+        )
+        if (showVoiceStatus) AnimatedPermissionCard(
+            icon = Icons.Rounded.Mic,
+            title = stringResource(R.string.device_permission_voice),
+            description = stringResource(R.string.device_permission_voice_use),
+            granted = voiceGranted,
+            request = false,
+            showGrantedSettings = true,
+            statusOverride = stringResource(if (voiceGranted) R.string.device_permission_granted else R.string.device_permission_off),
+            actionLabel = stringResource(R.string.device_permission_settings),
+            onSetup = { if (canRequest()) openPermissionSettings(context, notifications = false) },
         )
         // Chooser capability is separate from the actual permission grant total.
         Surface(Modifier.fillMaxWidth(), shape = AppShapes.CardMedium,

@@ -1,6 +1,9 @@
 package me.rerere.rikkahub.ui.pages.chat
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.ui.Alignment
@@ -66,6 +69,28 @@ internal fun SmartScanChatCard(conversation: Conversation, settings: Settings, l
                         style = MaterialTheme.typography.labelSmall)
                 }
             }
+            if (!canStart && !scan.onlineAuthorized && conversation.currentMessages.size == 1 && !loading) {
+                Text(t("ऑनलाइन जाँच के लिए इस चैट में NVIDIA Automatic सेटअप चाहिए।", "Online analysis requires NVIDIA Automatic for this chat."))
+                TextButton(onClick = { navController.navigate(Screen.SettingProvider) }) {
+                    Text(t("AI सेटिंग खोलें", "Open AI settings"))
+                }
+            }
+            if (scan.onlineAuthorized) {
+                TextButton(enabled = !busy, onClick = {
+                    scope.launch { jobs.revokeOnline(id); chatService.stopGeneration(id) }
+                }) { Text(t("ऑनलाइन अनुमति वापस लें", "Revoke online permission")) }
+            }
+            if (canStart && !busy) {
+                Button(
+                    onClick = { confirm = true },
+                    enabled = scan.phase != SmartScanPhase.WAITING_RECEIPT,
+                    modifier = Modifier.fillMaxWidth().testTag("smart_scan_photo_ai_review"),
+                ) { Text(t("फ़ोटो का AI विश्लेषण", "Analyze photo with AI")) }
+                Text(t("आपकी अलग अनुमति के बाद ही फ़ोटो NVIDIA को जाएगी।",
+                    "The photo goes to NVIDIA only after your separate confirmation."),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            if (failed) Text(t("ऑनलाइन जाँच शुरू नहीं हुई।", "Online analysis could not start."))
             when (scan.phase) {
                 SmartScanPhase.WAITING_RECEIPT, SmartScanPhase.QUEUED, SmartScanPhase.RUNNING -> {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -84,29 +109,34 @@ internal fun SmartScanChatCard(conversation: Conversation, settings: Settings, l
                         Text(t("आंशिक परिणाम: कुछ जानकारी नहीं पढ़ी जा सकी।", "Partial result: some information could not be read."),
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text(t("दिखाई देने वाला पाठ", "Visible text (OCR)"), style = MaterialTheme.typography.titleSmall)
-                    if (scan.ocrText.isBlank()) Text(t("कोई स्पष्ट पाठ नहीं मिला।", "No readable text found."))
-                    else Text(scan.ocrText, modifier = Modifier.testTag("smart_scan_ocr_plain"))
+                    // Keep the AI actions and genuine references accessible before potentially long OCR.
+                    Text(t("AI सारांश · टेक्स्ट से", "AI Overview · text only"), style = MaterialTheme.typography.titleMedium)
+                    SmartScanTextReview(scan)
                     HorizontalDivider()
-                    Text(t("सामान्य दृश्य संकेत", "General visual cues"), style = MaterialTheme.typography.titleSmall)
-                    if (scan.labels.isEmpty()) Text(t("विश्वसनीय सामान्य संकेत नहीं मिले।", "No reliable general visual cues found."))
-                    else scan.labels.forEach { label ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(label.name, Modifier.weight(1f))
-                            Text("${(label.score * 100).toInt()}%", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Text(t("स्कोर केवल सामान्य दृश्य मॉडल का है; फ़सल, रोग या उपचार की पुष्टि नहीं।",
-                        "Scores belong to the general visual model; they do not confirm crop identity, disease or treatment."),
-                        style = MaterialTheme.typography.bodySmall)
-                    com.ramagro.ai.ui.screens.FarmScanReadAloud(scan.summary, en)
-                    var candidate by remember(scan.id, scan.revision) { mutableStateOf<String?>(null) }
-                    PlantNetScanCard(scan) { candidate = it }
-                    SmartScanTextReview(scan, candidate) { candidate = null }
                     key(scan.id, scan.revision) {
                         me.rerere.rikkahub.ui.components.chat.PublicTaxonReferencePicker(!en)
                     }
                     SmartScanSaveReportAction(scan)
+                    HorizontalDivider()
+                    Text(t("स्थानीय दृश्य संकेत", "Local visual clues"), style = MaterialTheme.typography.titleSmall)
+                    if (scan.labels.isEmpty()) Text(t("विश्वसनीय सामान्य संकेत नहीं मिले।", "No reliable general visual cues found."))
+                    var showAllLabels by remember(scan.id, scan.revision) { mutableStateOf(false) }
+                    val visibleLabels = if (showAllLabels) scan.labels else scan.labels.take(3)
+                    visibleLabels.forEach { label ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(label.name, Modifier.weight(1f), maxLines = 2)
+                            Text("${(label.score * 100).toInt()}%", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (scan.labels.size > 3) TextButton(onClick = { showAllLabels = !showAllLabels }) {
+                        Text(if (showAllLabels) t("कम संकेत देखें", "Show fewer cues") else t("सभी संकेत देखें", "View all cues"))
+                    }
+                    Text(t("ये सामान्य मॉडल के संकेत हैं। प्रजाति, बीमारी या उपचार की पुष्टि नहीं।",
+                        "These are general model cues, not a confirmed species, disease or treatment."),
+                        style = MaterialTheme.typography.bodySmall)
+                    key(scan.id, scan.revision) {
+                        SmartScanOcrEvidence(scan.ocrText, en)
+                    }
                 }
                 SmartScanPhase.FAILED, SmartScanPhase.CANCELLED -> {
                     Text(t("स्थानीय जाँच पूरी नहीं हुई।", "Local analysis did not complete."))
@@ -116,19 +146,6 @@ internal fun SmartScanChatCard(conversation: Conversation, settings: Settings, l
             }
             Text(t("रोग की पुष्टि विशेषज्ञ से करें। ऑनलाइन जाँच के लिए अलग अनुमति ज़रूरी है।",
                 "Local results are not a confirmed diagnosis. Online analysis requires separate permission."))
-            if (!canStart && !scan.onlineAuthorized && conversation.currentMessages.size == 1 && !loading) {
-                Text(t("ऑनलाइन जाँच के लिए इस चैट में NVIDIA Automatic सेटअप चाहिए।", "Online analysis requires NVIDIA Automatic for this chat."))
-                TextButton(onClick = { navController.navigate(Screen.SettingProvider) }) {
-                    Text(t("AI सेटिंग खोलें", "Open AI settings"))
-                }
-            }
-            if (scan.onlineAuthorized) {
-                TextButton(enabled = !busy, onClick = {
-                    scope.launch { jobs.revokeOnline(id); chatService.stopGeneration(id) }
-                }) { Text(t("ऑनलाइन अनुमति वापस लें", "Revoke online permission")) }
-            }
-            if (canStart && !busy) TextButton(onClick = { confirm = true }) { Text(t("ऑनलाइन AI जाँच (अनुमति)", "Online AI analysis (review)")) }
-            if (failed) Text(t("ऑनलाइन जाँच शुरू नहीं हुई।", "Online analysis could not start."))
         }
     }
     if (confirm) AlertDialog(
@@ -146,5 +163,40 @@ internal fun SmartScanChatCard(conversation: Conversation, settings: Settings, l
             }
         }) { Text(t("अनुमति और भेजें", "Allow and send")) } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text(t("स्थानीय ही रखें", "Keep local")) } },
+    )
+}
+
+/** OCR is supporting evidence, not a scan answer. Keep it collapsed and fully readable on demand. */
+@Composable
+internal fun SmartScanOcrEvidence(rawText: String, english: Boolean) {
+    var expanded by remember(rawText) { mutableStateOf(false) }
+    fun t(hi: String, en: String) = if (english) en else hi
+    Text(t("फ़ोटो में लिखा पाठ (OCR)", "Photo text (OCR)"), style = MaterialTheme.typography.titleSmall)
+    if (rawText.isBlank()) {
+        Text(t("कोई स्पष्ट पाठ नहीं मिला।", "No readable text found."), style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    Text(t("${rawText.length} अक्षर पढ़े गए। पाठ देखने के लिए नीचे दबाएँ।",
+        "${rawText.length} characters read. Tap below to see the extracted text."),
+        style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("smart_scan_ocr_count"))
+    TextButton(onClick = { expanded = true }, modifier = Modifier.testTag("smart_scan_ocr_expand")) {
+        Text(t("पूरा पढ़ा गया पाठ देखें", "View full extracted text"))
+    }
+    if (expanded) AlertDialog(
+        onDismissRequest = { expanded = false },
+        title = { Text(t("फ़ोटो में पढ़ा गया पाठ", "Extracted photo text")) },
+        text = {
+            Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(t("यह OCR है, AI का उत्तर नहीं।", "This is OCR, not an AI answer."), style = MaterialTheme.typography.bodySmall)
+                SelectionContainer { Text(rawText, modifier = Modifier.testTag("smart_scan_ocr_plain")) }
+                com.ramagro.ai.ui.screens.FarmScanReadAloud(rawText, english)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { expanded = false }, modifier = Modifier.testTag("smart_scan_ocr_close")) {
+                Text(t("बंद करें", "Close"))
+            }
+        },
     )
 }

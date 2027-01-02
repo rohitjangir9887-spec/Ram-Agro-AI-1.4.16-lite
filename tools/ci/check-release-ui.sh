@@ -85,7 +85,7 @@ def find(root,p,labels):
             if all(has(t) for t in ("Concise","Detailed","Model default")): return True
         elif l=="@integration":
             if has("@permissions_hub") and not has("Settings") and (
-                has("Manage every app connection in one place. Permissions asked once are remembered so Ram Agro AI does not keep prompting you repeatedly. Ordinary chat works even if optional permissions are off.") or
+                has("One place for connections. Allow only what you need; normal chat works without optional access.") or
                 has("Core connections") and has("Notifications","Camera","Approximate location","Photos & Storage")): return True
         elif l=="@app_notices":
             if has("App notifications") and has("Current active Ram Agro AI notifications only (up to 100). Dismissed notifications are not retained here. Other apps are never read.") and has("No active app notifications.","Notifications are turned off in Android. Results may still be available in your chats or scheduled tasks.") and has("Notification settings"): return True
@@ -152,8 +152,8 @@ def find(root,p,labels):
             if all(has(t) for t in ("What should we call you?","Your name (optional)","Skip")): return True
         elif l in ("@wizard_notifications","@wizard_location","@wizard_camera","@wizard_storage","@wizard_battery","@wizard_map"):
             number,title={
-                "@wizard_notifications":(3,"Background Notifications"), "@wizard_location":(4,"Instant Weather Location"),
-                "@wizard_camera":(5,"Camera for Crop Scan"), "@wizard_storage":(6,"Photos & Files Storage"),
+                "@wizard_notifications":(3,"Alerts"), "@wizard_location":(4,"Local weather"),
+                "@wizard_camera":(5,"Camera for crop scan"), "@wizard_storage":(6,"Photos & files"),
                 "@wizard_battery":(7,"Background reliability"), "@wizard_map":(8,"Online public map")
             }[l]
             if all(has(t) for t in (f"Step {number} of 10",title,"Skip","Skip all")): return True
@@ -346,13 +346,14 @@ if cmd=="self-test":
     assert find(fixture("What should we call you?","Your name (optional)","Skip"),p,["@onboarding_name"])
     assert not find(fixture("What should we call you?","Skip"),p,["@onboarding_name"])
     for mark,step,title in (
-        ("@wizard_notifications",3,"Background Notifications"), ("@wizard_location",4,"Instant Weather Location"),
-        ("@wizard_camera",5,"Camera for Crop Scan"), ("@wizard_storage",6,"Photos & Files Storage"),
+        ("@wizard_notifications",3,"Alerts"), ("@wizard_location",4,"Local weather"),
+        ("@wizard_camera",5,"Camera for crop scan"), ("@wizard_storage",6,"Photos & files"),
         ("@wizard_battery",7,"Background reliability"), ("@wizard_map",8,"Online public map")
     ):
         assert find(fixture(f"Step {step} of 10",title,"Skip","Skip all"),p,[mark])
         assert not find(fixture(f"Step {step-1} of 10",title,"Skip","Skip all"),p,[mark])
         assert not find(fixture(f"Step {step} of 10",title,"Skip all"),p,[mark])
+        assert not find(fixture(f"Step {step} of 10","Unexpected permission title","Skip","Skip all"),p,[mark])
     assert find(fixture("Step 10 of 10","Final permission summary","Continue"),p,["@final_summary"])
     assert not find(fixture("Step 9 of 10","Final permission summary","Continue"),p,["@final_summary"])
     assert find(fixture("Connect NVIDIA NIM","NVIDIA API key","Set up later"),p,["@lite_setup_key"])
@@ -406,6 +407,8 @@ if cmd=="self-test":
     assert find(fixture("Settings","Accessibility permission","Ram Agro AI Phone Control · Off"),p,["@settings_root"])
     assert not find(fixture("Settings","Accessibility permission","Ram Agro AI Phone Control · Off"),p,["@integration"])
     assert find(fixture("Permissions & Connections","Core connections","Notifications"),p,["@integration"])
+    assert find(fixture("Permissions & Connections",'One place for connections. Allow only what you need; normal chat works without optional access.'),p,["@integration"])
+    assert not find(fixture("Settings","Permissions & Connections",'One place for connections. Allow only what you need; normal chat works without optional access.'),p,["@integration"])
     assert not find(fixture("Permissions & Connections","Core connections"),p,["@integration"])
     assert find(fixture("Permissions & Connections\n0 of 3 core ready"),p,["@permissions_hub"])
     owner=fixture("Admin Dashboard","Owner dashboard not connected","Owner sign-in and multi-factor authentication are required on the separate dashboard.","Open secure dashboard")

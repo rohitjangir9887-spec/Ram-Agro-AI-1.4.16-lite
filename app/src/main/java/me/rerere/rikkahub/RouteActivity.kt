@@ -317,6 +317,16 @@ class RouteActivity : ComponentActivity() {
         super.attachBaseContext(FarmHostSetup.localizedContext(newBase))
     }
 
+    override fun onResume() {
+        super.onResume()
+        // An embedded Farm page may have changed the central language while this
+        // activity was behind it. Recreate only when our applied locale is stale.
+        val selected = FarmHostSetup.language(this)
+        if (selected != null && selected != resources.configuration.locales[0].language && !isFinishing) {
+            recreate()
+        }
+    }
+
     private val highlighter by inject<Highlighter>()
     private val settingsStore by inject<SettingsStore>()
     private val spontaneousMessagingStateStore by inject<SpontaneousMessagingStateStore>()

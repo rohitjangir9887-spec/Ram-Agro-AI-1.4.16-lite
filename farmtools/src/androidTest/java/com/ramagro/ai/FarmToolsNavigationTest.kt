@@ -301,6 +301,49 @@ class FarmToolsNavigationTest {
         org.junit.Assert.assertEquals(before, permissions.map { ContextCompat.checkSelfPermission(context, it) })
     }
 
+    @Test fun zEmbeddedExistingFarmTracksHostLanguageWithoutAnotherSetup() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val previous = FarmHostSetup.language(context)
+        val permissions = listOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.ACCESS_FINE_LOCATION)
+        val before = permissions.map { ContextCompat.checkSelfPermission(context, it) }
+        try {
+            check(FarmHostSetup.saveLanguage(context, "en"))
+            withChildActivity(FarmEntry.CropCalendar, embedded = true) { caller, child ->
+                ui.waitUntil(20_000) { ui.onAllNodesWithText("Crop Calendar", substring = false).fetchSemanticsNodes().isNotEmpty() }
+                ui.onAllNodesWithTag("onboarding_skip_button").assertCountEquals(0)
+                ui.onAllNodesWithTag("farm_onboarding_permission_review").assertCountEquals(0)
+                check(FarmHostSetup.saveLanguage(context, "hi"))
+                ui.waitUntil(20_000) { ui.onAllNodesWithText("फसल कैलेंडर", substring = false).fetchSemanticsNodes().isNotEmpty() }
+                ui.onAllNodesWithTag("onboarding_skip_button").assertCountEquals(0)
+                // The same toggle used by Farm Home must update the host, not
+                // create a second preference that is immediately overridden.
+                val model = ui.runOnUiThread {
+                    androidx.lifecycle.ViewModelProvider(child)[com.ramagro.ai.ui.MainViewModel::class.java]
+                }
+                ui.runOnUiThread { model.toggleLang() }
+                ui.waitUntil(20_000) { FarmHostSetup.language(context) == "en" &&
+                    ui.onAllNodesWithText("Crop Calendar", substring = false).fetchSemanticsNodes().isNotEmpty() }
+                ui.runOnUiThread { model.toggleLang() }
+                ui.waitUntil(20_000) { FarmHostSetup.language(context) == "hi" &&
+                    ui.onAllNodesWithText("फसल कैलेंडर", substring = false).fetchSemanticsNodes().isNotEmpty() }
+                ui.runOnUiThread { child.onBackPressedDispatcher.onBackPressed() }
+                assertChildReturned(caller, child)
+            }
+            withChildActivity(FarmEntry.CropCalendar, embedded = true) { caller, child ->
+                ui.waitUntil(20_000) { ui.onAllNodesWithText("फसल कैलेंडर", substring = false).fetchSemanticsNodes().isNotEmpty() }
+                ui.onAllNodesWithTag("onboarding_skip_button").assertCountEquals(0)
+                ui.runOnUiThread { child.onBackPressedDispatcher.onBackPressed() }
+                assertChildReturned(caller, child)
+            }
+            org.junit.Assert.assertEquals(before, permissions.map { ContextCompat.checkSelfPermission(context, it) })
+        } finally {
+            if (previous != null) FarmHostSetup.saveLanguage(context, previous)
+            else context.getSharedPreferences("lastchat_first_launch", android.content.Context.MODE_PRIVATE)
+                .edit().remove("language").commit()
+        }
+    }
+
     @Test fun zEmbeddedHomeTabFinishesFarmActivityInsteadOfOpeningDuplicateHome() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val permissions = listOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)

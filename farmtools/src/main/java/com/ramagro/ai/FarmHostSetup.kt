@@ -1,6 +1,8 @@
 package com.ramagro.ai
 
 import android.content.Context
+import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.content.SharedPreferences
 import kotlinx.coroutines.channels.awaitClose
@@ -18,14 +20,37 @@ object FarmHostSetup {
     private const val LANGUAGE = "language"
 
     fun validLanguage(value: String?): String? = value?.takeIf { it == "hi" || it == "en" }
+    /** A full host APK always owns onboarding, even if a private launch omitted its extra.
+     * MATCH_DISABLED_COMPONENTS identifies the host's declared activity, not its live UI state.
+     * Standalone instrumentation has no host activity and can still exercise its own setup. */
+    fun hasInstalledHost(context: Context): Boolean = runCatching {
+        context.packageManager.getActivityInfo(ComponentName(context.packageName,
+            "me.rerere.rikkahub.RouteActivity"), PackageManager.MATCH_DISABLED_COMPONENTS)
+        true
+    }.getOrDefault(false)
+
+    fun embeddedLaunch(requested: Boolean, hostInstalled: Boolean): Boolean = requested || hostInstalled
+
     fun shouldShowFarmOnboarding(embedded: Boolean, onboarded: Boolean): Boolean = !embedded && !onboarded
+    @Suppress("UNUSED_PARAMETER")
     fun initialFarmLanguage(embedded: Boolean, onboarded: Boolean, selected: String?, saved: String): String =
-        if (embedded && !onboarded) validLanguage(selected) ?: saved else saved
+        if (embedded) validLanguage(selected) ?: saved else saved
 
     fun language(context: Context): String? =
         try {
             validLanguage(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(LANGUAGE, null))
         } catch (_: ClassCastException) { null }
+
+    /** Observe the one shared language only while a host screen is active; initial emission on resume. */
+    fun observeLanguage(context: Context): Flow<String?> = callbackFlow {
+        val preferences = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == LANGUAGE) trySend(language(context))
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        trySend(language(context))
+        awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.conflate().distinctUntilChanged()
 
     fun saveLanguage(context: Context, code: String): Boolean {
         require(validLanguage(code) != null)

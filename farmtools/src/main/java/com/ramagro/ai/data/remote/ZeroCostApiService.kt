@@ -25,6 +25,8 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.min
@@ -40,6 +42,11 @@ internal object FarmWeatherRequest {
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,et0_fao_evapotranspiration,wind_speed_10m_max,uv_index_max,sunrise,sunset" +
             "&timezone=Asia%2FKolkata&forecast_days=7"
     }
+    // Match the host minimum interval: even explicit repeat taps reuse a just-received
+    // forecast, but never extend its expiry or treat a future receipt as valid.
+    fun canReuseFresh(forceRefresh: Boolean, updatedAt: Long, expiresAt: Long, now: Long): Boolean =
+        updatedAt in 0..now && expiresAt > now && (!forceRefresh || now - updatedAt < 30_000L)
+
     fun cacheKey(cityIndex: Int, lang: String): String? = FarmForecastCatalog.at(cityIndex)?.let {
         "farm-om-public-v2-${it.publicId}-${if (lang == "en") "en" else "hi"}"
     }
@@ -52,6 +59,9 @@ class ZeroCostApiService(private val weatherCacheDao: WeatherCacheDao) {
         .callTimeout(20, TimeUnit.SECONDS).build()
     private val json = Json { ignoreUnknownKeys = true }
     @Volatile private var backoffUntil = 0L
+    // The singleton can serve multiple native pages/view models. Re-check the cache
+    // after the current request finishes rather than starting duplicate HTTP calls.
+    private val forecastRequests = Mutex()
 
     /** Read persisted forecast for the exact selected town without any network request or consent prompt. */
     internal suspend fun cachedCityForecast(cityIndex: Int, lang: String, now: Long = System.currentTimeMillis()): WeatherData? =
@@ -66,6 +76,9 @@ class ZeroCostApiService(private val weatherCacheDao: WeatherCacheDao) {
         }
 
     internal suspend fun fetchCityForecast(cityIndex: Int, lang: String, forceRefresh: Boolean, networkValidated: Boolean = true): WeatherData =
+        forecastRequests.withLock { fetchCityForecastLocked(cityIndex, lang, forceRefresh, networkValidated) }
+
+    private suspend fun fetchCityForecastLocked(cityIndex: Int, lang: String, forceRefresh: Boolean, networkValidated: Boolean): WeatherData =
         withContext(Dispatchers.IO) {
             val language = if (lang == "en") "en" else "hi"
             fun message(english: String, hindi: String) = if (language == "en") english else hindi
@@ -77,7 +90,8 @@ class ZeroCostApiService(private val weatherCacheDao: WeatherCacheDao) {
                 runCatching { json.decodeFromString<WeatherData>(entry.dataJson) }.getOrNull()
                     ?.takeIf { it.status == WeatherLoadStatus.READY && it.temp != null && now - entry.updatedAt in 0..(72 * 60 * 60 * 1000L) }
             }
-            if (!forceRefresh && previous != null && cached.expiresAt > now) {
+            if (previous != null && cached != null &&
+                FarmWeatherRequest.canReuseFresh(forceRefresh, cached.updatedAt, cached.expiresAt, now)) {
                 val saved = FarmWeatherResponseParser.cached(previous, cached.expiresAt, language, now)
                 if (!saved.isStale) return@withContext saved
             }

@@ -524,7 +524,7 @@ internal fun RamAgroPermissionWizard(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
 
         // Animated segmented step progress pills
         Row(
@@ -564,7 +564,7 @@ internal fun RamAgroPermissionWizard(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(vertical = 18.dp),
+                .padding(vertical = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(
@@ -585,7 +585,7 @@ internal fun RamAgroPermissionWizard(
                         .fillMaxWidth()
                         .verticalScroll(scroll),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
                 ) {
                     val (icon, title, desc, ready, statusText) = when (step) {
                         PermissionWizardStep.NOTIFICATIONS -> StepMeta(

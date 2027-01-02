@@ -245,6 +245,20 @@ class FarmerPermissionSurfaceTest {
         ui.runOnIdle { assertFalse(source.cancelled) }
     }
 
+    @Test fun fullHostSuppressesStandaloneSetupEvenWithoutLaunchExtra() {
+        assertTrue(FarmHostSetup.hasInstalledHost(ui.activity))
+        assertFalse(FarmHostSetup.shouldShowFarmOnboarding(
+            FarmHostSetup.embeddedLaunch(requested = false, hostInstalled = true), false))
+    }
+
+    @Test fun optionalVoiceStatusNeverJoinsFirstLaunchOrBatchPermissionPlan() {
+        assertFalse(Manifest.permission.RECORD_AUDIO in DevicePermissionPrefs.pendingCoreRuntimePermissions(ui.activity, includeAlreadyAttempted = true))
+        ui.setContent { MaterialTheme {
+            DevicePermissionSetupPanel(firstLaunch = true, showAdvanced = false, hapticsEnabled = false)
+        } }
+        ui.onNodeWithText(ui.activity.getString(R.string.device_permission_voice)).assertDoesNotExist()
+    }
+
     @Test fun pendingInitialWeatherFixDoesNotBlockNextAndSavesRoundedAreaOnFollowingStep() {
         val source = PendingWeatherSource()
         setupWizardAtLocation(source)

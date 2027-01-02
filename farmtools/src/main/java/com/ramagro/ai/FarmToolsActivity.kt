@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flowOf
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -80,7 +81,11 @@ class FarmToolsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val embedded = intent.getBooleanExtra(FarmHostSetup.EMBEDDED_EXTRA, false)
+        val embedded = FarmHostSetup.embeddedLaunch(
+            intent.getBooleanExtra(FarmHostSetup.EMBEDDED_EXTRA, false),
+            FarmHostSetup.hasInstalledHost(this),
+        )
+        viewModel.hostManagesLanguage = embedded
         if (embedded && FarmEntry.parse(intent.getStringExtra(FarmEntry.EXTRA)) == FarmEntry.CropObservation &&
             intent.hasExtra(FarmEntry.EXTRA_REPORT_REVIEW_URI)) {
             reportReviewFile = incomingReportReview()
@@ -119,9 +124,16 @@ private fun RamAgroAppRoot(vm: MainViewModel, onExit: () -> Unit, onReturnHost: 
     val context = LocalContext.current
     val c = AgroTheme.colors
     val prefs by vm.prefs.collectAsStateWithLifecycle()
-    val hostLanguage = remember(context) { FarmHostSetup.language(context) }
-    LaunchedEffect(embeddedLaunch, prefs.onboarded) {
-        if (embeddedLaunch && !prefs.onboarded) vm.completeEmbeddedSetup(hostLanguage)
+    val initialHostLanguage = remember(context, embeddedLaunch) {
+        if (embeddedLaunch) FarmHostSetup.language(context) else null
+    }
+    val hostLanguage by remember(context, embeddedLaunch) {
+        if (embeddedLaunch) FarmHostSetup.observeLanguage(context) else flowOf<String?>(null)
+    }.collectAsStateWithLifecycle(initialValue = initialHostLanguage)
+    LaunchedEffect(embeddedLaunch, prefs.onboarded, prefs.lang, hostLanguage) {
+        if (embeddedLaunch && (!prefs.onboarded || hostLanguage != null && hostLanguage != prefs.lang)) {
+            vm.completeEmbeddedSetup(hostLanguage)
+        }
     }
     val onboarded = !FarmHostSetup.shouldShowFarmOnboarding(embeddedLaunch, prefs.onboarded)
     val lang = FarmHostSetup.initialFarmLanguage(embeddedLaunch, prefs.onboarded, hostLanguage, prefs.lang)

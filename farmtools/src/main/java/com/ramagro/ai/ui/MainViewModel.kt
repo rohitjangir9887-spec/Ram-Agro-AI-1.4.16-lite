@@ -26,6 +26,8 @@ import com.ramagro.ai.util.AlertNotifier
 import com.ramagro.ai.util.GeoMath
 import com.ramagro.ai.util.TtsHelper
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.*
@@ -198,19 +200,36 @@ class MainViewModel(application: Application, private val saved: androidx.lifecy
         }
     }
 
+    // A real embedded activity and its host use the same saved language.
+    // Standalone Farm Tools test builds retain their own language preference.
+    internal var hostManagesLanguage = false
     fun setLang(lang: String) {
+        val code = FarmHostSetup.validLanguage(lang) ?: return
         viewModelScope.launch {
-            repo.prefs.setLang(lang)
-            _publicArea.value = _publicArea.value.forLanguage(lang)
+            if (hostManagesLanguage && !withContext(Dispatchers.IO) {
+                runCatching { FarmHostSetup.saveLanguage(getApplication(), code) }.getOrDefault(false)
+            }) {
+                showToast(if (prefs.value.lang == "en") "Could not save language" else "भाषा नहीं सहेजी गई")
+                return@launch
+            }
+            repo.prefs.setLang(code)
+            _publicArea.value = _publicArea.value.forLanguage(code)
         }
     }
 
-    fun toggleLang() = setLang(if (prefs.value.lang == "en") "hi" else "en")
+    fun toggleLang() {
+        val current = if (hostManagesLanguage) FarmHostSetup.language(getApplication()) ?: prefs.value.lang
+            else prefs.value.lang
+        setLang(if (current == "en") "hi" else "en")
+    }
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { repo.prefs.setThemeMode(mode) }
     fun saveFarmerName(name: String) = viewModelScope.launch { repo.prefs.setFarmerName(name.trim()) }
     fun completeOnboarding() = viewModelScope.launch { repo.prefs.setOnboarded(true) }
-    fun completeEmbeddedSetup(hostLanguage: String?) = viewModelScope.launch {
+    suspend fun completeEmbeddedSetup(hostLanguage: String?) {
         repo.prefs.completeEmbeddedSetup(hostLanguage)
+        FarmHostSetup.validLanguage(hostLanguage)?.let { lang ->
+            _publicArea.value = _publicArea.value.forLanguage(lang)
+        }
     }
 
     fun setBighaConfig(type: String, customSqm: Double = prefs.value.customBighaSqm) {

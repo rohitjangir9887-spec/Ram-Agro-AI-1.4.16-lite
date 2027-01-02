@@ -49,6 +49,16 @@ class FarmForecastPrivacyTest {
         // Delhi-NCR is a multi-state border area; do not silently choose a state.
         assertNull(FarmWeatherAreaName.nearbyCropArea(28.60, 77.20, "en"))
     }
+    @Test fun nativeConcurrentRefreshReusesJustReceivedForecastWithoutExtendingExpiry() {
+        val request = com.ramagro.ai.data.remote.FarmWeatherRequest
+        val now = 100_000L
+        assertTrue(request.canReuseFresh(false, 1L, now + 1, now))
+        assertTrue(request.canReuseFresh(true, now - 29_999, now + 1, now))
+        assertFalse(request.canReuseFresh(true, now - 30_000, now + 1, now))
+        assertFalse(request.canReuseFresh(false, now, now, now))
+        assertFalse(request.canReuseFresh(true, now + 1, now + 100, now))
+        assertFalse(request.canReuseFresh(false, -1L, now + 100, now))
+    }
     @Test fun anUncoveredOrInvalidAreaDoesNotGoOnlineOrSilentlyUseJaipur() {
         assertNull(FarmForecastCatalog.nearest(GeoPoint(51.50, -0.12)))
         assertNull(FarmForecastCatalog.nearest(GeoPoint(Double.NaN, 75.0)))
