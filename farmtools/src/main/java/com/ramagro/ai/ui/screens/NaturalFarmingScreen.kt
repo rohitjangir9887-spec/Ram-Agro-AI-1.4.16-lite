@@ -1,5 +1,13 @@
 package com.ramagro.ai.ui.screens
 
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -48,22 +56,51 @@ fun NaturalFarmingScreen(vm: MainViewModel, lang: String, onBack: () -> Unit,
     var unit by rememberSaveable { mutableStateOf("L") }
     val quantity = NaturalQuantity.parse(area, rate, unit)
     val savedAcres = farms.takeIf { it.isNotEmpty() }?.sumOf { it.areaAcre }?.takeIf { it.isFinite() && it > 0 && it <= 100000 }
-    val topics = remember(search) { NaturalFarmingData.TOPICS.filter { search.isBlank() || it.en.contains(search, true) || it.hi.contains(search, true) } }
+    val prefs = remember(context) { context.getSharedPreferences("natural_lessons_v1", Context.MODE_PRIVATE) }
+    var edits by remember(prefs) { mutableStateOf(readLessons(prefs)) }
+    var admin by remember { mutableStateOf(false) }
+    val unlock = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        admin = it.resultCode == Activity.RESULT_OK
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { admin = false }
+    if (admin) {
+        NaturalDashboard(prefs, edits, en, { edits = it; search = "" }, { admin = false })
+        return
+    }
+    val visible = NaturalFarmingData.TOPICS.filter { edits[lessonKey(it, en)]?.hidden != true }
+    val topics = visible.filter { topic ->
+        search.isBlank() || listOf(en, !en).any { language ->
+            val lesson = edits[lessonKey(topic, language)] ?: LessonEdit.original(topic, language)
+            !lesson.hidden && lesson.matches(search)
+        }
+    }
     var selectedTopic by rememberSaveable { mutableStateOf<String?>(null) }
     var calculatorOnly by rememberSaveable { mutableStateOf(false) }
-    val selected = NaturalFarmingData.TOPICS.firstOrNull { it.en == selectedTopic }
+    val selected = visible.firstOrNull { it.en == selectedTopic }
     BackHandler(enabled = selected != null || calculatorOnly) {
         if (calculatorOnly) calculatorOnly = false else selectedTopic = null
     }
     if (selected != null && !calculatorOnly) {
-        NaturalTopicDetailScreen(selected, en,
+        NaturalTopicDetailScreen(selected, en, edits[lessonKey(selected, en)],
             onBack = { selectedTopic = null },
             onCalculator = { calculatorOnly = true },
             onAskAi = onAskAi)
         return
     }
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { AppHeader(title = if (calculatorOnly) t("मात्रा की गणना", "Quantity calculator") else t("प्राकृतिक खेती", "Natural farming"), onBack = { if (calculatorOnly) calculatorOnly = false else onBack() }) }
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { AppHeader(title = if (calculatorOnly) t("मात्रा की गणना", "Quantity calculator") else t("प्राकृतिक खेती", "Natural farming"), onBack = { if (calculatorOnly) calculatorOnly = false else onBack() }) {
+            if (!calculatorOnly) IconButton(onClick = {
+                val guard = context.getSystemService(KeyguardManager::class.java)
+                @Suppress("DEPRECATION")
+                val intent = guard?.createConfirmDeviceCredentialIntent(t("एडमिन डैशबोर्ड", "Admin dashboard"), t("इस फ़ोन की पुष्टि करें", "Confirm device lock"))
+                if (intent == null) Toast.makeText(context, t("पहले फ़ोन का स्क्रीन लॉक सेट करें", "Set a screen lock first"), Toast.LENGTH_LONG).show()
+                else try { unlock.launch(intent) } catch (_: android.content.ActivityNotFoundException) {
+                    Toast.makeText(context, t("स्क्रीन लॉक उपलब्ध नहीं है", "Screen lock unavailable"), Toast.LENGTH_LONG).show()
+                }
+            }, modifier = Modifier.testTag("natural_admin")) {
+                Icon(Icons.Default.Settings, t("एडमिन डैशबोर्ड", "Admin dashboard"), tint = c.primary)
+            }
+        } }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!calculatorOnly) {
                 item { RaCard(containerColor = c.greenTint) {
@@ -71,7 +108,7 @@ fun NaturalFarmingScreen(vm: MainViewModel, lang: String, onBack: () -> Unit,
                         Icon(Icons.Default.Spa, null, tint = c.primary, modifier = Modifier.size(42.dp))
                         Column(Modifier.weight(1f)) {
                             Text(t("प्राकृतिक खेती सीखें", "Learn natural farming"), style = MaterialTheme.typography.titleLarge, color = c.text)
-                            Text(t("आठ विषय · ICAR/KVK प्रशिक्षण", "Eight topics · ICAR/KVK training"), color = c.text2)
+                            Text(t("${visible.size} विषय · प्रशिक्षण गाइड", "${visible.size} topics · Training guide"), color = c.text2)
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -87,6 +124,7 @@ fun NaturalFarmingScreen(vm: MainViewModel, lang: String, onBack: () -> Unit,
                 } }
                 item { SearchBar(value = search, onValueChange = { search = it }, placeholder = t("प्रशिक्षण विषय खोजें…", "Search training topics…")) }
                 items(topics, key = { it.en }) { topic ->
+                    val edit = edits[lessonKey(topic, en)]
                     val icon = when (topic.kind) {
                         NaturalKind.LIQUID -> Icons.Default.WaterDrop
                         NaturalKind.SEED -> Icons.Default.Grass
@@ -100,14 +138,17 @@ fun NaturalFarmingScreen(vm: MainViewModel, lang: String, onBack: () -> Unit,
                                 Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) { Icon(icon, null, tint = c.primary, modifier = Modifier.size(28.dp)) }
                             }
                             Column(Modifier.weight(1f)) {
-                                Text(t(topic.hi, topic.en), style = MaterialTheme.typography.titleMedium, color = c.text)
-                                Text(t(topic.detailHi, topic.detailEn), fontSize = 12.sp, color = c.text2)
+                                Text(edit?.fields?.get(0) ?: t(topic.hi, topic.en), style = MaterialTheme.typography.titleMedium, color = c.text)
+                                Text(edit?.fields?.get(1) ?: t(topic.detailHi, topic.detailEn), fontSize = 12.sp, color = c.text2)
+                                if (edit != null) Text(t("स्थानीय संस्करण", "Local edition"), color = c.primary, fontSize = 12.sp)
                             }
                             Icon(Icons.Default.ChevronRight, t("विवरण", "Details"), tint = c.primary)
                         }
                     }
                 }
-                if (topics.isEmpty()) item { Text(t("कोई मिलान नहीं", "No matching topic"), color = c.textMuted) }
+                if (topics.isEmpty()) item {
+                    Text(if (visible.isEmpty()) t("सभी विषय छिपे हैं। सेटिंग से दिखाएँ।", "All topics hidden. Restore in settings.") else t("कोई मिलान नहीं", "No matching topic"), color = c.textMuted)
+                }
             }
             item { RaCard {
                 Text(t("आपकी तय मात्रा का हिसाब", "Your chosen quantity calculator"), style = MaterialTheme.typography.titleMedium, color = c.text)
@@ -132,7 +173,7 @@ fun NaturalFarmingScreen(vm: MainViewModel, lang: String, onBack: () -> Unit,
 /** Offline training details; opening this page never fetches images or sends an AI request. */
 @Composable
 internal fun NaturalTopicDetailScreen(
-    topic: NaturalTopic, en: Boolean, onBack: () -> Unit, onCalculator: () -> Unit,
+    topic: NaturalTopic, en: Boolean, edit: LessonEdit?, onBack: () -> Unit, onCalculator: () -> Unit,
     onAskAi: ((String, String?) -> Unit)?,
 ) {
     val c = AgroTheme.colors
@@ -141,14 +182,15 @@ internal fun NaturalTopicDetailScreen(
     val detail = NaturalTopicDetails.forTopic(topic)
     Column(Modifier.fillMaxSize().background(c.bg).testTag("natural_topic_detail")) {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-            AppHeader(title = t(topic.hi, topic.en), onBack = onBack)
+            AppHeader(title = edit?.fields?.get(0) ?: t(topic.hi, topic.en), onBack = onBack)
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 RaCard(containerColor = c.greenTint) {
-                    Text(t(topic.hi, topic.en), style = MaterialTheme.typography.headlineSmall, color = c.text)
-                    Text(t(topic.detailHi, topic.detailEn), color = c.text2)
+                    Text(edit?.fields?.get(0) ?: t(topic.hi, topic.en), style = MaterialTheme.typography.headlineSmall, color = c.text)
+                    Text(edit?.fields?.get(1) ?: t(topic.detailHi, topic.detailEn), color = c.text2)
+                    if (edit != null) Text(t("इस फ़ोन पर बदला पाठ। मूल विषय · ${topic.hi}", "Edited on this phone · Original topic: ${topic.en}"), color = c.primary)
                     Text(t("प्रशिक्षण संदर्भ • स्थानीय विशेषज्ञ से पुष्टि करें", "Training reference • confirm locally"), color = c.primary, fontSize = 12.sp)
                 }
             }
@@ -196,10 +238,17 @@ internal fun NaturalTopicDetailScreen(
                     }
                 }
             } }
-            items(detail.sections, key = { it.titleEn }) { section ->
+            items(detail.sections.size) { index ->
+                val section = detail.sections[index]
                 RaCard {
                     Text(t(section.titleHi, section.titleEn), color = c.primary, style = MaterialTheme.typography.titleMedium)
-                    Text(t(section.textHi, section.textEn), color = c.text, style = MaterialTheme.typography.bodyMedium)
+                    val original = t(section.textHi, section.textEn)
+                    val body = edit?.fields?.get(index + 2) ?: original
+                    Text(body, color = c.text, style = MaterialTheme.typography.bodyMedium)
+                    if (index == detail.sections.lastIndex && body != original) {
+                        Text(t("मूल सावधानी", "Original caution"), color = c.primary)
+                        Text(original, color = c.text)
+                    }
                 }
             }
             item { RaCard {
