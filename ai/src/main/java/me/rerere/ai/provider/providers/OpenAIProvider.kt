@@ -24,6 +24,7 @@ import me.rerere.ai.provider.openAiModelsUrl
 import me.rerere.ai.provider.openAiUsesResponsesForText
 import me.rerere.ai.provider.withCurrentNvidiaModels
 import me.rerere.ai.provider.isNvidiaSpecialist
+import me.rerere.ai.provider.isNvidiaTextCandidate
 import me.rerere.ai.provider.isNvidiaAuto
 import me.rerere.ai.provider.isNvidiaNim
 import me.rerere.ai.provider.nvidiaCandidates
